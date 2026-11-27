@@ -1,0 +1,238 @@
+import { ROLE_LABELS, ROLES, type Role } from "@crm/shared/enums";
+import { timeAgo } from "@crm/shared/time";
+import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
+import { createFileRoute, redirect } from "@tanstack/react-router";
+import { Link2, Link2Off, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { PageHeader } from "@/components/layout/app-shell";
+import { AnimatedList, ListItem } from "@/components/motion";
+import { Button } from "@/components/ui/button";
+import { confirmAction } from "@/components/ui/confirm";
+import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
+import { Avatar, Badge, Panel } from "@/components/ui/display";
+import { Field, Input, Select } from "@/components/ui/field";
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
+import { api, call } from "@/lib/api";
+import { meQuery, useMe } from "@/lib/auth";
+import { useOptimistic } from "@/lib/query";
+
+const fetchUsers = () => call(api.users.$get());
+const usersQuery = queryOptions({ queryKey: ["users"], queryFn: fetchUsers });
+type User = Awaited<ReturnType<typeof fetchUsers>>["users"][number];
+
+export const Route = createFileRoute("/_app/users")({
+  beforeLoad: async ({ context }) => {
+    const me = await context.queryClient.ensureQueryData(meQuery);
+    if (me.user?.role !== "manager") throw redirect({ to: "/" });
+  },
+  loader: ({ context }) => context.queryClient.ensureQueryData(usersQuery),
+  component: UsersPage,
+});
+
+const ROLE_TONES: Record<Role, "accent" | "success" | "warning"> = {
+  manager: "accent",
+  telecaller: "success",
+  field_sales: "warning",
+};
+
+function UsersPage() {
+  const { data } = useSuspenseQuery(usersQuery);
+  const me = useMe();
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<User | null>(null);
+
+  const remove = useOptimistic({
+    mutationFn: (u: User) => call(api.users[":id"].$delete({ param: { id: String(u.id) } })),
+    apply: (u) => [[["users"], (old: typeof data) => ({ users: old.users.filter((x) => x.id !== u.id) })]],
+    invalidate: [["users"], ["directory"]],
+    success: (r) => r.message,
+  });
+
+  return (
+    <>
+      <PageHeader
+        title="Users"
+        subtitle="Everyone signs in with the Google account you assign here."
+        actions={
+          <Button onClick={() => setAdding(true)}>
+            <Plus /> Add user
+          </Button>
+        }
+      />
+      <Panel>
+        <AnimatedList className="divide-y divide-line">
+          {data.users.map((u) => (
+            <ListItem key={u.id} className="flex min-w-0 items-center gap-3 px-4 py-3">
+              <Avatar name={u.name} id={u.id} />
+              <div className="min-w-0 flex-1">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="truncate font-bold">{u.name}</span>
+                  {u.id === me.id && <Badge>You</Badge>}
+                  <Badge tone={ROLE_TONES[u.role as Role]}>{ROLE_LABELS[u.role as Role]}</Badge>
+                </div>
+                <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] text-soft">
+                  <span className="truncate">{u.email ?? "No Google email yet"}</span>
+                  <span className="inline-flex items-center gap-1 text-faint">
+                    {u.linked ? <Link2 className="size-3.5" /> : <Link2Off className="size-3.5" />}
+                    {u.linked ? "Google linked" : "Not signed in yet"}
+                  </span>
+                  {u.lastLoginAt && <span className="text-faint">Last sign-in {timeAgo(u.lastLoginAt)}</span>}
+                </div>
+              </div>
+              <Menu>
+                <MenuTrigger asChild>
+                  <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${u.name}`}>
+                    <MoreHorizontal />
+                  </Button>
+                </MenuTrigger>
+                <MenuContent>
+                  <MenuItem onSelect={() => setEditing(u)}>
+                    <Pencil /> Change Google email
+                  </MenuItem>
+                  {u.id !== me.id && (
+                    <>
+                      <MenuSeparator />
+                      <MenuItem
+                        danger
+                        onSelect={async () => {
+                          const ok = await confirmAction({
+                            title: `Remove ${u.name}?`,
+                            description:
+                              "Their leads are kept but become unassigned. Projects they manage move to you. This cannot be undone.",
+                            confirmLabel: "Remove user",
+                            danger: true,
+                          });
+                          if (ok) remove.mutate(u);
+                        }}
+                      >
+                        <Trash2 /> Remove user
+                      </MenuItem>
+                    </>
+                  )}
+                </MenuContent>
+              </Menu>
+            </ListItem>
+          ))}
+        </AnimatedList>
+      </Panel>
+      <AddUserDialog open={adding} onOpenChange={setAdding} />
+      <EmailDialog user={editing} onClose={() => setEditing(null)} />
+    </>
+  );
+}
+
+function AddUserDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
+  const [form, setForm] = useState({ name: "", email: "", role: "telecaller" });
+  const add = useOptimistic({
+    mutationFn: () => call(api.users.$post({ json: form })),
+    invalidate: [["users"], ["directory"]],
+    success: (r) => r.message,
+    onSuccess: () => {
+      onOpenChange(false);
+      setForm({ name: "", email: "", role: "telecaller" });
+    },
+  });
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent title="Add user" description="They can sign in once Google confirms this email.">
+        <form
+          className="grid gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            add.mutate();
+          }}
+        >
+          <Field label="Name" required>
+            {(p) => (
+              <Input
+                {...p}
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                required
+              />
+            )}
+          </Field>
+          <Field label="Google account email" required>
+            {(p) => (
+              <Input
+                {...p}
+                type="email"
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                required
+              />
+            )}
+          </Field>
+          <Field label="Role" required>
+            {(p) => (
+              <Select
+                {...p}
+                value={form.role}
+                onChange={(e) => setForm({ ...form, role: e.target.value })}
+                options={ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r] }))}
+              />
+            )}
+          </Field>
+          <DialogFooter>
+            <Button variant="secondary" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={add.isPending}>
+              Add user
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function EmailDialog({ user, onClose }: { user: User | null; onClose: () => void }) {
+  const [email, setEmail] = useState("");
+  const save = useOptimistic({
+    mutationFn: () => call(api.users[":id"].$patch({ param: { id: String(user!.id) }, json: { email } })),
+    invalidate: [["users"]],
+    success: (r) => r.message,
+    onSuccess: onClose,
+  });
+  return (
+    <Dialog open={!!user} onOpenChange={(o) => !o && onClose()}>
+      {user && (
+        <DialogContent
+          title={`Google email for ${user.name}`}
+          description="Changing it unlinks their current Google account; they link the new one at next sign-in."
+          onOpenAutoFocus={() => setEmail(user.email ?? "")}
+        >
+          <form
+            className="grid gap-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              save.mutate();
+            }}
+          >
+            <Field label="Google account email" required>
+              {(p) => (
+                <Input
+                  {...p}
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                  autoFocus
+                />
+              )}
+            </Field>
+            <DialogFooter>
+              <Button variant="secondary" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button type="submit" loading={save.isPending}>
+                Save email
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      )}
+    </Dialog>
+  );
+}

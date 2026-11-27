@@ -1,0 +1,28 @@
+{
+  "name": "@crm/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --watch src/index.ts",
+    "start": "bun src/index.ts",
+    "test": "bun test --preload ./src/test/setup.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "bun src/cli.ts migrate",
+    "import": "bun scripts/import-sqlite.ts",
+    "build": "bun build src/cli.ts --compile --target=bun-linux-x64 --outfile ../../dist/crm"
+  },
+  "dependencies": {
+    "@crm/shared": "workspace:*",
+    "@hono/zod-validator": "^0.9.1",
+    "drizzle-orm": "^0.44.0",
+    "exceljs": "^4.4.0",
+    "hono": "^4.9.0",
+    "postgres": "^3.4.7",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "drizzle-kit": "^0.31.0"
+  }
+}

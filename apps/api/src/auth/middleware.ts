@@ -1,0 +1,34 @@
+import type { Role } from "@crm/shared/enums";
+import { getCookie, setCookie } from "hono/cookie";
+import { createMiddleware } from "hono/factory";
+import type { AppEnv } from "../lib/context";
+import { AppError } from "../lib/errors";
+import { cookieOptions, loadSession, SESSION_COOKIE } from "./sessions";
+
+export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
+  const token = getCookie(c, SESSION_COOKIE) ?? "";
+  const session = await loadSession(token);
+  if (!session) throw new AppError(401, "Sign in to continue.");
+  c.set("user", session.user);
+  c.set("sessionId", session.id);
+  if (session.refreshed) setCookie(c, SESSION_COOKIE, token, cookieOptions(session.expiresAt));
+  await next();
+});
+
+/** Role guard. Messages follow the Flask decorators (app.py L723-750). */
+export function requireRole(...roles: Role[]) {
+  return createMiddleware<AppEnv>(async (c, next) => {
+    const user = c.get("user");
+    if (!roles.includes(user.role)) {
+      const message =
+        roles.length === 1 && roles[0] === "manager"
+          ? "Only Customer Relations Managers can access that."
+          : "Only managers and Field Sales Executives can access that.";
+      throw new AppError(403, message);
+    }
+    await next();
+  });
+}
+
+export const managerOnly = requireRole("manager");
+export const fieldOrManager = requireRole("manager", "field_sales");

@@ -1,0 +1,721 @@
+// Postgres schema for QuantumLoop CRM v2. Table and column names follow the Flask SQLite
+// schema (app.py L184-653, L4128-4270, L5707-5724) so the import stays mechanical. Type changes
+// follow PLAN section 5.2.
+import { PROJECT_STATUSES, ROLES, STAGES, TASK_STATUSES, VISIT_STATUSES } from "@crm/shared/enums";
+import { type SQL, sql } from "drizzle-orm";
+import {
+  type AnyPgColumn,
+  boolean,
+  check,
+  date,
+  doublePrecision,
+  index,
+  integer,
+  numeric,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+
+const id = () => integer("id").primaryKey().generatedByDefaultAsIdentity();
+const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
+const createdAt = () => ts("created_at").notNull().defaultNow();
+const day = (name: string) => date(name, { mode: "string" });
+const money = (name: string) => numeric(name, { precision: 14, scale: 2, mode: "number" });
+const qty = (name: string) => numeric(name, { precision: 14, scale: 3, mode: "number" });
+const pct = (name: string) => numeric(name, { precision: 6, scale: 3, mode: "number" });
+
+function inList(col: AnyPgColumn, list: readonly string[]): SQL {
+  const values = list.map((v) => `'${v.replace(/'/g, "''")}'`).join(", ");
+  return sql`${col} IN (${sql.raw(values)})`;
+}
+const hhmm = (col: AnyPgColumn) => sql`${col} IS NULL OR ${col} ~ '^[0-2][0-9]:[0-5][0-9]$'`;
+
+// ---------- People ----------
+
+export const users = pgTable(
+  "users",
+  {
+    id: id(),
+    username: text("username").notNull(),
+    name: text("name").notNull(),
+    role: text("role").notNull(),
+    email: text("email"),
+    googleSub: text("google_sub"),
+    lastLoginAt: ts("last_login_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("users_username_lower").on(sql`lower(${t.username})`),
+    uniqueIndex("users_email_lower")
+      .on(sql`lower(${t.email})`)
+      .where(sql`${t.email} IS NOT NULL AND btrim(${t.email}) <> ''`),
+    uniqueIndex("users_google_sub")
+      .on(t.googleSub)
+      .where(sql`${t.googleSub} IS NOT NULL AND btrim(${t.googleSub}) <> ''`),
+    check("users_role_check", inList(t.role, ROLES)),
+  ],
+);
+
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: text("id").primaryKey(), // sha256 of the cookie token
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+    lastSeenAt: ts("last_seen_at").notNull().defaultNow(),
+    expiresAt: ts("expires_at").notNull(),
+    userAgent: text("user_agent"),
+  },
+  (t) => [index("sessions_user").on(t.userId), index("sessions_expires").on(t.expiresAt)],
+);
+
+export const adminLoginAttempts = pgTable(
+  "admin_login_attempts",
+  {
+    id: id(),
+    username: text("username").notNull(),
+    remoteAddr: text("remote_addr").notNull(),
+    success: boolean("success").notNull().default(false),
+    attemptedAt: ts("attempted_at").notNull().defaultNow(),
+  },
+  (t) => [index("admin_login_attempts_lookup").on(t.username, t.remoteAddr, t.attemptedAt)],
+);
+
+// ---------- CRM ----------
+
+export const companies = pgTable(
+  "companies",
+  {
+    id: id(),
+    name: text("name").notNull(),
+    industry: text("industry"),
+    phone: text("phone"),
+    alternatePhone: text("alternate_phone"),
+    email: text("email"),
+    website: text("website"),
+    notes: text("notes"),
+    billingAddress: text("billing_address"),
+    gstin: text("gstin"),
+    pan: text("pan"),
+    cin: text("cin"),
+    address: text("address"),
+    city: text("city"),
+    state: text("state"),
+    pincode: text("pincode"),
+    country: text("country").default("India"),
+    status: text("status").default("Prospect"),
+    accountOwnerId: integer("account_owner_id").references(() => users.id, { onDelete: "set null" }),
+    gbpLink: text("gbp_link"),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at"),
+  },
+  (t) => [
+    index("companies_name_lower").on(sql`lower(${t.name})`),
+    index("companies_owner").on(t.accountOwnerId),
+  ],
+);
+
+export const contacts = pgTable(
+  "contacts",
+  {
+    id: id(),
+    companyId: integer("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    designation: text("designation"),
+    phone: text("phone"),
+    alternatePhone: text("alternate_phone"),
+    email: text("email"),
+    linkedin: text("linkedin"),
+    notes: text("notes"),
+    isPrimary: boolean("is_primary").notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at"),
+  },
+  (t) => [index("contacts_company").on(t.companyId)],
+);
+
+export const leads = pgTable(
+  "leads",
+  {
+    id: id(),
+    name: text("name").notNull(),
+    phone: text("phone").notNull(),
+    email: text("email"),
+    source: text("source"),
+    stage: text("stage").notNull().default("New"),
+    tags: text("tags"),
+    followUpDate: day("follow_up_date"),
+    ownerId: integer("owner_id").references(() => users.id, { onDelete: "set null" }),
+    companyId: integer("company_id").references(() => companies.id, { onDelete: "set null" }),
+    contactId: integer("contact_id").references(() => contacts.id, { onDelete: "set null" }),
+    industry: text("industry"),
+    designation: text("designation"),
+    alternatePhone: text("alternate_phone"),
+    websiteStatus: text("website_status"),
+    websiteUrl: text("website_url"),
+    websiteQuality: text("website_quality"),
+    googlePresence: text("google_presence"),
+    socialPresence: text("social_presence"),
+    servicesRequired: text("services_required").array().notNull().default(sql`'{}'::text[]`),
+    otherServiceDescription: text("other_service_description"),
+    decisionMaker: text("decision_maker"),
+    interestLevel: text("interest_level"),
+    priority: text("priority"),
+    budgetRange: text("budget_range"),
+    estimatedProjectValue: text("estimated_project_value"),
+    expectedTimeline: text("expected_timeline"),
+    lostReason: text("lost_reason"),
+    qualificationNotes: text("qualification_notes"),
+    requirementNotes: text("requirement_notes"),
+    internalNotes: text("internal_notes"),
+    followupManagerId: integer("followup_manager_id").references(() => users.id, { onDelete: "set null" }),
+    followupRequestedBy: integer("followup_requested_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    followupNote: text("followup_note"),
+    followupRequestedAt: ts("followup_requested_at"),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at"),
+  },
+  (t) => [
+    index("leads_owner").on(t.ownerId),
+    index("leads_company").on(t.companyId),
+    index("leads_contact").on(t.contactId),
+    index("leads_stage").on(t.stage),
+    index("leads_created").on(t.createdAt),
+    index("leads_follow_up").on(t.followUpDate),
+    index("leads_followup_manager").on(t.followupManagerId),
+    check("leads_stage_check", inList(t.stage, STAGES)),
+  ],
+);
+
+export const callLogs = pgTable(
+  "call_logs",
+  {
+    id: id(),
+    leadId: integer("lead_id")
+      .notNull()
+      .references(() => leads.id, { onDelete: "cascade" }),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    outcome: text("outcome"),
+    note: text("note"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("call_logs_lead").on(t.leadId), index("call_logs_user_created").on(t.userId, t.createdAt)],
+);
+
+export const leadActivities = pgTable(
+  "lead_activities",
+  {
+    id: id(),
+    leadId: integer("lead_id")
+      .notNull()
+      .references(() => leads.id, { onDelete: "cascade" }),
+    event: text("event").notNull(),
+    detail: text("detail"),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    userName: text("user_name"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("lead_activities_lead").on(t.leadId, t.createdAt)],
+);
+
+export const leadShares = pgTable(
+  "lead_shares",
+  {
+    id: id(),
+    leadId: integer("lead_id")
+      .notNull()
+      .references(() => leads.id, { onDelete: "cascade" }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    grantedBy: integer("granted_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [unique("lead_shares_pair").on(t.leadId, t.userId), index("lead_shares_user").on(t.userId)],
+);
+
+export const activityLogs = pgTable(
+  "activity_logs",
+  {
+    id: id(),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    userName: text("user_name"),
+    action: text("action").notNull(),
+    entityType: text("entity_type").notNull(),
+    entityId: integer("entity_id"),
+    entityLabel: text("entity_label"),
+    details: text("details"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("activity_logs_created").on(t.createdAt),
+    index("activity_logs_entity").on(t.entityType, t.entityId),
+    index("activity_logs_user").on(t.userId),
+    index("activity_logs_action").on(t.action),
+  ],
+);
+
+// ---------- Field sales ----------
+
+export const fieldWorkSessions = pgTable(
+  "field_work_sessions",
+  {
+    id: id(),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    workDate: day("work_date").notNull(),
+    startedAt: ts("started_at").notNull(),
+    endedAt: ts("ended_at"),
+    endSource: text("end_source"),
+    status: text("status").notNull().default("active"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("field_work_sessions_user_date").on(t.userId, t.workDate),
+    index("field_work_sessions_status").on(t.status),
+  ],
+);
+
+export const fieldVisits = pgTable(
+  "field_visits",
+  {
+    id: id(),
+    leadId: integer("lead_id").references(() => leads.id, { onDelete: "set null" }),
+    companyId: integer("company_id").references(() => companies.id, { onDelete: "set null" }),
+    assignedTo: integer("assigned_to").references(() => users.id, { onDelete: "set null" }),
+    createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+    origin: text("origin").notNull(),
+    scheduledDate: day("scheduled_date").notNull(),
+    scheduledTime: text("scheduled_time"),
+    locationAddress: text("location_address").notNull(),
+    purpose: text("purpose").notNull(),
+    contactPerson: text("contact_person"),
+    contactDesignation: text("contact_designation"),
+    contactPhone: text("contact_phone"),
+    contactEmail: text("contact_email"),
+    status: text("status").notNull().default("scheduled"),
+    sessionId: integer("session_id").references(() => fieldWorkSessions.id, { onDelete: "set null" }),
+    checkinAt: ts("checkin_at"),
+    checkinLat: doublePrecision("checkin_lat"),
+    checkinLng: doublePrecision("checkin_lng"),
+    checkinAccuracy: doublePrecision("checkin_accuracy"),
+    locationStatus: text("location_status"),
+    completedAt: ts("completed_at"),
+    peopleMet: text("people_met"),
+    discussion: text("discussion"),
+    outcome: text("outcome"),
+    notes: text("notes"),
+    nextAction: text("next_action"),
+    followUpDate: day("follow_up_date"),
+    noCardReason: text("no_card_reason"),
+    noCardExplanation: text("no_card_explanation"),
+    submittedAt: ts("submitted_at"),
+    reviewStatus: text("review_status"),
+    reviewedBy: integer("reviewed_by").references(() => users.id, { onDelete: "set null" }),
+    reviewedAt: ts("reviewed_at"),
+    reviewComment: text("review_comment"),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("field_visits_assignee_date").on(t.assignedTo, t.scheduledDate),
+    index("field_visits_review").on(t.reviewStatus),
+    index("field_visits_lead").on(t.leadId),
+    index("field_visits_company").on(t.companyId),
+    index("field_visits_session").on(t.sessionId),
+    check("field_visits_status_check", inList(t.status, VISIT_STATUSES)),
+    check("field_visits_time_check", hhmm(t.scheduledTime)),
+  ],
+);
+
+export const fieldVisitPhotos = pgTable(
+  "field_visit_photos",
+  {
+    id: id(),
+    visitId: integer("visit_id")
+      .notNull()
+      .references(() => fieldVisits.id, { onDelete: "cascade" }),
+    photoType: text("photo_type").notNull(),
+    storedName: text("stored_name").notNull(),
+    mimeType: text("mime_type").notNull(),
+    byteSize: integer("byte_size").notNull(),
+    sha256: text("sha256").notNull(),
+    capturedAt: ts("captured_at").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("field_visit_photos_visit").on(t.visitId)],
+);
+
+// ---------- Billing ----------
+
+export const companySettings = pgTable(
+  "company_settings",
+  {
+    id: integer("id").primaryKey(),
+    name: text("name"),
+    addressLines: text("address_lines"),
+    website: text("website"),
+    gstin: text("gstin"),
+    pan: text("pan"),
+    bankName: text("bank_name"),
+    ifsc: text("ifsc"),
+    accountNo: text("account_no"),
+    bankBranch: text("bank_branch"),
+    upiId: text("upi_id"),
+    defaultTerms: text("default_terms"),
+    defaultNotes: text("default_notes"),
+    invoicePrefix: text("invoice_prefix").default("QL"),
+  },
+  (t) => [check("company_settings_single", sql`${t.id} = 1`)],
+);
+
+export const invoices = pgTable(
+  "invoices",
+  {
+    id: id(),
+    invoiceNo: text("invoice_no").notNull().unique(),
+    invoiceDate: text("invoice_date").notNull(),
+    companyId: integer("company_id").references(() => companies.id, { onDelete: "set null" }),
+    billName: text("bill_name").notNull(),
+    billAddress: text("bill_address"),
+    billGstin: text("bill_gstin"),
+    billPan: text("bill_pan"),
+    billWebsite: text("bill_website"),
+    billContactName: text("bill_contact_name"),
+    billContactEmail: text("bill_contact_email"),
+    billContactPhone: text("bill_contact_phone"),
+    shipName: text("ship_name"),
+    shipAddress: text("ship_address"),
+    shipGstin: text("ship_gstin"),
+    shipPan: text("ship_pan"),
+    shipWebsite: text("ship_website"),
+    shipState: text("ship_state"),
+    notes: text("notes"),
+    terms: text("terms"),
+    taxMode: text("tax_mode").notNull().default("INTRA"),
+    cgstPct: pct("cgst_pct").notNull().default(9),
+    sgstPct: pct("sgst_pct").notNull().default(9),
+    igstPct: pct("igst_pct").notNull().default(0),
+    receivedAmount: money("received_amount").notNull().default(0),
+    totalAmount: money("total_amount").notNull().default(0),
+    createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("invoices_company").on(t.companyId)],
+);
+
+export const invoiceItems = pgTable(
+  "invoice_items",
+  {
+    id: id(),
+    invoiceId: integer("invoice_id")
+      .notNull()
+      .references(() => invoices.id, { onDelete: "cascade" }),
+    itemName: text("item_name").notNull(),
+    code: text("code"),
+    qty: qty("qty").notNull(),
+    rate: money("rate").notNull(),
+    taxPct: pct("tax_pct").notNull(),
+  },
+  (t) => [index("invoice_items_invoice").on(t.invoiceId)],
+);
+
+// ---------- Projects ----------
+
+export const projects = pgTable(
+  "projects",
+  {
+    id: id(),
+    name: text("name").notNull(),
+    leadId: integer("lead_id").references(() => leads.id, { onDelete: "set null" }),
+    companyId: integer("company_id").references(() => companies.id, { onDelete: "set null" }),
+    projectManagerId: integer("project_manager_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    projectType: text("project_type"),
+    status: text("status").notNull().default("Planning"),
+    priority: text("priority").notNull().default("Medium"),
+    startDate: day("start_date"),
+    targetDate: day("target_date"),
+    budget: money("budget"),
+    description: text("description"),
+    createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("projects_manager").on(t.projectManagerId, t.status),
+    index("projects_company").on(t.companyId),
+    check("projects_status_check", inList(t.status, PROJECT_STATUSES)),
+  ],
+);
+
+export const projectMembers = pgTable(
+  "project_members",
+  {
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    addedAt: ts("added_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.userId] }), index("project_members_user").on(t.userId)],
+);
+
+/** Legacy table, already migrated into work_tasks by the Flask app. Kept as a read-only archive. */
+export const projectTasks = pgTable("project_tasks", {
+  id: integer("id").primaryKey(),
+  projectId: integer("project_id"),
+  title: text("title").notNull(),
+  description: text("description"),
+  assigneeId: integer("assignee_id"),
+  startDate: day("start_date"),
+  dueDate: day("due_date"),
+  priority: text("priority"),
+  status: text("status"),
+  estimatedHours: numeric("estimated_hours", { mode: "number" }),
+  createdBy: integer("created_by"),
+  createdAt: ts("created_at"),
+  updatedAt: ts("updated_at"),
+  completedAt: ts("completed_at"),
+});
+
+export const projectPersonalNotes = pgTable(
+  "project_personal_notes",
+  {
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    revision: integer("revision").notNull(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.userId] })],
+);
+
+export const projectActivities = pgTable(
+  "project_activities",
+  {
+    id: id(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    event: text("event").notNull(),
+    detail: text("detail"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("project_activities_project").on(t.projectId, t.createdAt)],
+);
+
+// ---------- Tasks ----------
+
+export const workTasks = pgTable(
+  "work_tasks",
+  {
+    id: id(),
+    parentId: integer("parent_id").references((): AnyPgColumn => workTasks.id, { onDelete: "cascade" }),
+    projectId: integer("project_id").references(() => projects.id, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    description: text("description"),
+    status: text("status").notNull().default("To Do"),
+    priority: text("priority"),
+    startDate: day("start_date"),
+    dueDate: day("due_date"),
+    startTime: text("start_time"),
+    dueTime: text("due_time"),
+    estimateMinutes: integer("estimate_minutes"),
+    repeat: text("repeat"),
+    nextTaskId: integer("next_task_id").references((): AnyPgColumn => workTasks.id, { onDelete: "set null" }),
+    legacyProjectTaskId: integer("legacy_project_task_id"),
+    createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+    completedAt: ts("completed_at"),
+  },
+  (t) => [
+    index("work_tasks_status").on(t.status, t.parentId),
+    index("work_tasks_project").on(t.projectId),
+    index("work_tasks_parent").on(t.parentId),
+    index("work_tasks_due").on(t.dueDate),
+    check("work_tasks_status_check", inList(t.status, TASK_STATUSES)),
+    check("work_tasks_start_time_check", hhmm(t.startTime)),
+    check("work_tasks_due_time_check", hhmm(t.dueTime)),
+  ],
+);
+
+export const workTaskAssignees = pgTable(
+  "work_task_assignees",
+  {
+    taskId: integer("task_id")
+      .notNull()
+      .references(() => workTasks.id, { onDelete: "cascade" }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.taskId, t.userId] }), index("work_task_assignees_user").on(t.userId)],
+);
+
+export const workTaskTags = pgTable(
+  "work_task_tags",
+  {
+    taskId: integer("task_id")
+      .notNull()
+      .references(() => workTasks.id, { onDelete: "cascade" }),
+    tag: text("tag").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.taskId, t.tag] })],
+);
+
+export const workTaskEvents = pgTable(
+  "work_task_events",
+  {
+    id: id(),
+    taskId: integer("task_id")
+      .notNull()
+      .references(() => workTasks.id, { onDelete: "cascade" }),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    kind: text("kind").notNull().default("activity"),
+    body: text("body").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("work_task_events_task").on(t.taskId, t.id)],
+);
+
+export const workTaskFiles = pgTable(
+  "work_task_files",
+  {
+    id: id(),
+    taskId: integer("task_id")
+      .notNull()
+      .references(() => workTasks.id, { onDelete: "cascade" }),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    originalName: text("original_name").notNull(),
+    storedName: text("stored_name").notNull().unique(),
+    size: integer("size").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("work_task_files_task").on(t.taskId, t.id)],
+);
+
+export const workTaskLinks = pgTable(
+  "work_task_links",
+  {
+    id: id(),
+    taskId: integer("task_id")
+      .notNull()
+      .references(() => workTasks.id, { onDelete: "cascade" }),
+    url: text("url").notNull(),
+    label: text("label").notNull(),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    removedAt: ts("removed_at"),
+  },
+  (t) => [unique("work_task_links_task_url").on(t.taskId, t.url)],
+);
+
+export const workTaskTime = pgTable(
+  "work_task_time",
+  {
+    id: id(),
+    taskId: integer("task_id")
+      .notNull()
+      .references(() => workTasks.id, { onDelete: "cascade" }),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    startedAt: ts("started_at").notNull(),
+    endedAt: ts("ended_at"),
+    seconds: integer("seconds").notNull().default(0),
+  },
+  (t) => [
+    index("work_task_time_task").on(t.taskId, t.id),
+    index("work_task_time_user_started").on(t.userId, t.startedAt),
+    uniqueIndex("work_task_time_running").on(t.userId).where(sql`${t.endedAt} IS NULL`),
+  ],
+);
+
+// ---------- Personal ----------
+
+export const personalReminders = pgTable(
+  "personal_reminders",
+  {
+    id: id(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    notes: text("notes"),
+    remindAt: ts("remind_at").notNull(),
+    completed: boolean("completed").notNull().default(false),
+    repeatUnit: text("repeat_unit").notNull().default(""),
+    repeatEvery: integer("repeat_every").notNull().default(1),
+    repeatDays: integer("repeat_days").array().notNull().default(sql`'{}'::integer[]`),
+    repeatUntil: day("repeat_until"),
+    snoozedUntil: ts("snoozed_until"),
+  },
+  (t) => [index("personal_reminders_user_time").on(t.userId, t.remindAt)],
+);
+
+export const chatMessages = pgTable(
+  "chat_messages",
+  {
+    id: id(),
+    senderId: integer("sender_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    recipientId: integer("recipient_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    sentAt: ts("sent_at").notNull().defaultNow(),
+    isRead: boolean("is_read").notNull().default(false),
+    clientId: text("client_id").notNull(),
+  },
+  (t) => [
+    unique("chat_messages_client").on(t.senderId, t.clientId),
+    index("chat_messages_pair").on(t.senderId, t.recipientId, t.id),
+    index("chat_messages_unread").on(t.recipientId, t.senderId, t.id).where(sql`${t.isRead} = false`),
+    check("chat_messages_not_self", sql`${t.senderId} <> ${t.recipientId}`),
+  ],
+);
+
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: id(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    taskId: integer("task_id").references(() => workTasks.id, { onDelete: "cascade" }),
+    leadId: integer("lead_id").references(() => leads.id, { onDelete: "cascade" }),
+    actorId: integer("actor_id").references(() => users.id, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    body: text("body"),
+    dueOn: day("due_on"),
+    createdAt: createdAt(),
+    readAt: ts("read_at"),
+  },
+  (t) => [
+    index("notifications_unread").on(t.userId, t.readAt, t.id),
+    index("notifications_task").on(t.taskId),
+    index("notifications_lead").on(t.leadId),
+    uniqueIndex("notifications_due_once")
+      .on(t.userId, t.kind, t.taskId, t.dueOn)
+      .where(sql`${t.dueOn} IS NOT NULL`),
+  ],
+);

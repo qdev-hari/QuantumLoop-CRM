@@ -1,0 +1,37 @@
+import { isActive, NAV, navFor } from "@/components/layout/nav";
+import { cn, formatDay, plural, tagTone, toneOf } from "./utils";
+
+describe("navigation", () => {
+  const item = (to: string) => NAV.flatMap((s) => s.items).find((i) => i.to === to)!;
+
+  test("roles see the Flask sections", () => {
+    expect(navFor("manager").map((s) => s.key)).toEqual(["workspace", "sales", "billing", "admin"]);
+    expect(navFor("telecaller").map((s) => s.key)).toEqual(["workspace", "sales"]);
+    const fieldSales = navFor("field_sales").flatMap((s) => s.items.map((i) => i.to));
+    expect(fieldSales).toContain("/field-visits");
+    expect(navFor("telecaller").flatMap((s) => s.items.map((i) => i.to))).not.toContain("/field-visits");
+  });
+
+  test("active item matching", () => {
+    expect(isActive(item("/"), "/")).toBe(true);
+    expect(isActive(item("/"), "/leads")).toBe(false);
+    expect(isActive(item("/leads"), "/leads/42")).toBe(true);
+    expect(isActive(item("/leads"), "/leads/kanban")).toBe(false);
+    expect(isActive(item("/leads/kanban"), "/leads/kanban")).toBe(true);
+    expect(isActive(item("/tasks"), "/my-tasks")).toBe(true);
+    expect(isActive(item("/contacts"), "/contacts/companies/3")).toBe(true);
+  });
+});
+
+describe("utils", () => {
+  test("cn merges Tailwind classes", () => {
+    expect(cn("px-2", false && "hidden", "px-4")).toBe("px-4");
+  });
+  test("formatting", () => {
+    expect(plural(1, "lead")).toBe("1 lead");
+    expect(plural(3, "lead")).toBe("3 leads");
+    expect(formatDay("2026-11-26")).toContain("26");
+    expect(toneOf(7)).toBe(2);
+    expect(tagTone("ab")).toBe((97 + 98) % 6);
+  });
+});

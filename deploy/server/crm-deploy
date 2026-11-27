@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Receives a release tarball on stdin and makes it live, rolling back if the health check fails.
+#
+# Installed by setup-ci-deploy.sh at /usr/local/bin/crm-deploy (root:root 0755). GitHub Actions
+# reaches it only through the deploy user's forced SSH command:
+#     ssh deploy@host < crm-release.tar.gz   ->   sudo /usr/local/bin/crm-deploy
+# It runs as root, but only this pinned copy runs as root: the uploaded code (the crm executable)
+# runs as the unprivileged crm user, for migrations and for the service itself.
+#
+# Manual use on the server:  sudo crm-deploy < crm-release.tar.gz
+set -euo pipefail
+umask 022
+
+APP=/opt/quantumloop-crm-v2
+ENV_FILE=/etc/quantumloop-crm-v2.env
+SERVICE=quantumloop-crm-v2
+KEEP=5
+MAX_BYTES=$((400 * 1024 * 1024))
+LOG=/var/log/crm-deploy.log
+
+exec > >(tee -a "$LOG") 2>&1
+echo "=== $(date -u +%FT%TZ) deploy started"
+
+exec 9>/run/crm-deploy.lock
+flock -n 9 || { echo "Another deploy is running."; exit 1; }
+
+[ -f "$ENV_FILE" ] || { echo "Missing $ENV_FILE"; exit 1; }
+WORK="$(mktemp -d /var/tmp/crm-deploy.XXXXXX)"
+trap 'rm -rf "$WORK"' EXIT
+
+# 1. Receive and unpack
+head -c $((MAX_BYTES + 1)) > "$WORK/release.tgz"
+[ "$(stat -c %s "$WORK/release.tgz")" -le "$MAX_BYTES" ] || { echo "Release is larger than 400 MB."; exit 1; }
+mkdir "$WORK/r"
+tar -xzf "$WORK/release.tgz" -C "$WORK/r" --no-same-owner
+for f in crm VERSION public/index.html migrations; do
+  [ -e "$WORK/r/$f" ] || { echo "Not a CRM release: $f is missing."; exit 1; }
+done
+
+STAMP="$(tr -dc '0-9-' < "$WORK/r/VERSION")"
+SHA="$(tr -dc '0-9a-f' < "$WORK/r/COMMIT" 2>/dev/null | cut -c1-7 || true)"
+NAME="${STAMP}-${SHA:-manual}"
+DEST="$APP/releases/$NAME"
+[ -e "$DEST" ] && DEST="$DEST-$(date +%s)"
+echo "Release $NAME"
+
+mkdir -p "$APP/releases"
+mv "$WORK/r" "$DEST"
+touch "$DEST"   # newest first when old releases are pruned
+chmod 0755 "$DEST" "$DEST/crm"
+chown -R root:crm "$DEST"
+chmod -R go-w "$DEST"
+
+PREVIOUS="$(readlink -f "$APP/current" 2>/dev/null || true)"
+
+# 2. Migrations (additive), as the crm user, before switching
+echo "Applying migrations..."
+set -a; . "$ENV_FILE"; set +a
+if ! (cd "$DEST" && sudo -E -u crm ./crm migrate); then
+  echo "Migrations failed; the live release was not touched."
+  rm -rf "$DEST"
+  exit 1
+fi
+
+# 3. Switch and check
+echo "Switching to $(basename "$DEST")..."
+ln -sfn "$DEST" "$APP/current"
+systemctl restart "$SERVICE"
+
+PORT="${PORT:-3000}"
+for _ in $(seq 1 30); do
+  if curl -fsS "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1; then
+    echo "Healthy. $(basename "$DEST") is live."
+    ls -1dt "$APP"/releases/* | tail -n +$((KEEP + 1)) | xargs -r rm -rf
+    echo "=== $(date -u +%FT%TZ) deploy finished"
+    exit 0
+  fi
+  sleep 1
+done
+
+echo "Health check failed."
+journalctl -u "$SERVICE" -n 40 --no-pager || true
+if [ -n "$PREVIOUS" ] && [ -d "$PREVIOUS" ]; then
+  echo "Rolling back to $(basename "$PREVIOUS") (migrations stay applied; they are additive)."
+  ln -sfn "$PREVIOUS" "$APP/current"
+  systemctl restart "$SERVICE"
+fi
+exit 1

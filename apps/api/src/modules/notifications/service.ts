@@ -1,0 +1,278 @@
+// Notifications, unread counts and the live state payload (app.py L5685-5911, SPEC 13.3-13.4).
+import type { LiveCounts, LiveState } from "@crm/shared/realtime";
+import { addDays, shortDate, todayIst } from "@crm/shared/time";
+import { and, asc, sql as dsql, eq, gt, isNull, ne, or } from "drizzle-orm";
+import { db, type Tx } from "../../db/client";
+import {
+  chatMessages,
+  notifications,
+  personalReminders,
+  users,
+  workTaskAssignees,
+  workTasks,
+} from "../../db/schema";
+import type { CurrentUser } from "../../lib/context";
+import { publish, pushCounts, setCountsProvider } from "../../lib/realtime";
+import { afterCommit } from "../../lib/tx";
+
+export async function liveCounts(
+  userId: number,
+): Promise<LiveCounts & { chatCursor: number; noteCursor: number }> {
+  const [row] = await db.execute<{
+    chat: number;
+    tasks: number;
+    leads: number;
+    chat_cursor: number;
+    note_cursor: number;
+    reminders: number;
+    reminder_first: Date | null;
+  }>(dsql`
+    SELECT
+      (SELECT count(*)::int FROM ${chatMessages} WHERE recipient_id = ${userId} AND is_read = false) AS chat,
+      (SELECT count(*)::int FROM ${notifications} WHERE user_id = ${userId} AND read_at IS NULL AND lead_id IS NULL) AS tasks,
+      (SELECT count(*)::int FROM ${notifications} WHERE user_id = ${userId} AND read_at IS NULL AND lead_id IS NOT NULL) AS leads,
+      (SELECT coalesce(max(id), 0)::int FROM ${chatMessages} WHERE recipient_id = ${userId}) AS chat_cursor,
+      (SELECT coalesce(max(id), 0)::int FROM ${notifications} WHERE user_id = ${userId}) AS note_cursor,
+      (SELECT count(*)::int FROM ${personalReminders} WHERE user_id = ${userId} AND completed = false
+         AND remind_at <= now() AND (snoozed_until IS NULL OR snoozed_until <= now())) AS reminders,
+      (SELECT min(remind_at) FROM ${personalReminders} WHERE user_id = ${userId} AND completed = false
+         AND remind_at <= now() AND (snoozed_until IS NULL OR snoozed_until <= now())) AS reminder_first
+  `);
+  const r = row!;
+  const first = r.reminder_first ? todayIst(new Date(r.reminder_first)) : null;
+  return {
+    chat: r.chat,
+    tasks: r.tasks,
+    leads: r.leads,
+    // "all" deliberately leaves out lead notifications, as in Flask (SPEC 13.3).
+    all: r.chat + r.tasks,
+    remindersDue: r.reminders,
+    remindersUrl: r.reminders && first ? `/reminders?day=${first}` : null,
+    chatCursor: r.chat_cursor,
+    noteCursor: r.note_cursor,
+  };
+}
+
+setCountsProvider(async (userId) => ({ type: "counts", ...(await liveCounts(userId)) }));
+
+export async function liveState(userId: number, chatAfter: number, noteAfter: number): Promise<LiveState> {
+  const counts = await liveCounts(userId);
+  const chats =
+    chatAfter >= 0
+      ? await db
+          .select({
+            id: chatMessages.id,
+            from: chatMessages.senderId,
+            name: users.name,
+            body: dsql<string>`substr(${chatMessages.body}, 1, 140)`,
+          })
+          .from(chatMessages)
+          .innerJoin(users, eq(users.id, chatMessages.senderId))
+          .where(
+            and(
+              eq(chatMessages.recipientId, userId),
+              gt(chatMessages.id, chatAfter),
+              eq(chatMessages.isRead, false),
+            ),
+          )
+          .orderBy(asc(chatMessages.id))
+          .limit(20)
+      : [];
+  const notes =
+    noteAfter >= 0
+      ? await db
+          .select({
+            id: notifications.id,
+            task: notifications.taskId,
+            lead: notifications.leadId,
+            title: notifications.title,
+            body: notifications.body,
+          })
+          .from(notifications)
+          .where(
+            and(
+              eq(notifications.userId, userId),
+              gt(notifications.id, noteAfter),
+              isNull(notifications.readAt),
+            ),
+          )
+          .orderBy(asc(notifications.id))
+          .limit(20)
+      : [];
+  return { ...counts, chats, notes };
+}
+
+/** Insert a notification and push it to the recipient. */
+export async function notify(
+  tx: Tx,
+  values: {
+    userId: number;
+    kind: string;
+    title: string;
+    body?: string | null;
+    taskId?: number | null;
+    leadId?: number | null;
+    actorId?: number | null;
+    dueOn?: string | null;
+  },
+  { push = true } = {},
+) {
+  const [row] = await tx
+    .insert(notifications)
+    .values({ ...values, body: values.body ?? null })
+    .onConflictDoNothing()
+    .returning();
+  if (row && push) {
+    afterCommit(() => {
+      publish(row.userId, {
+        type: "notification",
+        note: { id: row.id, task: row.taskId, lead: row.leadId, title: row.title, body: row.body },
+      });
+      pushCounts(row.userId);
+    });
+  }
+  return row;
+}
+
+export async function notifyTaskAssigned(
+  tx: Tx,
+  actor: CurrentUser,
+  userId: number,
+  taskId: number,
+  title: string,
+) {
+  if (actor.id === userId) return;
+  await notify(tx, {
+    userId,
+    kind: "task_assigned",
+    taskId,
+    actorId: actor.id,
+    title: `${actor.name} assigned you a task`,
+    body: title,
+  });
+}
+
+export async function notifyTaskComment(
+  tx: Tx,
+  actor: CurrentUser,
+  task: { id: number; title: string; createdBy: number | null },
+  comment: string,
+) {
+  const assignees = await tx
+    .select({ userId: workTaskAssignees.userId })
+    .from(workTaskAssignees)
+    .innerJoin(users, eq(users.id, workTaskAssignees.userId))
+    .where(eq(workTaskAssignees.taskId, task.id));
+  const people = new Set<number>(assignees.map((a) => a.userId));
+  if (task.createdBy) {
+    const creator = await tx.select({ id: users.id }).from(users).where(eq(users.id, task.createdBy));
+    if (creator.length) people.add(task.createdBy);
+  }
+  people.delete(actor.id);
+  for (const userId of people) {
+    await notify(tx, {
+      userId,
+      kind: "task_comment",
+      taskId: task.id,
+      actorId: actor.id,
+      title: `${actor.name} commented on ${task.title.slice(0, 60)}`,
+      body: comment.slice(0, 140),
+    });
+  }
+}
+
+/** Mark a user's unread notifications about a task or lead as read. */
+export async function markRead(tx: Tx, userId: number, target: { taskId?: number; leadId?: number }) {
+  const cond = target.taskId
+    ? eq(notifications.taskId, target.taskId)
+    : eq(notifications.leadId, target.leadId!);
+  const rows = await tx
+    .update(notifications)
+    .set({ readAt: new Date() })
+    .where(and(eq(notifications.userId, userId), isNull(notifications.readAt), cond))
+    .returning({ id: notifications.id });
+  if (rows.length) afterCommit(() => pushCounts(userId));
+}
+
+// ---- due-date reminders (SPEC 13.3) ----
+
+const dueCheckedOn = new Map<number, string>();
+
+/** Remind a user about open tasks due tomorrow, today, or overdue by at most 3 days. Once per IST day. */
+export async function checkDueTasks(userId: number, force = false) {
+  const today = todayIst();
+  if (!force && dueCheckedOn.get(userId) === today) return 0;
+  dueCheckedOn.set(userId, today);
+  const rows = await db
+    .select({ id: workTasks.id, title: workTasks.title, dueDate: workTasks.dueDate })
+    .from(workTasks)
+    .innerJoin(workTaskAssignees, eq(workTaskAssignees.taskId, workTasks.id))
+    .where(
+      and(
+        eq(workTaskAssignees.userId, userId),
+        ne(workTasks.status, "Complete"),
+        dsql`${workTasks.dueDate} BETWEEN ${addDays(today, -3)} AND ${addDays(today, 1)}`,
+      ),
+    );
+  let made = 0;
+  for (const row of rows) {
+    const due = row.dueDate!;
+    const [kind, title] =
+      due > today
+        ? ["task_due_soon", "Due tomorrow"]
+        : due === today
+          ? ["task_due", "Due today"]
+          : ["task_overdue", `Overdue since ${shortDate(due).replace(/ \d{4}$/, "")}`];
+    const inserted = await notify(db, {
+      userId,
+      kind: kind!,
+      taskId: row.id,
+      title: title!,
+      body: row.title,
+      dueOn: due,
+    });
+    if (inserted) made += 1;
+  }
+  return made;
+}
+
+export function resetDueCheck() {
+  dueCheckedOn.clear();
+}
+
+export async function onSocketOpen(userId: number) {
+  await checkDueTasks(userId);
+  publish(userId, { type: "counts", ...(await liveCounts(userId)) });
+}
+
+/** Unread notifications for the bell menu. */
+export async function recentNotifications(userId: number) {
+  return db
+    .select({
+      id: notifications.id,
+      kind: notifications.kind,
+      title: notifications.title,
+      body: notifications.body,
+      taskId: notifications.taskId,
+      leadId: notifications.leadId,
+      createdAt: notifications.createdAt,
+      readAt: notifications.readAt,
+    })
+    .from(notifications)
+    .where(
+      and(
+        eq(notifications.userId, userId),
+        or(isNull(notifications.readAt), gt(notifications.createdAt, dsql`now() - interval '7 days'`)),
+      ),
+    )
+    .orderBy(dsql`${notifications.id} desc`)
+    .limit(40);
+}
+
+export async function markAllRead(userId: number) {
+  await db
+    .update(notifications)
+    .set({ readAt: new Date() })
+    .where(and(eq(notifications.userId, userId), isNull(notifications.readAt)));
+  pushCounts(userId);
+}

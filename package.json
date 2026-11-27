@@ -1,0 +1,29 @@
+{
+  "name": "quantumloop-crm-v2",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "bun run --filter '*' dev",
+    "dev:api": "bun run --cwd apps/api dev",
+    "dev:web": "bun run --cwd apps/web dev",
+    "db:up": "docker compose up -d db",
+    "db:generate": "bun run --cwd apps/api db:generate",
+    "db:migrate": "bun run --cwd apps/api db:migrate",
+    "import": "bun run --cwd apps/api import",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "typecheck": "bun run --cwd packages/shared typecheck && bun run --cwd apps/api typecheck && bun run --cwd apps/web typecheck",
+    "test": "bun run --cwd packages/shared test && bun run --cwd apps/api test && bun run --cwd apps/web test",
+    "check": "bun run lint && bun run typecheck && bun run test",
+    "build": "bun run --cwd apps/web build && bun run --cwd apps/api build",
+    "release": "bun run check && bun scripts/release.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.0.0",
+    "typescript": "^5.9.0"
+  }
+}

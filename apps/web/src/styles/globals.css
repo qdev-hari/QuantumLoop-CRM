@@ -1,0 +1,336 @@
+@import "tailwindcss";
+
+/* Theme tokens ported from the Flask app's final palette (static/style.css L2820-2885 and
+   static/interface.css): white panels with brand-navy actions in light mode; neutral dark grey
+   with blue accents and red primary actions in dark mode. */
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+/* Inside the sidebar while its moving gradient is on (declared after dark, so it wins). */
+@custom-variant sbg (&:where([data-sidebar="gradient"], [data-sidebar="gradient"] *));
+/* White ("light") or navy ("dark") content over that background. */
+@custom-variant inkl (&:where([data-ink="light"], [data-ink="light"] *));
+@custom-variant inkd (&:where([data-ink="dark"], [data-ink="dark"] *));
+
+:root {
+  --brand-blue: #293358;
+  --canvas: #f7fafe;
+  --panel: #ffffff;
+  --panel-tint: #f2f5fa;
+  --panel-raised: #ffffff;
+  --rail: #f7f9fd;
+  --line: #d7dbe1;
+  --line-strong: rgb(120 150 195 / 0.45);
+  /* Active navigation link: brand tint and line, as in static/navigation.css */
+  --nav-active-bg: color-mix(in srgb, #293358 10%, white);
+  --nav-active-line: color-mix(in srgb, #293358 50%, white);
+  --nav-active-ink: #293358;
+  --text: #16233a;
+  --text-soft: #4a5b78;
+  --text-faint: #7889a3;
+  --accent: #293358;
+  --accent-ink: #ffffff;
+  --accent-soft: color-mix(in srgb, #2f5fa8 10%, white);
+  --link: #2f5fa8;
+  --primary: #293358;
+  --primary-hover: #1f2745;
+  --primary-ink: #ffffff;
+  --danger: #d32f35;
+  --danger-soft: #fdebec;
+  --success: #2e9964;
+  --success-soft: #e9f7ef;
+  --warning: #b6720b;
+  --warning-soft: #fff4e5;
+  --focus: #2f5fa8;
+  --shadow-pop: 0 10px 30px rgb(22 35 58 / 0.14), 0 2px 6px rgb(22 35 58 / 0.06);
+  --shadow-card: none;
+  --scrim: rgb(14 20 33 / 0.42);
+  --sidebar-hover: color-mix(in srgb, #293358 7%, transparent);
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --canvas: #131416;
+  --panel: #1d1e21;
+  --panel-tint: #232428;
+  --panel-raised: #26272b;
+  --rail: #1b1c1f;
+  --line: #3e3f43;
+  --line-strong: rgb(255 255 255 / 0.24);
+  --nav-active-bg: #252c37;
+  --nav-active-line: #45638f;
+  --nav-active-ink: #6ea8fe;
+  --text: #edeef0;
+  --text-soft: #b3b6bd;
+  --text-faint: #858992;
+  --accent: #6ea8fe;
+  --accent-ink: #0d1626;
+  --accent-soft: rgb(110 168 254 / 0.13);
+  --link: #6ea8fe;
+  --primary: #d8383e;
+  --primary-hover: #be2c32;
+  --primary-ink: #ffffff;
+  --danger: #ff686d;
+  --danger-soft: rgb(255 104 109 / 0.13);
+  --success: #67d49c;
+  --success-soft: rgb(103 212 156 / 0.13);
+  --warning: #ffb454;
+  --warning-soft: rgb(255 180 84 / 0.13);
+  --focus: #6ea8fe;
+  --shadow-pop: 0 14px 38px rgb(0 0 0 / 0.45), 0 2px 8px rgb(0 0 0 / 0.3);
+  --shadow-card: none;
+  --scrim: rgb(0 0 0 / 0.55);
+  --sidebar-hover: rgb(255 255 255 / 0.06);
+  color-scheme: dark;
+}
+
+/* The sidebar over the chosen background (Theme menu), in both themes: the rail shows it as it is
+   and the module panel lays 50% white over it. Each area then takes white ("light") or navy
+   ("dark") content, whichever reads on that background (lib/backgrounds.ts). Only the sidebar's
+   own colours change; menus and tooltips it opens are unaffected. */
+[data-sidebar="gradient"] {
+  --rail: transparent;
+  --panel: rgb(255 255 255 / 0.5);
+}
+[data-sidebar="gradient"] [data-ink="light"] {
+  --line: rgb(255 255 255 / 0.24);
+  --line-strong: rgb(255 255 255 / 0.3);
+  --text: #ffffff;
+  --text-soft: rgb(255 255 255 / 0.9);
+  --brand-blue: rgb(255 255 255 / 0.24);
+  --nav-active-bg: rgb(255 255 255 / 0.24);
+  --nav-active-line: rgb(255 255 255 / 0.7);
+  --nav-active-ink: #ffffff;
+  --sidebar-hover: rgb(255 255 255 / 0.16);
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgb(4 20 40 / 0.35);
+}
+[data-sidebar="gradient"] [data-ink="dark"] {
+  --line: rgb(22 35 58 / 0.16);
+  --line-strong: rgb(22 35 58 / 0.2);
+  --text: #16233a;
+  --text-soft: #2c3b57;
+  --brand-blue: #293358;
+  --nav-active-bg: rgb(255 255 255 / 0.6);
+  --nav-active-line: rgb(41 51 88 / 0.45);
+  --nav-active-ink: #16233a;
+  --sidebar-hover: rgb(22 35 58 / 0.08);
+  color: #16233a;
+  text-shadow: none;
+}
+
+@theme inline {
+  --font-sans: "Inter Tight", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --color-canvas: var(--canvas);
+  --color-panel: var(--panel);
+  --color-panel-tint: var(--panel-tint);
+  --color-raised: var(--panel-raised);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--text);
+  --color-soft: var(--text-soft);
+  --color-faint: var(--text-faint);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-link: var(--link);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-ink: var(--primary-ink);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-focus: var(--focus);
+  --shadow-pop: var(--shadow-pop);
+  --shadow-card: var(--shadow-card);
+  --color-rail: var(--rail);
+  --color-control-line: var(--control-line);
+  --color-brand: var(--brand-blue);
+  --color-nav-active: var(--nav-active-bg);
+  --color-nav-active-line: var(--nav-active-line);
+  --color-nav-active-ink: var(--nav-active-ink);
+  /* The Flask app's radii and weights (static/interface.css): 6px panels, 4px controls,
+     body 525, headings and buttons 630, emphasis 735. */
+  --radius-panel: 6px;
+  --radius-control: 4px;
+  --font-weight-medium: 560;
+  --font-weight-semibold: 630;
+  --font-weight-bold: 735;
+  --font-weight-extrabold: 800;
+  --breakpoint-sm: 640px;
+  --breakpoint-lg: 1024px;
+  --breakpoint-2xl: 1536px;
+  /* The Flask app switches between drawer and fixed sidebar at 900px. */
+  --breakpoint-nav: 901px;
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  :root {
+    /* Borders of inputs and outline buttons (static/interface.css --control-line). */
+    --control-line: color-mix(in srgb, var(--text-soft) 64%, var(--panel));
+  }
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background: var(--canvas);
+    color: var(--text);
+    font: 525 14px / 1.5 var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--accent) 28%, transparent);
+  }
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  h1,
+  h2,
+  h3 {
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+  input,
+  select,
+  textarea,
+  button {
+    font: inherit;
+    color: inherit;
+  }
+  button,
+  [role="button"] {
+    cursor: pointer;
+  }
+  :where(button):disabled {
+    cursor: not-allowed;
+  }
+  img {
+    max-width: 100%;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+  /* Every grid defaults to one minmax(0,1fr) track, so long content can never push a grid wider
+     than the screen on phones. Any grid-cols-* utility overrides this (utilities beat base). */
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Page transitions through the View Transitions API (PLAN 8.4). Only the content area animates:
+   the sidebar and the phone top bar are captured as their own layers and never move, so switching
+   modules changes the page, not the whole screen. The rest of the document swaps instantly. */
+.vt-sidebar {
+  view-transition-name: app-sidebar;
+}
+.vt-topbar {
+  view-transition-name: app-topbar;
+}
+.vt-content {
+  view-transition-name: app-content;
+}
+::view-transition-group(root),
+::view-transition-old(root),
+::view-transition-new(root),
+::view-transition-group(app-sidebar),
+::view-transition-old(app-sidebar),
+::view-transition-new(app-sidebar),
+::view-transition-group(app-topbar),
+::view-transition-old(app-topbar),
+::view-transition-new(app-topbar) {
+  animation: none;
+}
+/* The new sidebar is drawn over the old one, so its own changes (active link) show at once. */
+::view-transition-old(app-sidebar),
+::view-transition-old(app-topbar) {
+  display: none;
+}
+::view-transition-group(app-content) {
+  animation-duration: 0s;
+}
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(app-content) {
+    animation: 120ms var(--ease-out-soft) both vt-fade-out;
+  }
+  ::view-transition-new(app-content) {
+    animation: 220ms var(--ease-out-soft) both vt-fade-in;
+  }
+  ::view-transition-old(record-title),
+  ::view-transition-new(record-title) {
+    animation-duration: 260ms;
+    animation-timing-function: var(--ease-out-soft);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+}
+@keyframes vt-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes vt-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* Skeleton shimmer */
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--text-faint) 14%, transparent);
+  border-radius: 6px;
+}
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--panel) 60%, transparent),
+    transparent
+  );
+  animation: shimmer 1.4s infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton::after {
+    animation: none;
+  }
+}
+
+/* Thin, theme-aware scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+/* Safe-area padding for the phone tab bar */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}

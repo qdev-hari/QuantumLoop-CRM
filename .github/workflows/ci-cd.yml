@@ -1,0 +1,110 @@
+# CI on every push and pull request; deploys to production on every push to main.
+#
+#   feature branch push / PR  ->  check  (lint, typecheck, tests against Postgres)
+#   push to main              ->  check  ->  deploy  (build release, ship over SSH, health check)
+#
+# Secrets and variables live in the "production" environment (Settings -> Environments):
+#   variable DEPLOY_HOST          185.199.53.46
+#   secret   DEPLOY_SSH_KEY       private key printed by deploy/server/setup-ci-deploy.sh
+#   secret   DEPLOY_KNOWN_HOSTS   host key lines printed by the same script
+name: CI/CD
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  BUN_VERSION: "1.4.5"
+  NODE_VERSION: "22"
+
+jobs:
+  check:
+    name: Lint, typecheck, test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: crm
+          POSTGRES_PASSWORD: crm
+          POSTGRES_DB: crm
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U crm -d crm"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgres://crm:crm@localhost:5433/crm_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Python helpers for PDF and photo tests
+        run: pip install --quiet reportlab pillow
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run typecheck
+      - run: bun run test
+
+  deploy:
+    name: Deploy to erp.quantumloop.cloud
+    needs: check
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://erp.quantumloop.cloud
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: bun install --frozen-lockfile
+
+      - name: Build release
+        run: bun scripts/release.ts
+
+      - name: Package release
+        run: |
+          REL="$(ls -1d release/* | tail -1)"
+          echo "$GITHUB_SHA" > "$REL/COMMIT"
+          tar -czf crm-release.tar.gz -C "$REL" .
+          ls -lh crm-release.tar.gz
+          echo "Release $(cat "$REL/VERSION") from ${GITHUB_SHA::7}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Ship to the server and switch over
+        env:
+          HOST: ${{ vars.DEPLOY_HOST }}
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          test -n "$HOST" && test -n "$SSH_KEY" && test -n "$KNOWN_HOSTS" || { echo "::error::Set DEPLOY_HOST, DEPLOY_SSH_KEY and DEPLOY_KNOWN_HOSTS in the production environment"; exit 1; }
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # The key is restricted on the server to one forced command, which reads the release from stdin.
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=15 \
+            "deploy@$HOST" < crm-release.tar.gz
+
+      - name: Public health check
+        run: curl -fsS --retry 6 --retry-delay 5 --retry-all-errors https://erp.quantumloop.cloud/api/health

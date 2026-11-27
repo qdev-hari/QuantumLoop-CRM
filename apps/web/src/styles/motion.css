@@ -1,0 +1,94 @@
+/* Enter/exit animations for Radix overlays, keyed on data-state. Transform and opacity only.
+   Radix waits for the exit animation to finish before unmounting. */
+
+@media (prefers-reduced-motion: no-preference) {
+  .dialog-overlay[data-state="open"] {
+    animation: overlay-in 200ms var(--ease-out-soft);
+  }
+  .dialog-overlay[data-state="closed"] {
+    animation: overlay-out 160ms ease-in forwards;
+  }
+  /* Phones: bottom sheet slides up. */
+  .dialog-content[data-state="open"] {
+    animation: sheet-in 300ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .dialog-content[data-state="closed"] {
+    animation: sheet-out 200ms ease-in forwards;
+  }
+  @media (min-width: 640px) {
+    .dialog-content[data-state="open"] {
+      animation: dialog-in 220ms var(--ease-out-soft);
+    }
+    .dialog-content[data-state="closed"] {
+      animation: dialog-out 150ms ease-in forwards;
+    }
+  }
+  .pop-content[data-state="open"],
+  .pop-content[data-state="delayed-open"] {
+    animation: pop-in 160ms var(--ease-out-soft);
+    transform-origin: var(
+      --radix-popper-transform-origin,
+      var(--radix-dropdown-menu-content-transform-origin)
+    );
+  }
+  .pop-content[data-state="closed"] {
+    animation: pop-out 110ms ease-in forwards;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog-overlay,
+  .dialog-content,
+  .pop-content {
+    animation-duration: 1ms !important;
+  }
+  .dialog-content[data-state="open"],
+  .pop-content[data-state="open"] {
+    animation: overlay-in 120ms linear;
+  }
+}
+
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes overlay-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 10px)) scale(0.97);
+  }
+}
+@keyframes dialog-out {
+  to {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 6px)) scale(0.98);
+  }
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-2px);
+  }
+}
+@keyframes pop-out {
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}

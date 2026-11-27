@@ -1,0 +1,14 @@
+node_modules/
+dist/
+release/
+data/
+.backup/
+.env
+*.log
+.bun-cache/
+__pycache__/
+*.pyc
+.tanstack/
+.DS_Store
+.env.*
+!.env.example

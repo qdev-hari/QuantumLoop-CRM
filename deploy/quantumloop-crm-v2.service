@@ -1,0 +1,30 @@
+[Unit]
+Description=QuantumLoop CRM v2
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=crm
+Group=crm
+WorkingDirectory=/opt/quantumloop-crm-v2/current
+EnvironmentFile=/etc/quantumloop-crm-v2.env
+ExecStart=/opt/quantumloop-crm-v2/current/crm
+Restart=on-failure
+RestartSec=3
+# Keep the footprint small and bounded on a shared VPS.
+MemoryMax=300M
+TasksMax=128
+# Hardening: the service can only write to its data folder.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/quantumloop-crm-v2
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

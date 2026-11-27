@@ -1,0 +1,102 @@
+import { sql as dsql } from "drizzle-orm";
+import { type Context, Hono } from "hono";
+import { getConnInfo } from "hono/bun";
+import { csrf } from "hono/csrf";
+import { HTTPException } from "hono/http-exception";
+import { requireAuth } from "./auth/middleware";
+import { authRoutes } from "./auth/routes";
+import { db } from "./db/client";
+import { env } from "./env";
+import type { AppEnv } from "./lib/context";
+import { AppError } from "./lib/errors";
+import { activityRoutes } from "./modules/activity/routes";
+import { chatRoutes } from "./modules/chat/routes";
+import { companiesRoutes, contactsRoutes } from "./modules/companies/routes";
+import { dashboardRoutes } from "./modules/dashboard/routes";
+import { fieldRoutes } from "./modules/field/routes";
+import { invoicesRoutes, settingsRoutes } from "./modules/invoices/routes";
+import { leadsRoutes } from "./modules/leads/routes";
+import { liveRoutes } from "./modules/notifications/routes";
+import { projectsRoutes } from "./modules/projects/routes";
+import { remindersRoutes } from "./modules/reminders/routes";
+import { searchRoutes } from "./modules/search/routes";
+import { tasksRoutes } from "./modules/tasks/routes";
+import { usersRoutes } from "./modules/users/routes";
+
+const appOrigin = new URL(env.APP_URL).origin;
+
+function clientAddress(c: Context<AppEnv>) {
+  if (env.TRUST_PROXY_HEADERS) {
+    const forwarded = c.req.header("x-forwarded-for")?.split(",")[0]?.trim();
+    if (forwarded) return forwarded;
+  }
+  try {
+    return getConnInfo(c as unknown as Context).remote.address ?? "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+const protectedApi = new Hono<AppEnv>()
+  .use(requireAuth)
+  .route("/users", usersRoutes)
+  .route("/dashboard", dashboardRoutes)
+  .route("/leads", leadsRoutes)
+  .route("/companies", companiesRoutes)
+  .route("/contacts", contactsRoutes)
+  .route("/search", searchRoutes)
+  .route("/activity", activityRoutes)
+  .route("/field", fieldRoutes)
+  .route("/invoices", invoicesRoutes)
+  .route("/settings", settingsRoutes)
+  .route("/projects", projectsRoutes)
+  .route("/tasks", tasksRoutes)
+  .route("/reminders", remindersRoutes)
+  .route("/chat", chatRoutes)
+  .route("/live", liveRoutes);
+
+export const api = new Hono<AppEnv>()
+  .use(async (c, next) => {
+    c.set("remoteAddr", clientAddress(c));
+    await next();
+  })
+  // JSON bodies cannot be sent cross-site without a CORS preflight, which this API never grants;
+  // the origin check covers form and multipart posts (SPEC S5).
+  .use(
+    csrf({
+      origin: (origin, c) => origin === appOrigin || origin === new URL(c.req.url).origin,
+    }),
+  )
+  .get("/health", async (c) => {
+    await db.execute(dsql`select 1`);
+    return c.json({ ok: true });
+  })
+  .route("/auth", authRoutes)
+  .route("/", protectedApi);
+
+api.onError((err, c) => {
+  if (err instanceof AppError) {
+    return c.json(
+      {
+        error: {
+          code: err.code,
+          message: err.message,
+          ...(err.fields ? { fields: err.fields } : {}),
+          ...err.extra,
+        },
+      },
+      err.status,
+    );
+  }
+  if (err instanceof HTTPException) {
+    const status = err.status;
+    const message = status === 413 ? "That upload is too large." : err.message || "Request refused.";
+    return c.json({ error: { code: status === 413 ? "too_large" : "bad_request", message } }, status);
+  }
+  console.error(err);
+  return c.json({ error: { code: "server_error", message: "Something went wrong. Please try again." } }, 500);
+});
+
+api.notFound((c) => c.json({ error: { code: "not_found", message: "Not found." } }, 404));
+
+export type AppType = typeof api;
