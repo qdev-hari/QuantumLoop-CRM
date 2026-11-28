@@ -156,11 +156,14 @@ function startPolling(handle: (msg: LiveMessage) => void) {
           handle({
             type: "chat.message",
             senderName: c.name,
+            groupName: c.groupName,
             message: {
               id: c.id,
               senderId: c.from,
-              recipientId: userId,
+              recipientId: c.group ? null : userId,
+              groupId: c.group,
               body: c.body,
+              attachments: [],
               sentAt: new Date().toISOString(),
               isRead: false,
               clientId: "",

@@ -8,6 +8,13 @@
       "when": 1795699826869,
       "tag": "0000_shallow_amazoness",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795851375636,
+      "tag": "0001_chat_groups_attachments",
+      "breakpoints": true
     }
   ]
 }

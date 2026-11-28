@@ -670,6 +670,33 @@ export const personalReminders = pgTable(
   (t) => [index("personal_reminders_user_time").on(t.userId, t.remindAt)],
 );
 
+// A group conversation. Members are in chat_group_members; messages are chat_messages rows with
+// group_id set (and no recipient).
+export const chatGroups = pgTable("chat_groups", {
+  id: id(),
+  name: text("name").notNull(),
+  createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+});
+
+export const chatGroupMembers = pgTable(
+  "chat_group_members",
+  {
+    groupId: integer("group_id")
+      .notNull()
+      .references(() => chatGroups.id, { onDelete: "cascade" }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    isAdmin: boolean("is_admin").notNull().default(false),
+    // The newest message this member has read; group messages have no per-message read flag.
+    lastReadId: integer("last_read_id").notNull().default(0),
+    joinedAt: ts("joined_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.groupId, t.userId] }), index("chat_group_members_user").on(t.userId)],
+);
+
+// One row per message: a direct message has recipient_id, a group message has group_id.
 export const chatMessages = pgTable(
   "chat_messages",
   {
@@ -677,9 +704,9 @@ export const chatMessages = pgTable(
     senderId: integer("sender_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    recipientId: integer("recipient_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
+    recipientId: integer("recipient_id").references(() => users.id, { onDelete: "cascade" }),
+    groupId: integer("group_id").references(() => chatGroups.id, { onDelete: "cascade" }),
+    // May be empty when the message carries attachments.
     body: text("body").notNull(),
     sentAt: ts("sent_at").notNull().defaultNow(),
     isRead: boolean("is_read").notNull().default(false),
@@ -689,7 +716,28 @@ export const chatMessages = pgTable(
     unique("chat_messages_client").on(t.senderId, t.clientId),
     index("chat_messages_pair").on(t.senderId, t.recipientId, t.id),
     index("chat_messages_unread").on(t.recipientId, t.senderId, t.id).where(sql`${t.isRead} = false`),
+    index("chat_messages_group").on(t.groupId, t.id).where(sql`${t.groupId} IS NOT NULL`),
     check("chat_messages_not_self", sql`${t.senderId} <> ${t.recipientId}`),
+    check("chat_messages_target", sql`(${t.recipientId} IS NULL) <> (${t.groupId} IS NULL)`),
+  ],
+);
+
+// Files sent with a message, stored on disk as chat_files/<stored_name>.
+export const chatAttachments = pgTable(
+  "chat_attachments",
+  {
+    id: id(),
+    messageId: integer("message_id")
+      .notNull()
+      .references(() => chatMessages.id, { onDelete: "cascade" }),
+    originalName: text("original_name").notNull(),
+    storedName: text("stored_name").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("chat_attachments_message").on(t.messageId),
+    unique("chat_attachments_stored").on(t.storedName),
   ],
 );
 
