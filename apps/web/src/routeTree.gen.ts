@@ -43,6 +43,7 @@ import { Route as AppTasksBoardRouteImport } from './routes/_app/tasks/board'
 import { Route as AppTasksCalendarRouteImport } from './routes/_app/tasks/calendar'
 import { Route as AppTasksGanttRouteImport } from './routes/_app/tasks/gantt'
 import { Route as AppTasksTimeRouteImport } from './routes/_app/tasks/time'
+import { Route as AppChatGroupGroupIdRouteImport } from './routes/_app/chat/group/$groupId'
 import { Route as AppContactsCompaniesIdRouteImport } from './routes/_app/contacts/companies/$id'
 import { Route as AppInvoicesIdIndexRouteImport } from './routes/_app/invoices/$id/index'
 import { Route as AppInvoicesIdEditRouteImport } from './routes/_app/invoices/$id/edit'
@@ -218,6 +219,11 @@ const AppTasksTimeRoute = AppTasksTimeRouteImport.update({
   path: '/time',
   getParentRoute: () => AppTasksRouteRoute,
 } as any)
+const AppChatGroupGroupIdRoute = AppChatGroupGroupIdRouteImport.update({
+  id: '/group/$groupId',
+  path: '/group/$groupId',
+  getParentRoute: () => AppChatRouteRoute,
+} as any)
 const AppContactsCompaniesIdRoute = AppContactsCompaniesIdRouteImport.update({
   id: '/contacts/companies/$id',
   path: '/contacts/companies/$id',
@@ -278,6 +284,7 @@ export interface FileRoutesByFullPath {
   '/leads/': typeof AppLeadsIndexRoute
   '/projects/': typeof AppProjectsIndexRoute
   '/tasks/': typeof AppTasksIndexRoute
+  '/chat/group/$groupId': typeof AppChatGroupGroupIdRoute
   '/contacts/companies/$id': typeof AppContactsCompaniesIdRoute
   '/invoices/$id/edit': typeof AppInvoicesIdEditRoute
   '/projects/$id/edit': typeof AppProjectsIdEditRoute
@@ -316,6 +323,7 @@ export interface FileRoutesByTo {
   '/leads': typeof AppLeadsIndexRoute
   '/projects': typeof AppProjectsIndexRoute
   '/tasks': typeof AppTasksIndexRoute
+  '/chat/group/$groupId': typeof AppChatGroupGroupIdRoute
   '/contacts/companies/$id': typeof AppContactsCompaniesIdRoute
   '/invoices/$id/edit': typeof AppInvoicesIdEditRoute
   '/projects/$id/edit': typeof AppProjectsIdEditRoute
@@ -358,6 +366,7 @@ export interface FileRoutesById {
   '/_app/leads/': typeof AppLeadsIndexRoute
   '/_app/projects/': typeof AppProjectsIndexRoute
   '/_app/tasks/': typeof AppTasksIndexRoute
+  '/_app/chat/group/$groupId': typeof AppChatGroupGroupIdRoute
   '/_app/contacts/companies/$id': typeof AppContactsCompaniesIdRoute
   '/_app/invoices/$id/edit': typeof AppInvoicesIdEditRoute
   '/_app/projects/$id/edit': typeof AppProjectsIdEditRoute
@@ -400,6 +409,7 @@ export interface FileRouteTypes {
     | '/leads/'
     | '/projects/'
     | '/tasks/'
+    | '/chat/group/$groupId'
     | '/contacts/companies/$id'
     | '/invoices/$id/edit'
     | '/projects/$id/edit'
@@ -438,6 +448,7 @@ export interface FileRouteTypes {
     | '/leads'
     | '/projects'
     | '/tasks'
+    | '/chat/group/$groupId'
     | '/contacts/companies/$id'
     | '/invoices/$id/edit'
     | '/projects/$id/edit'
@@ -479,6 +490,7 @@ export interface FileRouteTypes {
     | '/_app/leads/'
     | '/_app/projects/'
     | '/_app/tasks/'
+    | '/_app/chat/group/$groupId'
     | '/_app/contacts/companies/$id'
     | '/_app/invoices/$id/edit'
     | '/_app/projects/$id/edit'
@@ -733,6 +745,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppTasksTimeRouteImport
       parentRoute: typeof AppTasksRouteRoute
     }
+    '/_app/chat/group/$groupId': {
+      id: '/_app/chat/group/$groupId'
+      path: '/group/$groupId'
+      fullPath: '/chat/group/$groupId'
+      preLoaderRoute: typeof AppChatGroupGroupIdRouteImport
+      parentRoute: typeof AppChatRouteRoute
+    }
     '/_app/contacts/companies/$id': {
       id: '/_app/contacts/companies/$id'
       path: '/contacts/companies/$id'
@@ -774,11 +793,13 @@ declare module '@tanstack/react-router' {
 interface AppChatRouteRouteChildren {
   AppChatPeerIdRoute: typeof AppChatPeerIdRoute
   AppChatIndexRoute: typeof AppChatIndexRoute
+  AppChatGroupGroupIdRoute: typeof AppChatGroupGroupIdRoute
 }
 
 const AppChatRouteRouteChildren: AppChatRouteRouteChildren = {
   AppChatPeerIdRoute: AppChatPeerIdRoute,
   AppChatIndexRoute: AppChatIndexRoute,
+  AppChatGroupGroupIdRoute: AppChatGroupGroupIdRoute,
 }
 
 const AppChatRouteRouteWithChildren = AppChatRouteRoute._addFileChildren(

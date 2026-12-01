@@ -8,7 +8,7 @@ import { errorMessage } from "@/lib/api";
 
 export const Route = createFileRoute("/_app/chat/$peerId")({
   loader: ({ context, params }) =>
-    context.queryClient.ensureInfiniteQueryData(messagesQuery(Number(params.peerId))),
+    context.queryClient.ensureInfiniteQueryData(messagesQuery({ kind: "user", id: Number(params.peerId) })),
   component: PeerRoute,
   errorComponent: ({ error }) => (
     <Panel className="grid h-full place-items-center">
@@ -30,5 +30,5 @@ export const Route = createFileRoute("/_app/chat/$peerId")({
 function PeerRoute() {
   const { peerId } = Route.useParams();
   const { view } = Route.useSearch();
-  return <Conversation key={peerId} peerId={Number(peerId)} view={view} />;
+  return <Conversation key={`u${peerId}`} target={{ kind: "user", id: Number(peerId) }} view={view} />;
 }
