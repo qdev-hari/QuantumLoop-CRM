@@ -1,0 +1,162 @@
+// Access control. A role is a named set of modules plus a data-access level; a person can hold
+// several roles and gets the union of their modules and the highest of their levels.
+import type { Role } from "./enums";
+
+/** The parts of the app a role can switch on. Users and roles administration is not a module:
+ * it always belongs to the Manager level. */
+export const MODULES = [
+  { key: "dashboard", label: "Dashboard", group: "Workspace" },
+  { key: "chat", label: "Chat", group: "Workspace" },
+  { key: "tasks", label: "Tasks", group: "Workspace" },
+  { key: "projects", label: "Projects", group: "Workspace" },
+  { key: "reminders", label: "My reminders", group: "Workspace" },
+  { key: "leads", label: "Leads", group: "Sales" },
+  { key: "companies", label: "Companies", group: "Sales" },
+  { key: "field_visits", label: "Field Sales", group: "Sales" },
+  { key: "invoices", label: "Invoices", group: "Billing" },
+  { key: "invoice_settings", label: "Invoice Settings", group: "Billing" },
+  { key: "activity_logs", label: "Activity Logs", group: "Administration" },
+] as const;
+
+export type ModuleKey = (typeof MODULES)[number]["key"];
+export const MODULE_KEYS = MODULES.map((m) => m.key) as ModuleKey[];
+export const isModuleKey = (value: unknown): value is ModuleKey =>
+  typeof value === "string" && (MODULE_KEYS as string[]).includes(value);
+
+/** A module that only works together with another one (its screens load the other's data). */
+export const MODULE_REQUIRES: Partial<Record<ModuleKey, ModuleKey[]>> = {
+  tasks: ["projects"],
+  invoices: ["companies"],
+  invoice_settings: ["invoices", "companies"],
+};
+
+/**
+ * How much of the sales data a role sees, and whether it can administer. These are the three
+ * behaviours the app has always had; a custom role picks one of them.
+ */
+export const ACCESS_LEVELS: Array<{ key: Role; label: string; description: string }> = [
+  {
+    key: "telecaller",
+    label: "Own records",
+    description: "Sees the leads they own and what is shared with them.",
+  },
+  {
+    key: "field_sales",
+    label: "Own records and field visits",
+    description: "Also sees leads tied to their field visits, and can run visits.",
+  },
+  {
+    key: "manager",
+    label: "Manager",
+    description: "Sees the whole team's records, approves work, and manages users and roles.",
+  },
+];
+const LEVEL_RANK: Record<Role, number> = { telecaller: 0, field_sales: 1, manager: 2 };
+
+/** The highest level among several roles. */
+export function highestLevel(levels: Role[]): Role {
+  return levels.reduce<Role>((best, l) => (LEVEL_RANK[l] > LEVEL_RANK[best] ? l : best), "telecaller");
+}
+
+/** Add the modules the chosen ones depend on, in catalogue order. */
+export function withRequiredModules(modules: Iterable<ModuleKey>): ModuleKey[] {
+  const set = new Set(modules);
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const key of [...set])
+      for (const needed of MODULE_REQUIRES[key] ?? [])
+        if (!set.has(needed)) {
+          set.add(needed);
+          changed = true;
+        }
+  }
+  return MODULE_KEYS.filter((k) => set.has(k));
+}
+
+export type PresetRole = {
+  key: string;
+  name: string;
+  description: string;
+  level: Role;
+  modules: ModuleKey[];
+};
+
+const WORKSPACE: ModuleKey[] = ["dashboard", "chat", "tasks", "projects", "reminders"];
+
+/** Ready-made roles. They cannot be edited; duplicate one to make a custom role. The first three
+ * are the roles the app started with, and their keys match users.role. */
+export const PRESET_ROLES: PresetRole[] = [
+  {
+    key: "manager",
+    name: "Customer Relations Manager",
+    description: "Everything, including users, roles and billing.",
+    level: "manager",
+    modules: [...MODULE_KEYS],
+  },
+  {
+    key: "telecaller",
+    name: "Telecaller",
+    description: "Works their own leads and companies.",
+    level: "telecaller",
+    modules: [...WORKSPACE, "leads", "companies"],
+  },
+  {
+    key: "field_sales",
+    name: "Field Sales Executive",
+    description: "Leads, companies and field visits.",
+    level: "field_sales",
+    modules: [...WORKSPACE, "leads", "companies", "field_visits"],
+  },
+  {
+    key: "developer",
+    name: "Developer",
+    description: "Tasks, projects and chat. No sales or billing.",
+    level: "telecaller",
+    modules: [...WORKSPACE],
+  },
+  {
+    key: "graphic_designer",
+    name: "Graphic Designer",
+    description: "Tasks, projects and chat. No sales or billing.",
+    level: "telecaller",
+    modules: [...WORKSPACE],
+  },
+  {
+    key: "accountant",
+    name: "Accountant",
+    description: "Invoices, invoice settings and companies.",
+    level: "telecaller",
+    modules: ["dashboard", "chat", "reminders", "companies", "invoices", "invoice_settings"],
+  },
+  {
+    key: "auditor",
+    name: "Auditor",
+    description: "Reads the activity logs.",
+    level: "telecaller",
+    modules: ["chat", "reminders", "activity_logs"],
+  },
+];
+
+export const presetFor = (level: Role) => PRESET_ROLES.find((p) => p.key === level)!;
+
+/** Which module a page belongs to, by its path. Pages not listed are open to everyone signed in. */
+export const MODULE_PATHS: Array<[prefix: string, module: ModuleKey]> = [
+  ["/chat", "chat"],
+  ["/tasks", "tasks"],
+  ["/my-tasks", "tasks"],
+  ["/planner", "tasks"],
+  ["/projects", "projects"],
+  ["/reminders", "reminders"],
+  ["/leads", "leads"],
+  ["/contacts", "companies"],
+  ["/field-visits", "field_visits"],
+  ["/invoices", "invoices"],
+  ["/settings/company", "invoice_settings"],
+  ["/activity-logs", "activity_logs"],
+];
+
+export function moduleForPath(pathname: string): ModuleKey | null {
+  if (pathname === "/") return "dashboard";
+  const hit = MODULE_PATHS.find(([p]) => pathname === p || pathname.startsWith(`${p}/`));
+  return hit ? hit[1] : null;
+}

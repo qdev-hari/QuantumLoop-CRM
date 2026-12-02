@@ -6,6 +6,7 @@ import { api } from "./app";
 import { env } from "./env";
 import { startJobs } from "./jobs";
 import { liveSocketHandler } from "./modules/notifications/socket";
+import { ensurePresetRoles } from "./modules/roles/routes";
 
 function publicDir() {
   const candidates = [
@@ -46,6 +47,7 @@ export function buildServer() {
 
 export function serve() {
   const root = buildServer();
+  ensurePresetRoles().catch((err) => console.error("preset roles could not be written", err));
   const server = Bun.serve({
     port: env.PORT,
     fetch: root.fetch,

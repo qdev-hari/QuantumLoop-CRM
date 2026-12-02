@@ -1,7 +1,3 @@
-// The app shell, matching the Flask app's layout (templates/base.html, _navigation.html,
-// static/navigation.css): a 64px category rail plus a 216px module panel on wide screens (the panel
-// collapses to leave the rail), and a top bar with a slide-in drawer at 900px and below.
-import { ROLE_LABELS } from "@crm/shared/enums";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
@@ -9,10 +5,12 @@ import { AnimatePresence, motion } from "motion/react";
 import { Dialog as D } from "radix-ui";
 import { useEffect, useState } from "react";
 import { spring, useReducedMotion } from "@/components/motion";
+import { Avatar } from "@/components/ui/display";
 import { Tip } from "@/components/ui/menu";
 import { api, call } from "@/lib/api";
 import { type Me, useMe } from "@/lib/auth";
 import type { Ink } from "@/lib/backgrounds";
+import { directoryQuery } from "@/lib/people";
 import { COUNTS_KEY, type Counts } from "@/lib/realtime";
 import { useBackground, useSidebarGradient } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -238,10 +236,19 @@ function Panel({
         <TimerChip />
       </div>
       <div className="mt-auto flex items-center justify-between gap-2 border-t border-line-strong py-3 pl-4 pr-3">
-        <div className="grid min-w-0 gap-[3px]">
-          <strong className="break-words text-[14px] font-bold leading-[1.5]">{me.name}</strong>
-          <span className="text-[12px] leading-[1.5] text-soft">{ROLE_LABELS[me.role]}</span>
-        </div>
+        <Link
+          to="/profile/$id"
+          params={{ id: String(me.id) }}
+          aria-label="My profile"
+          title="My profile"
+          className={`flex min-w-0 flex-1 items-center gap-2.5 rounded-control py-0.5 pr-1 transition-colors ${hoverTint}`}
+        >
+          <Avatar name={me.name} id={me.id} />
+          <span className="grid min-w-0 gap-[3px]">
+            <strong className="break-words text-[14px] font-bold leading-[1.5]">{me.name}</strong>
+            <span className="text-[12px] leading-[1.5] text-soft">{me.roleNames.join(", ")}</span>
+          </span>
+        </Link>
         <button type="button" onClick={logout} aria-label="Log out" title="Log out" className={smallControl}>
           <NavIcon name="logout" />
         </button>
@@ -357,7 +364,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const me = useMe();
   const counts = useCounts();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const sections = navFor(me.role);
+  // Names, pictures and who is online, for every avatar on every screen.
+  useQuery(directoryQuery);
+  const sections = navFor(me);
   const current = currentSection(sections, pathname);
   const [collapsed, toggleCollapsed] = useCollapsed();
   const [drawer, setDrawer] = useState(false);

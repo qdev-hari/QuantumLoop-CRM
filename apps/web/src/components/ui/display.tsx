@@ -1,4 +1,5 @@
 import { initials } from "@crm/shared/time";
+import { avatarUrl, usePerson } from "@/lib/people";
 import { cn, tagTone, toneOf } from "@/lib/utils";
 
 export function Panel({
@@ -107,15 +108,23 @@ const AVATAR_TONES = [
   "bg-[#fff1cc] text-[#8a5a00] dark:bg-[#44381a] dark:text-[#ffd77a]",
 ];
 
+/**
+ * A person's picture, or their initials. The photo comes from the employee directory, matched on
+ * id and name, so an Avatar drawn for a lead or a company (which reuse this for initials) never
+ * shows somebody's face.
+ */
 export function Avatar({
   name,
   id,
   size = "md",
+  presence,
   className,
 }: {
   name: string | null | undefined;
   id?: number | null;
-  size?: "xs" | "sm" | "md" | "lg";
+  size?: "xs" | "sm" | "md" | "lg" | "xl";
+  /** Show a green dot while this employee is online. */
+  presence?: boolean;
   className?: string;
 }) {
   const sizes = {
@@ -123,11 +132,14 @@ export function Avatar({
     sm: "size-7 text-[11px]",
     md: "size-9 text-[12.5px]",
     lg: "size-12 text-[15px]",
+    xl: "size-24 text-[28px] sm:size-28",
   };
+  const found = usePerson(id);
+  const person = found && found.name === name ? found : undefined;
   return (
     <span
       className={cn(
-        "inline-grid shrink-0 select-none place-items-center rounded-full font-bold",
+        "relative inline-grid shrink-0 select-none place-items-center rounded-full font-bold",
         AVATAR_TONES[toneOf(id ?? 0)],
         sizes[size],
         className,
@@ -135,7 +147,24 @@ export function Avatar({
       title={name ?? undefined}
       aria-hidden
     >
-      {initials(name)}
+      {person?.avatar ? (
+        <img
+          src={avatarUrl(person.id, person.avatar)}
+          alt=""
+          loading="lazy"
+          className="size-full rounded-full object-cover"
+        />
+      ) : (
+        initials(name)
+      )}
+      {presence && person?.online && (
+        <span
+          className={cn(
+            "absolute bottom-0 right-0 rounded-full bg-success ring-2 ring-panel",
+            size === "xl" ? "size-4" : size === "lg" ? "size-3" : "size-2.5",
+          )}
+        />
+      )}
     </span>
   );
 }

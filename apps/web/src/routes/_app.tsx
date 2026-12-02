@@ -1,8 +1,10 @@
+import { moduleForPath } from "@crm/shared/access";
 import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { AppShell } from "@/components/layout/app-shell";
 import { LiveToasts } from "@/components/layout/live-toasts";
+import { navFor } from "@/components/layout/nav";
 import { meQuery, useMe } from "@/lib/auth";
 import { startRealtime, stopRealtime } from "@/lib/realtime";
 
@@ -11,6 +13,12 @@ export const Route = createFileRoute("/_app")({
     const me = await context.queryClient.ensureQueryData(meQuery);
     if (me.setupNeeded) throw redirect({ to: "/setup" });
     if (!me.user) throw redirect({ to: "/login", search: { next: location.href } });
+    const needed = moduleForPath(location.pathname);
+    if (needed && !me.user.modules.includes(needed)) {
+      // Not part of their roles: send them to the first page that is, or to their profile.
+      const first = navFor(me.user).flatMap((s) => s.items)[0];
+      throw redirect({ to: (first?.to ?? "/profile") as "/", replace: true });
+    }
   },
   component: Authenticated,
 });

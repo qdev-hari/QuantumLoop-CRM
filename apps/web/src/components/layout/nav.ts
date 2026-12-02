@@ -1,3 +1,4 @@
+import { type ModuleKey, presetFor } from "@crm/shared/access";
 import type { Role } from "@crm/shared/enums";
 import type { Glyph } from "./nav-icons";
 
@@ -5,7 +6,10 @@ export type NavItem = {
   to: string;
   label: string;
   glyph: Glyph;
-  roles?: Role[];
+  /** Shown when the person's roles include this module. */
+  module?: ModuleKey;
+  /** Shown only at the Manager level (users and roles administration). */
+  managerOnly?: boolean;
   /** Live badge key from LiveCounts */
   badge?: "chat" | "tasks" | "leads" | "remindersDue";
   /** Extra path prefixes that mark this item active */
@@ -18,7 +22,6 @@ export type NavSection = {
   label: string;
   glyph: Glyph;
   items: NavItem[];
-  roles?: Role[];
   /** Badge on the rail button, as in Flask: workspace shows chat + tasks, sales shows leads. */
   railBadge?: "all" | "leads";
 };
@@ -31,17 +34,24 @@ export const NAV: NavSection[] = [
     glyph: "workspace",
     railBadge: "all",
     items: [
-      { to: "/", label: "Dashboard", glyph: "dashboard", exact: true },
-      { to: "/chat", label: "Chat", glyph: "chat", badge: "chat" },
+      { to: "/", label: "Dashboard", glyph: "dashboard", exact: true, module: "dashboard" },
+      { to: "/chat", label: "Chat", glyph: "chat", badge: "chat", module: "chat" },
       {
         to: "/tasks",
         label: "Tasks",
         glyph: "tasks",
         badge: "tasks",
         match: ["/tasks", "/my-tasks", "/planner"],
+        module: "tasks",
       },
-      { to: "/projects", label: "Projects", glyph: "projects" },
-      { to: "/reminders", label: "My reminders", glyph: "calendar", badge: "remindersDue" },
+      { to: "/projects", label: "Projects", glyph: "projects", module: "projects" },
+      {
+        to: "/reminders",
+        label: "My reminders",
+        glyph: "calendar",
+        badge: "remindersDue",
+        module: "reminders",
+      },
     ],
   },
   {
@@ -50,38 +60,51 @@ export const NAV: NavSection[] = [
     glyph: "sales",
     railBadge: "leads",
     items: [
-      { to: "/leads", label: "Leads (List)", glyph: "list", badge: "leads", match: ["/leads"] },
-      { to: "/leads/kanban", label: "Leads (Kanban)", glyph: "kanban", exact: true },
-      { to: "/contacts", label: "Companies", glyph: "companies" },
-      { to: "/field-visits", label: "Field Sales", glyph: "pin", roles: ["manager", "field_sales"] },
+      {
+        to: "/leads",
+        label: "Leads (List)",
+        glyph: "list",
+        badge: "leads",
+        match: ["/leads"],
+        module: "leads",
+      },
+      { to: "/leads/kanban", label: "Leads (Kanban)", glyph: "kanban", exact: true, module: "leads" },
+      { to: "/contacts", label: "Companies", glyph: "companies", module: "companies" },
+      { to: "/field-visits", label: "Field Sales", glyph: "pin", module: "field_visits" },
     ],
   },
   {
     key: "billing",
     label: "Billing",
     glyph: "billing",
-    roles: ["manager"],
     items: [
-      { to: "/invoices", label: "Invoices", glyph: "invoices" },
-      { to: "/settings/company", label: "Invoice Settings", glyph: "settings" },
+      { to: "/invoices", label: "Invoices", glyph: "invoices", module: "invoices" },
+      { to: "/settings/company", label: "Invoice Settings", glyph: "settings", module: "invoice_settings" },
     ],
   },
   {
     key: "admin",
     label: "Administration",
     glyph: "admin",
-    roles: ["manager"],
     items: [
-      { to: "/users", label: "Users", glyph: "users" },
-      { to: "/activity-logs", label: "Activity Logs", glyph: "logs" },
+      // Everyone has a profile, so this section shows for everyone with at least this item.
+      { to: "/profile", label: "My profile", glyph: "users" },
+      { to: "/users", label: "Users", glyph: "users", managerOnly: true },
+      { to: "/roles", label: "Roles", glyph: "admin", managerOnly: true },
+      { to: "/activity-logs", label: "Activity Logs", glyph: "logs", module: "activity_logs" },
     ],
   },
 ];
 
-export function navFor(role: Role): NavSection[] {
-  return NAV.filter((s) => !s.roles || s.roles.includes(role))
-    .map((s) => ({ ...s, items: s.items.filter((i) => !i.roles || i.roles.includes(role)) }))
-    .filter((s) => s.items.length);
+/** Who is looking: their level and the modules their roles switch on. */
+export type Viewer = { role: Role; modules: readonly ModuleKey[] };
+
+/** The menu for a person. Given just one of the original roles, that role's preset is used. */
+export function navFor(who: Viewer | Role): NavSection[] {
+  const viewer: Viewer = typeof who === "string" ? { role: who, modules: presetFor(who).modules } : who;
+  const allowed = (i: NavItem) =>
+    (!i.managerOnly || viewer.role === "manager") && (!i.module || viewer.modules.includes(i.module));
+  return NAV.map((s) => ({ ...s, items: s.items.filter(allowed) })).filter((s) => s.items.length);
 }
 
 export function isActive(item: NavItem, pathname: string) {

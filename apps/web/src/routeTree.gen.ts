@@ -19,6 +19,7 @@ import { Route as AppChatRouteRouteImport } from './routes/_app/chat/route'
 import { Route as AppMyTasksRouteImport } from './routes/_app/my-tasks'
 import { Route as AppPlannerRouteImport } from './routes/_app/planner'
 import { Route as AppRemindersRouteImport } from './routes/_app/reminders'
+import { Route as AppRolesRouteImport } from './routes/_app/roles'
 import { Route as AppSearchRouteImport } from './routes/_app/search'
 import { Route as AppTasksRouteRouteImport } from './routes/_app/tasks/route'
 import { Route as AppUsersRouteImport } from './routes/_app/users'
@@ -34,6 +35,8 @@ import { Route as AppLeadsIndexRouteImport } from './routes/_app/leads/index'
 import { Route as AppLeadsIdRouteImport } from './routes/_app/leads/$id'
 import { Route as AppLeadsAddRouteImport } from './routes/_app/leads/add'
 import { Route as AppLeadsKanbanRouteImport } from './routes/_app/leads/kanban'
+import { Route as AppProfileIndexRouteImport } from './routes/_app/profile/index'
+import { Route as AppProfileIdRouteImport } from './routes/_app/profile/$id'
 import { Route as AppProjectsIndexRouteImport } from './routes/_app/projects/index'
 import { Route as AppProjectsNewRouteImport } from './routes/_app/projects/new'
 import { Route as AppSettingsCompanyRouteImport } from './routes/_app/settings/company'
@@ -97,6 +100,11 @@ const AppPlannerRoute = AppPlannerRouteImport.update({
 const AppRemindersRoute = AppRemindersRouteImport.update({
   id: '/reminders',
   path: '/reminders',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppRolesRoute = AppRolesRouteImport.update({
+  id: '/roles',
+  path: '/roles',
   getParentRoute: () => AppRoute,
 } as any)
 const AppSearchRoute = AppSearchRouteImport.update({
@@ -172,6 +180,16 @@ const AppLeadsAddRoute = AppLeadsAddRouteImport.update({
 const AppLeadsKanbanRoute = AppLeadsKanbanRouteImport.update({
   id: '/leads/kanban',
   path: '/leads/kanban',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppProfileIndexRoute = AppProfileIndexRouteImport.update({
+  id: '/profile/',
+  path: '/profile/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppProfileIdRoute = AppProfileIdRouteImport.update({
+  id: '/profile/$id',
+  path: '/profile/$id',
   getParentRoute: () => AppRoute,
 } as any)
 const AppProjectsIndexRoute = AppProjectsIndexRouteImport.update({
@@ -261,6 +279,7 @@ export interface FileRoutesByFullPath {
   '/my-tasks': typeof AppMyTasksRoute
   '/planner': typeof AppPlannerRoute
   '/reminders': typeof AppRemindersRoute
+  '/roles': typeof AppRolesRoute
   '/search': typeof AppSearchRoute
   '/users': typeof AppUsersRoute
   '/chat/$peerId': typeof AppChatPeerIdRoute
@@ -270,6 +289,7 @@ export interface FileRoutesByFullPath {
   '/leads/$id': typeof AppLeadsIdRoute
   '/leads/add': typeof AppLeadsAddRoute
   '/leads/kanban': typeof AppLeadsKanbanRoute
+  '/profile/$id': typeof AppProfileIdRoute
   '/projects/new': typeof AppProjectsNewRoute
   '/settings/company': typeof AppSettingsCompanyRoute
   '/tasks/$id': typeof AppTasksIdRoute
@@ -282,6 +302,7 @@ export interface FileRoutesByFullPath {
   '/field-visits/': typeof AppFieldVisitsIndexRoute
   '/invoices/': typeof AppInvoicesIndexRoute
   '/leads/': typeof AppLeadsIndexRoute
+  '/profile/': typeof AppProfileIndexRoute
   '/projects/': typeof AppProjectsIndexRoute
   '/tasks/': typeof AppTasksIndexRoute
   '/chat/group/$groupId': typeof AppChatGroupGroupIdRoute
@@ -299,6 +320,7 @@ export interface FileRoutesByTo {
   '/my-tasks': typeof AppMyTasksRoute
   '/planner': typeof AppPlannerRoute
   '/reminders': typeof AppRemindersRoute
+  '/roles': typeof AppRolesRoute
   '/search': typeof AppSearchRoute
   '/users': typeof AppUsersRoute
   '/': typeof AppIndexRoute
@@ -309,6 +331,7 @@ export interface FileRoutesByTo {
   '/leads/$id': typeof AppLeadsIdRoute
   '/leads/add': typeof AppLeadsAddRoute
   '/leads/kanban': typeof AppLeadsKanbanRoute
+  '/profile/$id': typeof AppProfileIdRoute
   '/projects/new': typeof AppProjectsNewRoute
   '/settings/company': typeof AppSettingsCompanyRoute
   '/tasks/$id': typeof AppTasksIdRoute
@@ -321,6 +344,7 @@ export interface FileRoutesByTo {
   '/field-visits': typeof AppFieldVisitsIndexRoute
   '/invoices': typeof AppInvoicesIndexRoute
   '/leads': typeof AppLeadsIndexRoute
+  '/profile': typeof AppProfileIndexRoute
   '/projects': typeof AppProjectsIndexRoute
   '/tasks': typeof AppTasksIndexRoute
   '/chat/group/$groupId': typeof AppChatGroupGroupIdRoute
@@ -342,6 +366,7 @@ export interface FileRoutesById {
   '/_app/my-tasks': typeof AppMyTasksRoute
   '/_app/planner': typeof AppPlannerRoute
   '/_app/reminders': typeof AppRemindersRoute
+  '/_app/roles': typeof AppRolesRoute
   '/_app/search': typeof AppSearchRoute
   '/_app/users': typeof AppUsersRoute
   '/_app/': typeof AppIndexRoute
@@ -352,6 +377,7 @@ export interface FileRoutesById {
   '/_app/leads/$id': typeof AppLeadsIdRoute
   '/_app/leads/add': typeof AppLeadsAddRoute
   '/_app/leads/kanban': typeof AppLeadsKanbanRoute
+  '/_app/profile/$id': typeof AppProfileIdRoute
   '/_app/projects/new': typeof AppProjectsNewRoute
   '/_app/settings/company': typeof AppSettingsCompanyRoute
   '/_app/tasks/$id': typeof AppTasksIdRoute
@@ -364,6 +390,7 @@ export interface FileRoutesById {
   '/_app/field-visits/': typeof AppFieldVisitsIndexRoute
   '/_app/invoices/': typeof AppInvoicesIndexRoute
   '/_app/leads/': typeof AppLeadsIndexRoute
+  '/_app/profile/': typeof AppProfileIndexRoute
   '/_app/projects/': typeof AppProjectsIndexRoute
   '/_app/tasks/': typeof AppTasksIndexRoute
   '/_app/chat/group/$groupId': typeof AppChatGroupGroupIdRoute
@@ -386,6 +413,7 @@ export interface FileRouteTypes {
     | '/my-tasks'
     | '/planner'
     | '/reminders'
+    | '/roles'
     | '/search'
     | '/users'
     | '/chat/$peerId'
@@ -395,6 +423,7 @@ export interface FileRouteTypes {
     | '/leads/$id'
     | '/leads/add'
     | '/leads/kanban'
+    | '/profile/$id'
     | '/projects/new'
     | '/settings/company'
     | '/tasks/$id'
@@ -407,6 +436,7 @@ export interface FileRouteTypes {
     | '/field-visits/'
     | '/invoices/'
     | '/leads/'
+    | '/profile/'
     | '/projects/'
     | '/tasks/'
     | '/chat/group/$groupId'
@@ -424,6 +454,7 @@ export interface FileRouteTypes {
     | '/my-tasks'
     | '/planner'
     | '/reminders'
+    | '/roles'
     | '/search'
     | '/users'
     | '/'
@@ -434,6 +465,7 @@ export interface FileRouteTypes {
     | '/leads/$id'
     | '/leads/add'
     | '/leads/kanban'
+    | '/profile/$id'
     | '/projects/new'
     | '/settings/company'
     | '/tasks/$id'
@@ -446,6 +478,7 @@ export interface FileRouteTypes {
     | '/field-visits'
     | '/invoices'
     | '/leads'
+    | '/profile'
     | '/projects'
     | '/tasks'
     | '/chat/group/$groupId'
@@ -466,6 +499,7 @@ export interface FileRouteTypes {
     | '/_app/my-tasks'
     | '/_app/planner'
     | '/_app/reminders'
+    | '/_app/roles'
     | '/_app/search'
     | '/_app/users'
     | '/_app/'
@@ -476,6 +510,7 @@ export interface FileRouteTypes {
     | '/_app/leads/$id'
     | '/_app/leads/add'
     | '/_app/leads/kanban'
+    | '/_app/profile/$id'
     | '/_app/projects/new'
     | '/_app/settings/company'
     | '/_app/tasks/$id'
@@ -488,6 +523,7 @@ export interface FileRouteTypes {
     | '/_app/field-visits/'
     | '/_app/invoices/'
     | '/_app/leads/'
+    | '/_app/profile/'
     | '/_app/projects/'
     | '/_app/tasks/'
     | '/_app/chat/group/$groupId'
@@ -575,6 +611,13 @@ declare module '@tanstack/react-router' {
       path: '/reminders'
       fullPath: '/reminders'
       preLoaderRoute: typeof AppRemindersRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/roles': {
+      id: '/_app/roles'
+      path: '/roles'
+      fullPath: '/roles'
+      preLoaderRoute: typeof AppRolesRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/search': {
@@ -680,6 +723,20 @@ declare module '@tanstack/react-router' {
       path: '/leads/kanban'
       fullPath: '/leads/kanban'
       preLoaderRoute: typeof AppLeadsKanbanRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/profile/': {
+      id: '/_app/profile/'
+      path: '/profile'
+      fullPath: '/profile/'
+      preLoaderRoute: typeof AppProfileIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/profile/$id': {
+      id: '/_app/profile/$id'
+      path: '/profile/$id'
+      fullPath: '/profile/$id'
+      preLoaderRoute: typeof AppProfileIdRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/projects/': {
@@ -835,6 +892,7 @@ interface AppRouteChildren {
   AppMyTasksRoute: typeof AppMyTasksRoute
   AppPlannerRoute: typeof AppPlannerRoute
   AppRemindersRoute: typeof AppRemindersRoute
+  AppRolesRoute: typeof AppRolesRoute
   AppSearchRoute: typeof AppSearchRoute
   AppUsersRoute: typeof AppUsersRoute
   AppIndexRoute: typeof AppIndexRoute
@@ -844,12 +902,14 @@ interface AppRouteChildren {
   AppLeadsIdRoute: typeof AppLeadsIdRoute
   AppLeadsAddRoute: typeof AppLeadsAddRoute
   AppLeadsKanbanRoute: typeof AppLeadsKanbanRoute
+  AppProfileIdRoute: typeof AppProfileIdRoute
   AppProjectsNewRoute: typeof AppProjectsNewRoute
   AppSettingsCompanyRoute: typeof AppSettingsCompanyRoute
   AppContactsIndexRoute: typeof AppContactsIndexRoute
   AppFieldVisitsIndexRoute: typeof AppFieldVisitsIndexRoute
   AppInvoicesIndexRoute: typeof AppInvoicesIndexRoute
   AppLeadsIndexRoute: typeof AppLeadsIndexRoute
+  AppProfileIndexRoute: typeof AppProfileIndexRoute
   AppProjectsIndexRoute: typeof AppProjectsIndexRoute
   AppContactsCompaniesIdRoute: typeof AppContactsCompaniesIdRoute
   AppInvoicesIdEditRoute: typeof AppInvoicesIdEditRoute
@@ -865,6 +925,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppMyTasksRoute: AppMyTasksRoute,
   AppPlannerRoute: AppPlannerRoute,
   AppRemindersRoute: AppRemindersRoute,
+  AppRolesRoute: AppRolesRoute,
   AppSearchRoute: AppSearchRoute,
   AppUsersRoute: AppUsersRoute,
   AppIndexRoute: AppIndexRoute,
@@ -874,12 +935,14 @@ const AppRouteChildren: AppRouteChildren = {
   AppLeadsIdRoute: AppLeadsIdRoute,
   AppLeadsAddRoute: AppLeadsAddRoute,
   AppLeadsKanbanRoute: AppLeadsKanbanRoute,
+  AppProfileIdRoute: AppProfileIdRoute,
   AppProjectsNewRoute: AppProjectsNewRoute,
   AppSettingsCompanyRoute: AppSettingsCompanyRoute,
   AppContactsIndexRoute: AppContactsIndexRoute,
   AppFieldVisitsIndexRoute: AppFieldVisitsIndexRoute,
   AppInvoicesIndexRoute: AppInvoicesIndexRoute,
   AppLeadsIndexRoute: AppLeadsIndexRoute,
+  AppProfileIndexRoute: AppProfileIndexRoute,
   AppProjectsIndexRoute: AppProjectsIndexRoute,
   AppContactsCompaniesIdRoute: AppContactsCompaniesIdRoute,
   AppInvoicesIdEditRoute: AppInvoicesIdEditRoute,

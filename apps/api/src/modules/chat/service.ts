@@ -394,7 +394,7 @@ export async function chatContacts(userId: number) {
       WHERE (c.sender_id = ${userId} AND c.recipient_id = u.id) OR (c.sender_id = u.id AND c.recipient_id = ${userId})
       ORDER BY c.id DESC LIMIT 1
     ) m ON true
-    WHERE u.id <> ${userId}
+    WHERE u.id <> ${userId} AND (u.deactivated_at IS NULL OR m.id IS NOT NULL)
     ORDER BY m.id DESC NULLS LAST, lower(u.name), u.id
   `);
   return rows.map((r) => ({

@@ -1,4 +1,4 @@
-import { and, asc, count, sql as dsql, eq, gte, lt, or } from "drizzle-orm";
+import { and, asc, count, sql as dsql, eq, gte, isNull, lt, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { deleteCookie, getCookie, getSignedCookie, setCookie, setSignedCookie } from "hono/cookie";
 import { z } from "zod";
@@ -140,6 +140,9 @@ export const authRoutes = new Hono<AppEnv>()
         ),
       );
 
+    if (user.deactivatedAt)
+      return c.redirect(loginError("This account has been deactivated. Ask a manager to reactivate it."));
+
     try {
       const signedIn = user;
       const token = await db.transaction(async (tx) => {
@@ -203,13 +206,24 @@ export const authRoutes = new Hono<AppEnv>()
             await db
               .select()
               .from(users)
-              .where(and(eq(users.role, "manager"), dsql`lower(${users.username}) = ${username}`))
+              .where(
+                and(
+                  eq(users.role, "manager"),
+                  isNull(users.deactivatedAt),
+                  dsql`lower(${users.username}) = ${username}`,
+                ),
+              )
               .limit(1)
           )[0]
         : undefined;
       if (valid && !user) {
         user = (
-          await db.select().from(users).where(eq(users.role, "manager")).orderBy(asc(users.id)).limit(1)
+          await db
+            .select()
+            .from(users)
+            .where(and(eq(users.role, "manager"), isNull(users.deactivatedAt)))
+            .orderBy(asc(users.id))
+            .limit(1)
         )[0];
       }
 
@@ -272,7 +286,7 @@ export const authRoutes = new Hono<AppEnv>()
     if (!env.DEV_LOGIN) throw notFound();
     const id = Number(c.req.query("user"));
     const user = (await db.select().from(users).where(eq(users.id, id)).limit(1))[0];
-    if (!user) throw notFound("No such user.");
+    if (!user || user.deactivatedAt) throw notFound("No such user.");
     const token = await createSession(db, user.id, c.req.header("user-agent"));
     setCookie(c, SESSION_COOKIE, token.token, cookieOptions(token.expiresAt));
     return c.redirect(safeNext(c.req.query("next")) ?? "/");

@@ -1,4 +1,4 @@
-import { ROLES } from "@crm/shared/enums";
+import { ROLES, type Role } from "@crm/shared/enums";
 import { and, asc, sql as dsql, eq, ne, or } from "drizzle-orm";
 import { z } from "zod";
 import { managerOnly } from "../../auth/middleware";
@@ -8,6 +8,8 @@ import { logActivity } from "../../lib/audit";
 import { router } from "../../lib/context";
 import { badRequest, conflict, found } from "../../lib/errors";
 import { idParam, isEmail, v } from "../../lib/validate";
+import { chosenRoles, presetRole, roleNamesByUser, setUserRoles } from "../roles/routes";
+import { directory } from "./profile";
 
 const publicUser = {
   id: users.id,
@@ -16,22 +18,21 @@ const publicUser = {
   email: users.email,
   lastLoginAt: users.lastLoginAt,
   createdAt: users.createdAt,
+  avatar: users.avatarStored,
+  deactivatedAt: users.deactivatedAt,
   linked: dsql<boolean>`${users.googleSub} IS NOT NULL AND btrim(${users.googleSub}) <> ''`,
 };
 
 export const usersRoutes = router()
   // Every role needs names for pickers, chat and avatars.
   .get("/directory", async (c) => {
-    const rows = await db
-      .select({ id: users.id, name: users.name, role: users.role })
-      .from(users)
-      .orderBy(asc(users.name));
-    return c.json({ users: rows });
+    return c.json({ users: await directory() });
   })
 
   .get("/", managerOnly, async (c) => {
     const rows = await db.select(publicUser).from(users).orderBy(asc(users.role), asc(users.name));
-    return c.json({ users: rows });
+    const namesFor = await roleNamesByUser();
+    return c.json({ users: rows.map((u) => ({ ...u, roles: namesFor(u.id, u.role) })) });
   })
 
   .post(
@@ -43,6 +44,8 @@ export const usersRoutes = router()
         name: z.string().default(""),
         email: z.string().default(""),
         role: z.string().default("telecaller"),
+        // The roles to give them; when left out, the preset for `role`.
+        roleIds: z.array(z.coerce.number().int().positive()).max(50).optional(),
       }),
     ),
     async (c) => {
@@ -59,13 +62,18 @@ export const usersRoutes = router()
       if (existing.length)
         throw conflict(`Google email '${email}' is already assigned. Update the existing user instead.`);
       const actor = c.get("user");
+      const chosen = body.roleIds?.length
+        ? await chosenRoles(body.roleIds)
+        : [await presetRole(body.role as Role)];
       const created = await db.transaction(async (tx) => {
         const [row] = await tx
           .insert(users)
           .values({ username: email, name, role: body.role, email })
           .returning(publicUser);
-        await logActivity(tx, actor, "User Created", "user", row!.id, name, `${body.role} · ${email}`);
-        return row!;
+        const level = await setUserRoles(tx, row!.id, chosen);
+        const names = chosen.map((r) => r.name).join(", ");
+        await logActivity(tx, actor, "User Created", "user", row!.id, name, `${names} · ${email}`);
+        return { ...row!, role: level };
       });
       return c.json({ user: created, message: `${name} can now sign in with ${email}.` });
     },
