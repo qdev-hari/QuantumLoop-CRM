@@ -53,6 +53,7 @@ export type LiveMessage =
   | { type: "chat.message"; message: ChatMessageDto; senderName: string; groupName?: string | null }
   // Direct: `peerId` is the other person. Group: `groupId` is set and only the reader is told.
   | { type: "chat.read"; readerId: number; peerId: number; through: number; groupId?: number | null }
+  | { type: "presence"; userId: number; online: boolean; lastSeenAt: string | null }
   | { type: "notification"; note: LiveNoteItem }
   | { type: "invalidate"; keys: string[] }
   | { type: "timer"; running: { id: number; taskId: number; title: string; startedAt: string } | null };

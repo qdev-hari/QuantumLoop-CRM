@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Avatar, Panel } from "@/components/ui/display";
 import { ApiError, errorMessage } from "@/lib/api";
 import { useMe } from "@/lib/auth";
+import { presenceLabel, usePerson } from "@/lib/people";
 import { COUNTS_KEY, type Counts, onLive } from "@/lib/realtime";
 import { cn, formatDateTime, formatDay, formatTime } from "@/lib/utils";
 import type { ChatView } from "./chat-layout";
@@ -109,6 +110,7 @@ export function Conversation({ target, view }: { target: ChatTarget; view?: Chat
   });
   const group = isGroup ? (groupInfo.data ?? newestPage.group) : null;
   const title = group?.name ?? peer?.name ?? "";
+  const peerStatus = presenceLabel(usePerson(peer?.id));
   const people = useQuery(contactsQuery).data?.contacts;
   const nameOf = (userId: number) =>
     userId === me.id
@@ -491,11 +493,12 @@ export function Conversation({ target, view }: { target: ChatTarget; view?: Chat
         ) : (
           peer && (
             <>
-              <Avatar name={peer.name} id={peer.id} />
+              <Avatar name={peer.name} id={peer.id} presence />
               <div className="min-w-0 flex-1">
                 <h2 className="truncate text-[15px] font-bold leading-tight">{peer.name}</h2>
                 <p className="truncate text-[12.5px] text-soft">
                   {ROLE_NAMES[peer.role] ?? peer.role}
+                  {peerStatus && <span> · {peerStatus}</span>}
                   {peer.email && <span className="hidden text-faint lg:inline"> · {peer.email}</span>}
                 </p>
               </div>

@@ -3,6 +3,7 @@
 import type { LiveCounts, LiveMessage, LiveState } from "@crm/shared/realtime";
 import type { QueryClient } from "@tanstack/react-query";
 import { api, call } from "./api";
+import { DIRECTORY_KEY, type Directory } from "./people";
 
 export const COUNTS_KEY = ["live", "counts"] as const;
 export type Counts = LiveCounts & { chatCursor: number; noteCursor: number };
@@ -72,6 +73,18 @@ export function startRealtime(qc: QueryClient, uid: number) {
       saveCursors(counts.chatCursor, counts.noteCursor);
     } else if (msg.type === "invalidate") {
       for (const key of msg.keys) qc.invalidateQueries({ queryKey: key.split(":") });
+    } else if (msg.type === "presence") {
+      qc.setQueryData<Directory>(DIRECTORY_KEY, (old) =>
+        old
+          ? {
+              users: old.users.map((u) =>
+                u.id === msg.userId
+                  ? { ...u, online: msg.online, lastSeenAt: msg.lastSeenAt ?? u.lastSeenAt }
+                  : u,
+              ),
+            }
+          : old,
+      );
     } else if (msg.type === "notification") {
       qc.invalidateQueries({ queryKey: ["notifications"] });
     } else if (msg.type === "timer") {

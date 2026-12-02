@@ -1,7 +1,6 @@
 // Invoices and invoice/company settings (SPEC 9, app.py L3918-4122). Manager only throughout.
 import { INVOICE_STATES } from "@crm/shared/enums";
 import { asc, desc, eq, sql } from "drizzle-orm";
-import { managerOnly } from "../../auth/middleware";
 import { db } from "../../db/client";
 import { companies, companySettings, invoiceItems, invoices, users } from "../../db/schema";
 import { logActivity } from "../../lib/audit";
@@ -56,8 +55,8 @@ async function loadItems(invoiceId: number) {
 
 const balanceExpr = sql<number>`(${invoices.totalAmount} - ${invoices.receivedAmount})::float8`;
 
+// Access is decided by the Invoices module (app.ts), not by level.
 export const invoicesRoutes = router()
-  .use(managerOnly)
 
   // Newest first (Flask: ORDER BY id DESC). v2: optional search by number, bill name or company.
   .get("/", v("query", listQuery), async (c) => {
@@ -222,7 +221,6 @@ export const invoicesRoutes = router()
   });
 
 export const settingsRoutes = router()
-  .use(managerOnly)
 
   .get("/company", async (c) => {
     return c.json({ settings: settingsView(await getSettings(db)) });

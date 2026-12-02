@@ -265,7 +265,7 @@ function ContactRow({
       aria-current={active ? "page" : undefined}
       className={cn(ROW, active ? "bg-accent-soft" : "hover:bg-panel-tint")}
     >
-      <Avatar name={c.name} id={c.id} />
+      <Avatar name={c.name} id={c.id} presence />
       <RowText name={c.name} active={active} sentAt={c.sentAt} unread={c.unread}>
         {c.sentAt
           ? `${c.lastSenderId === meId ? "You: " : ""}${c.preview ?? ""}`

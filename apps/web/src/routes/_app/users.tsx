@@ -1,8 +1,19 @@
-import { ROLE_LABELS, ROLES, type Role } from "@crm/shared/enums";
+import type { Role } from "@crm/shared/enums";
 import { timeAgo } from "@crm/shared/time";
 import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, redirect } from "@tanstack/react-router";
-import { Link2, Link2Off, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
+import {
+  Link2,
+  Link2Off,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  ShieldCheck,
+  Trash2,
+  UserCheck,
+  UserRound,
+  UserX,
+} from "lucide-react";
 import { useState } from "react";
 import { PageHeader } from "@/components/layout/app-shell";
 import { AnimatedList, ListItem } from "@/components/motion";
@@ -10,8 +21,9 @@ import { Button } from "@/components/ui/button";
 import { confirmAction } from "@/components/ui/confirm";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Avatar, Badge, Panel } from "@/components/ui/display";
-import { Field, Input, Select } from "@/components/ui/field";
+import { Field, Input } from "@/components/ui/field";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
+import { RolePicker } from "@/features/roles/roles-page";
 import { api, call } from "@/lib/api";
 import { meQuery, useMe } from "@/lib/auth";
 import { useOptimistic } from "@/lib/query";
@@ -38,12 +50,25 @@ const ROLE_TONES: Record<Role, "accent" | "success" | "warning"> = {
 function UsersPage() {
   const { data } = useSuspenseQuery(usersQuery);
   const me = useMe();
+  const navigate = useNavigate();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<User | null>(null);
+  const [rolesFor, setRolesFor] = useState<User | null>(null);
 
   const remove = useOptimistic({
     mutationFn: (u: User) => call(api.users[":id"].$delete({ param: { id: String(u.id) } })),
     apply: (u) => [[["users"], (old: typeof data) => ({ users: old.users.filter((x) => x.id !== u.id) })]],
+    invalidate: [["users"], ["directory"]],
+    success: (r) => r.message,
+  });
+
+  const setActive = useOptimistic({
+    mutationFn: ({ user, active }: { user: User; active: boolean }) =>
+      call(
+        active
+          ? api.profiles[":id"].reactivate.$post({ param: { id: String(user.id) } })
+          : api.profiles[":id"].deactivate.$post({ param: { id: String(user.id) } }),
+      ),
     invalidate: [["users"], ["directory"]],
     success: (r) => r.message,
   });
@@ -68,7 +93,12 @@ function UsersPage() {
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="truncate font-bold">{u.name}</span>
                   {u.id === me.id && <Badge>You</Badge>}
-                  <Badge tone={ROLE_TONES[u.role as Role]}>{ROLE_LABELS[u.role as Role]}</Badge>
+                  {u.roles.map((r) => (
+                    <Badge key={r.id} tone={ROLE_TONES[u.role as Role]}>
+                      {r.name}
+                    </Badge>
+                  ))}
+                  {u.deactivatedAt && <Badge tone="danger">Deactivated</Badge>}
                 </div>
                 <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] text-soft">
                   <span className="truncate">{u.email ?? "No Google email yet"}</span>
@@ -86,12 +116,34 @@ function UsersPage() {
                   </Button>
                 </MenuTrigger>
                 <MenuContent>
+                  <MenuItem onSelect={() => navigate({ to: "/profile/$id", params: { id: String(u.id) } })}>
+                    <UserRound /> View profile
+                  </MenuItem>
+                  <MenuItem onSelect={() => setRolesFor(u)}>
+                    <ShieldCheck /> Change roles
+                  </MenuItem>
                   <MenuItem onSelect={() => setEditing(u)}>
                     <Pencil /> Change Google email
                   </MenuItem>
                   {u.id !== me.id && (
                     <>
                       <MenuSeparator />
+                      <MenuItem
+                        onSelect={async () => {
+                          if (u.deactivatedAt) return setActive.mutate({ user: u, active: true });
+                          const ok = await confirmAction({
+                            title: `Deactivate ${u.name}?`,
+                            description:
+                              "They are signed out everywhere and cannot sign in. Their leads, tasks and messages are kept, and you can reactivate them later.",
+                            confirmLabel: "Deactivate",
+                            danger: true,
+                          });
+                          if (ok) setActive.mutate({ user: u, active: false });
+                        }}
+                      >
+                        {u.deactivatedAt ? <UserCheck /> : <UserX />}
+                        {u.deactivatedAt ? "Reactivate" : "Deactivate"}
+                      </MenuItem>
                       <MenuItem
                         danger
                         onSelect={async () => {
@@ -117,19 +169,71 @@ function UsersPage() {
       </Panel>
       <AddUserDialog open={adding} onOpenChange={setAdding} />
       <EmailDialog user={editing} onClose={() => setEditing(null)} />
+      {rolesFor && <RolesDialog user={rolesFor} onClose={() => setRolesFor(null)} />}
     </>
   );
 }
 
+function useRoleSet(initial: number[] = []) {
+  const [set, setSet] = useState<ReadonlySet<number>>(new Set(initial));
+  const toggle = (id: number) =>
+    setSet((old) => {
+      const next = new Set(old);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  return [set, toggle, setSet] as const;
+}
+
+/** Give a person one or more roles; what they can open is the roles added together. */
+function RolesDialog({ user, onClose }: { user: User; onClose: () => void }) {
+  const [picked, toggle] = useRoleSet(user.roles.map((r) => r.id));
+  const save = useOptimistic({
+    mutationFn: () =>
+      call(api.roles.users[":id"].$put({ param: { id: String(user.id) }, json: { roleIds: [...picked] } })),
+    invalidate: [["users"], ["directory"], ["roles"], ["me"], ["profile", String(user.id)]],
+    success: (r) => r.message,
+    onSuccess: onClose,
+  });
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent
+        title={`Roles for ${user.name}`}
+        description="They can open everything any of their roles includes."
+      >
+        <form
+          className="grid gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate();
+          }}
+        >
+          <RolePicker selected={picked} onToggle={toggle} />
+          <DialogFooter>
+            <Button type="button" variant="secondary" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={save.isPending} disabled={!picked.size}>
+              Save roles
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function AddUserDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
-  const [form, setForm] = useState({ name: "", email: "", role: "telecaller" });
+  const [form, setForm] = useState({ name: "", email: "" });
+  const [picked, toggle, setPicked] = useRoleSet();
   const add = useOptimistic({
-    mutationFn: () => call(api.users.$post({ json: form })),
-    invalidate: [["users"], ["directory"]],
+    mutationFn: () => call(api.users.$post({ json: { ...form, roleIds: [...picked] } })),
+    invalidate: [["users"], ["directory"], ["roles"]],
     success: (r) => r.message,
     onSuccess: () => {
       onOpenChange(false);
-      setForm({ name: "", email: "", role: "telecaller" });
+      setForm({ name: "", email: "" });
+      setPicked(new Set());
     },
   });
   return (
@@ -163,21 +267,17 @@ function AddUserDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v
               />
             )}
           </Field>
-          <Field label="Role" required>
-            {(p) => (
-              <Select
-                {...p}
-                value={form.role}
-                onChange={(e) => setForm({ ...form, role: e.target.value })}
-                options={ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r] }))}
-              />
-            )}
-          </Field>
+          <div className="grid gap-1.5">
+            <p className="text-[13px] font-semibold text-ink">
+              Roles <span className="tabular font-normal text-soft">· {picked.size} chosen</span>
+            </p>
+            <RolePicker selected={picked} onToggle={toggle} />
+          </div>
           <DialogFooter>
             <Button variant="secondary" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" loading={add.isPending}>
+            <Button type="submit" loading={add.isPending} disabled={!picked.size}>
               Add user
             </Button>
           </DialogFooter>
