@@ -6,13 +6,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/menu";
 import { api, call } from "@/lib/api";
-import {
-  desktopPermission,
-  playChime,
-  requestDesktop,
-  setSoundEnabled,
-  soundEnabled,
-} from "@/lib/notify";
+import { desktopPermission, playChime, requestDesktop, setSoundEnabled, soundEnabled } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 
 export function NotificationsMenu({ children, count }: { children: React.ReactNode; count: number }) {
@@ -72,8 +66,7 @@ export function NotificationsMenu({ children, count }: { children: React.ReactNo
         )}
         {permission === "denied" && (
           <p className="border-b border-line px-3.5 py-2 text-[12px] text-soft">
-            Desktop notifications are blocked for this site. Allow them from the lock icon in the
-            address bar.
+            Desktop notifications are blocked for this site. Allow them from the lock icon in the address bar.
           </p>
         )}
         <div className="max-h-[60dvh] overflow-y-auto p-1">

@@ -38,10 +38,7 @@ export function LiveToasts() {
           navigate({ to: "/chat/$peerId", params: { peerId: String(msg.message.senderId) } });
         const tag = `chat-${msg.message.id}`;
         playChime(tag);
-        if (
-          !attending() &&
-          showDesktop(msg.senderName, { body: msg.message.body.slice(0, 140), tag }, open)
-        )
+        if (!attending() && showDesktop(msg.senderName, { body: msg.message.body.slice(0, 140), tag }, open))
           return;
         toast(msg.senderName, {
           description: msg.message.body.slice(0, 140),
