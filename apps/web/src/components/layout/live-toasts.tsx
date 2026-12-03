@@ -3,18 +3,16 @@ import { Bell, MessageSquare } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { useMe } from "@/lib/auth";
+import { attending, playChime, requestDesktop, showDesktop, unlockSound } from "@/lib/notify";
 import { onLive } from "@/lib/realtime";
 
 const ASKED_KEY = "live-desktop-asked";
 
-function attending() {
-  return document.visibilityState === "visible" && document.hasFocus();
-}
-
 /**
  * Toasts for new chat messages and notifications (SPEC 13.4): never for the state at page load,
  * no chat toast for the conversation already open, and a desktop notification instead of a toast
- * when the window is not being attended and permission was granted.
+ * when the window is not being attended (another tab or app in front) and permission was granted.
+ * Each one also plays the notification chime unless the user muted it.
  */
 export function LiveToasts() {
   const me = useMe();
@@ -27,6 +25,7 @@ export function LiveToasts() {
   const ready = useRef(false);
 
   useEffect(() => {
+    const lock = unlockSound();
     const t = window.setTimeout(() => {
       ready.current = true;
     }, 1500);
@@ -42,37 +41,25 @@ export function LiveToasts() {
             : navigate({ to: "/chat/$peerId", params: { peerId: String(msg.message.senderId) } });
         const from = groupId ? `${msg.senderName} in ${msg.groupName ?? "a group"}` : msg.senderName;
         const text = msg.message.body.slice(0, 140) || "Sent an attachment";
-        if (!attending() && "Notification" in window && Notification.permission === "granted") {
-          const n = new Notification(from, {
-            body: text,
-            tag: `chat-${msg.message.id}`,
-          });
-          n.onclick = () => {
-            window.focus();
-            open();
-          };
-          return;
-        }
+        const tag = `chat-${msg.message.id}`;
+        playChime(tag);
+        if (!attending() && showDesktop(from, { body: text, tag }, open)) return;
         toast(from, {
           description: text,
           icon: <MessageSquare className="size-4" />,
           duration: 7000,
           action: { label: "Reply", onClick: open },
         });
+        offerDesktop();
       } else if (msg.type === "notification") {
         const n = msg.note;
         const open = () => {
           if (n.lead) navigate({ to: "/leads/$id", params: { id: String(n.lead) } });
           else if (n.task) navigate({ to: "/tasks/$id", params: { id: String(n.task) } });
         };
-        if (!attending() && "Notification" in window && Notification.permission === "granted") {
-          const dn = new Notification(n.title, { body: n.body ?? undefined, tag: `note-${n.id}` });
-          dn.onclick = () => {
-            window.focus();
-            open();
-          };
-          return;
-        }
+        const tag = `note-${n.id}`;
+        playChime(tag);
+        if (!attending() && showDesktop(n.title, { body: n.body ?? undefined, tag }, open)) return;
         toast(n.title, {
           description: n.body ?? undefined,
           icon: <Bell className="size-4" />,
@@ -84,6 +71,7 @@ export function LiveToasts() {
     });
     return () => {
       window.clearTimeout(t);
+      lock();
       off();
     };
   }, []);
@@ -102,6 +90,6 @@ function offerDesktop() {
   toast("Get desktop notifications?", {
     description: "See new messages and task updates when this tab is in the background.",
     duration: 12000,
-    action: { label: "Turn on", onClick: () => Notification.requestPermission() },
+    action: { label: "Turn on", onClick: () => void requestDesktop() },
   });
 }
