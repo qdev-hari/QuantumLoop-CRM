@@ -1,3 +1,4 @@
+import { MODULES, type ModuleKey } from "@crm/shared/access";
 import type { Role } from "@crm/shared/enums";
 import { getCookie, setCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
@@ -26,6 +27,16 @@ export function requireRole(...roles: Role[]) {
           : "Only managers and Field Sales Executives can access that.";
       throw new AppError(403, message);
     }
+    await next();
+  });
+}
+
+/** Module guard: the person's roles must switch this part of the app on. */
+export function requireModule(module: ModuleKey) {
+  const label = MODULES.find((m) => m.key === module)?.label ?? module;
+  return createMiddleware<AppEnv>(async (c, next) => {
+    if (!c.get("user").modules.includes(module))
+      throw new AppError(403, `Your role does not include ${label}. Ask a manager for access.`);
     await next();
   });
 }

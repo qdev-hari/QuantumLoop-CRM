@@ -47,6 +47,20 @@ export const users = pgTable(
     googleSub: text("google_sub"),
     lastLoginAt: ts("last_login_at"),
     createdAt: createdAt(),
+    // Profile. The picture is a file under avatars/; dob and the HR details are private to the
+    // person and managers.
+    avatarStored: text("avatar_stored"),
+    phone: text("phone"),
+    dob: day("dob"),
+    joinedOn: day("joined_on"),
+    employeeCode: text("employee_code"),
+    bloodGroup: text("blood_group"),
+    emergencyName: text("emergency_name"),
+    emergencyPhone: text("emergency_phone"),
+    // Set when a manager deactivates the account: no sign-in, but everything they did is kept.
+    deactivatedAt: ts("deactivated_at"),
+    // When their last live connection closed (shown as "last seen").
+    lastSeenAt: ts("last_seen_at"),
   },
   (t) => [
     uniqueIndex("users_username_lower").on(sql`lower(${t.username})`),
@@ -58,6 +72,41 @@ export const users = pgTable(
       .where(sql`${t.googleSub} IS NOT NULL AND btrim(${t.googleSub}) <> ''`),
     check("users_role_check", inList(t.role, ROLES)),
   ],
+);
+
+// Access control (packages/shared/src/access.ts). A role is a set of modules plus a level;
+// users.role holds the highest level among a person's roles, so older queries keep working.
+export const roles = pgTable(
+  "roles",
+  {
+    id: id(),
+    // Set for the preset roles that ship with the app; null for a manager's custom roles.
+    key: text("key"),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    level: text("level").notNull(),
+    modules: text("modules").array().notNull(),
+    isPreset: boolean("is_preset").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("roles_key").on(t.key),
+    uniqueIndex("roles_name_lower").on(sql`lower(${t.name})`),
+    check("roles_level_check", inList(t.level, ROLES)),
+  ],
+);
+
+export const userRoles = pgTable(
+  "user_roles",
+  {
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    roleId: integer("role_id")
+      .notNull()
+      .references(() => roles.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.roleId] }), index("user_roles_role").on(t.roleId)],
 );
 
 export const sessions = pgTable(
@@ -670,6 +719,33 @@ export const personalReminders = pgTable(
   (t) => [index("personal_reminders_user_time").on(t.userId, t.remindAt)],
 );
 
+// A group conversation. Members are in chat_group_members; messages are chat_messages rows with
+// group_id set (and no recipient).
+export const chatGroups = pgTable("chat_groups", {
+  id: id(),
+  name: text("name").notNull(),
+  createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+});
+
+export const chatGroupMembers = pgTable(
+  "chat_group_members",
+  {
+    groupId: integer("group_id")
+      .notNull()
+      .references(() => chatGroups.id, { onDelete: "cascade" }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    isAdmin: boolean("is_admin").notNull().default(false),
+    // The newest message this member has read; group messages have no per-message read flag.
+    lastReadId: integer("last_read_id").notNull().default(0),
+    joinedAt: ts("joined_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.groupId, t.userId] }), index("chat_group_members_user").on(t.userId)],
+);
+
+// One row per message: a direct message has recipient_id, a group message has group_id.
 export const chatMessages = pgTable(
   "chat_messages",
   {
@@ -677,9 +753,9 @@ export const chatMessages = pgTable(
     senderId: integer("sender_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    recipientId: integer("recipient_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
+    recipientId: integer("recipient_id").references(() => users.id, { onDelete: "cascade" }),
+    groupId: integer("group_id").references(() => chatGroups.id, { onDelete: "cascade" }),
+    // May be empty when the message carries attachments.
     body: text("body").notNull(),
     sentAt: ts("sent_at").notNull().defaultNow(),
     isRead: boolean("is_read").notNull().default(false),
@@ -689,7 +765,28 @@ export const chatMessages = pgTable(
     unique("chat_messages_client").on(t.senderId, t.clientId),
     index("chat_messages_pair").on(t.senderId, t.recipientId, t.id),
     index("chat_messages_unread").on(t.recipientId, t.senderId, t.id).where(sql`${t.isRead} = false`),
+    index("chat_messages_group").on(t.groupId, t.id).where(sql`${t.groupId} IS NOT NULL`),
     check("chat_messages_not_self", sql`${t.senderId} <> ${t.recipientId}`),
+    check("chat_messages_target", sql`(${t.recipientId} IS NULL) <> (${t.groupId} IS NULL)`),
+  ],
+);
+
+// Files sent with a message, stored on disk as chat_files/<stored_name>.
+export const chatAttachments = pgTable(
+  "chat_attachments",
+  {
+    id: id(),
+    messageId: integer("message_id")
+      .notNull()
+      .references(() => chatMessages.id, { onDelete: "cascade" }),
+    originalName: text("original_name").notNull(),
+    storedName: text("stored_name").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("chat_attachments_message").on(t.messageId),
+    unique("chat_attachments_stored").on(t.storedName),
   ],
 );
 

@@ -10,6 +10,7 @@ import { sql as dsql } from "drizzle-orm";
 import { createSession, SESSION_COOKIE } from "../auth/sessions";
 import { db } from "../db/client";
 import { users } from "../db/schema";
+import { ensurePresetRoles } from "../modules/roles/routes";
 import { buildServer } from "../server";
 
 const server = buildServer();
@@ -20,6 +21,7 @@ export async function resetDb() {
   );
   const names = rows.map((r) => `"${r.tablename}"`).join(", ");
   if (names) await db.execute(dsql.raw(`TRUNCATE ${names} RESTART IDENTITY CASCADE`));
+  await ensurePresetRoles();
 }
 
 export type TestUser = { id: number; name: string; role: Role; email: string; cookie: string };

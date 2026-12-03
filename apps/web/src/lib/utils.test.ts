@@ -6,7 +6,18 @@ describe("navigation", () => {
 
   test("roles see the Flask sections", () => {
     expect(navFor("manager").map((s) => s.key)).toEqual(["workspace", "sales", "billing", "admin"]);
-    expect(navFor("telecaller").map((s) => s.key)).toEqual(["workspace", "sales"]);
+    expect(navFor("telecaller").map((s) => s.key)).toEqual(["workspace", "sales", "admin"]);
+    // Everyone gets My profile; only managers get the rest of Administration.
+    expect(
+      navFor("telecaller")
+        .at(-1)
+        ?.items.map((i) => i.to),
+    ).toEqual(["/profile"]);
+    expect(
+      navFor("manager")
+        .at(-1)
+        ?.items.map((i) => i.to),
+    ).toEqual(["/profile", "/users", "/roles", "/activity-logs"]);
     const fieldSales = navFor("field_sales").flatMap((s) => s.items.map((i) => i.to));
     expect(fieldSales).toContain("/field-visits");
     expect(navFor("telecaller").flatMap((s) => s.items.map((i) => i.to))).not.toContain("/field-visits");

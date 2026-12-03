@@ -36,10 +36,10 @@ export type InvoiceDetail = Awaited<ReturnType<typeof fetchInvoice>>;
 export type CompanySettings = Awaited<ReturnType<typeof fetchSettings>>["settings"];
 export type CompanyOption = Awaited<ReturnType<typeof fetchCompanyOptions>>["items"][number];
 
-/** Route guard: invoices and settings are manager only (the server refuses everyone else). */
+/** Route guard: invoices and settings need the Invoices module (the server refuses everyone else). */
 export async function requireManager({ context }: { context: { queryClient: QueryClient } }) {
   const me = await context.queryClient.ensureQueryData(meQuery);
-  if (me.user?.role !== "manager") throw redirect({ to: "/" });
+  if (!me.user?.modules.includes("invoices")) throw redirect({ to: "/" });
 }
 
 export const pdfUrl = (id: number, inline = false) => `/api/invoices/${id}/pdf${inline ? "?inline=1" : ""}`;

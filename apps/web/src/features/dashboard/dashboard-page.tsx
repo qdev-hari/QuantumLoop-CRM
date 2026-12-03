@@ -10,6 +10,7 @@ import { CountUp, quick, Stagger, StaggerItem, useReducedMotion } from "@/compon
 import { Button } from "@/components/ui/button";
 import { Badge, EmptyState, Panel, PanelHeader, StageBadge } from "@/components/ui/display";
 import { Segmented } from "@/components/ui/segmented";
+import { Celebrations } from "@/features/profile/celebrations";
 import { useMe } from "@/lib/auth";
 import { cn, formatTime, plural } from "@/lib/utils";
 import { type Dashboard, dashboardQuery } from "./queries";
@@ -421,6 +422,7 @@ export function DashboardPage() {
           <Pipeline data={data} />
         </div>
         {data.manager && <ManagerBlocks m={data.manager} />}
+        <Celebrations />
       </div>
     </>
   );

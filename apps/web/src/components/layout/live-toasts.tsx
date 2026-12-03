@@ -33,15 +33,19 @@ export function LiveToasts() {
       if (!ready.current) return;
       if (msg.type === "chat.message") {
         if (msg.message.senderId === myId.current) return; // my own message, echoed to my other tabs
-        if (path.current === `/chat/${msg.message.senderId}`) return;
+        const groupId = msg.message.groupId;
+        if (path.current === (groupId ? `/chat/group/${groupId}` : `/chat/${msg.message.senderId}`)) return;
         const open = () =>
-          navigate({ to: "/chat/$peerId", params: { peerId: String(msg.message.senderId) } });
+          groupId
+            ? navigate({ to: "/chat/group/$groupId", params: { groupId: String(groupId) } })
+            : navigate({ to: "/chat/$peerId", params: { peerId: String(msg.message.senderId) } });
+        const from = groupId ? `${msg.senderName} in ${msg.groupName ?? "a group"}` : msg.senderName;
+        const text = msg.message.body.slice(0, 140) || "Sent an attachment";
         const tag = `chat-${msg.message.id}`;
         playChime(tag);
-        if (!attending() && showDesktop(msg.senderName, { body: msg.message.body.slice(0, 140), tag }, open))
-          return;
-        toast(msg.senderName, {
-          description: msg.message.body.slice(0, 140),
+        if (!attending() && showDesktop(from, { body: text, tag }, open)) return;
+        toast(from, {
+          description: text,
           icon: <MessageSquare className="size-4" />,
           duration: 7000,
           action: { label: "Reply", onClick: open },

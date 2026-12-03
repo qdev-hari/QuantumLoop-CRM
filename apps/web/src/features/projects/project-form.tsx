@@ -6,11 +6,12 @@ import { useMemo, useState } from "react";
 import { PageHeader } from "@/components/layout/app-shell";
 import { FadeIn } from "@/components/motion";
 import { Button } from "@/components/ui/button";
-import { Avatar, Panel, PanelHeader } from "@/components/ui/display";
+import { Avatar, Badge, Panel, PanelHeader } from "@/components/ui/display";
 import { Checkbox, Field, FormGrid, Input, Select, Textarea } from "@/components/ui/field";
 import { useMe } from "@/lib/auth";
 import { useOptimistic } from "@/lib/query";
 import { cn } from "@/lib/utils";
+import { ClientPicker } from "./client-picker";
 import {
   createProject,
   type ProjectDetail,
@@ -145,22 +146,6 @@ export function ProjectFormPage(props: Props) {
                     />
                   )}
                 </Field>
-                <Field label="Assigned to / project owner" required>
-                  {(p) => (
-                    <Select
-                      {...p}
-                      required
-                      value={form.projectManagerId ?? ""}
-                      onChange={(e) =>
-                        set("projectManagerId", e.target.value ? Number(e.target.value) : null)
-                      }
-                      options={options.users.map((u) => ({
-                        value: u.id,
-                        label: `${u.name} · ${ROLE_LABELS[u.role as Role] ?? u.role}`,
-                      }))}
-                    />
-                  )}
-                </Field>
                 {!editing && (
                   <Field label="CRM lead (optional)" hint="A won lead sets the client to its company.">
                     {(p) => (
@@ -181,15 +166,19 @@ export function ProjectFormPage(props: Props) {
                     )}
                   </Field>
                 )}
-                <Field label="Client company" hint={companyLocked ? "Set by the linked lead." : undefined}>
+                <Field
+                  label="Client company"
+                  hint={
+                    companyLocked ? "Set by the linked lead." : "Type to find a company or add a new one."
+                  }
+                >
                   {(p) => (
-                    <Select
-                      {...p}
+                    <ClientPicker
+                      id={p.id}
                       disabled={companyLocked}
-                      value={(companyLocked ? lead?.companyId : form.companyId) ?? ""}
-                      onChange={(e) => set("companyId", e.target.value ? Number(e.target.value) : null)}
-                      placeholder="Internal project (no client)"
-                      options={options.companies.map((c) => ({ value: c.id, label: c.name }))}
+                      value={(companyLocked ? lead?.companyId : form.companyId) ?? null}
+                      companies={options.companies}
+                      onChange={(companyId) => set("companyId", companyId)}
                     />
                   )}
                 </Field>
@@ -269,10 +258,17 @@ export function ProjectFormPage(props: Props) {
               ownerId={form.projectManagerId}
               value={form.memberIds}
               onChange={(ids) => set("memberIds", ids)}
+              onOwner={(id) =>
+                setForm((f) => ({
+                  ...f,
+                  projectManagerId: id,
+                  memberIds: f.memberIds?.includes(id) ? f.memberIds : [...(f.memberIds ?? []), id],
+                }))
+              }
             />
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               {cancel}
-              <Button type="submit" loading={save.isPending} disabled={!!dateError}>
+              <Button type="submit" loading={save.isPending} disabled={!!dateError || !form.projectManagerId}>
                 {editing ? "Save changes" : "Create project"}
               </Button>
             </div>
@@ -283,27 +279,37 @@ export function ProjectFormPage(props: Props) {
   );
 }
 
+/**
+ * Everyone assigned to the project, in one list: tick the people, and mark one of them as the
+ * owner (who can edit the project and its team). The owner is always assigned.
+ */
 function TeamPicker({
   users,
   ownerId,
   value,
   onChange,
+  onOwner,
 }: {
   users: Array<{ id: number; name: string; role: string }>;
   ownerId: number | null;
-  value: number[];
+  value: number[] | undefined;
   onChange: (ids: number[]) => void;
+  onOwner: (id: number) => void;
 }) {
   const [term, setTerm] = useState("");
-  const chosen = useMemo(() => new Set(value), [value]);
+  const ids = value ?? [];
+  const chosen = useMemo(() => new Set([...(value ?? []), ...(ownerId ? [ownerId] : [])]), [value, ownerId]);
   const shown = users.filter((u) => u.name.toLowerCase().includes(term.trim().toLowerCase()));
-  const count = new Set([...value, ...(ownerId ? [ownerId] : [])]).size;
   return (
     <Panel>
       <PanelHeader
-        title="Project team"
-        description="The owner is added automatically. Select everyone who should be able to see the project."
-        actions={<span className="tabular text-[13px] font-semibold text-soft">{count} selected</span>}
+        title="Assigned to"
+        description="Tick everyone who works on this project. One of them is the owner, who can edit the project and its team."
+        actions={
+          <span className="tabular text-[13px] font-semibold text-soft">
+            {chosen.size} {chosen.size === 1 ? "person" : "people"}
+          </span>
+        }
       />
       <div className="grid gap-2 p-4">
         <div className="relative">
@@ -320,34 +326,58 @@ function TeamPicker({
           />
         </div>
         <ul
-          className="grid max-h-80 gap-0.5 overflow-y-auto overscroll-contain pr-1"
-          aria-label="Team members"
+          className="grid max-h-96 gap-0.5 overflow-y-auto overscroll-contain pr-1"
+          aria-label="People assigned to the project"
         >
           {shown.map((u) => {
             const isOwner = u.id === ownerId;
+            const assigned = chosen.has(u.id);
             return (
-              <li key={u.id}>
+              <li
+                key={u.id}
+                // In a narrow column the owner control drops below the name instead of squeezing it.
+                className="flex min-h-11 min-w-0 flex-wrap items-center justify-end gap-x-2 rounded-md pb-1 pr-1 transition-colors hover:bg-panel-tint"
+              >
                 <label
                   className={cn(
-                    "flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 transition-colors hover:bg-panel-tint",
-                    isOwner && "cursor-default",
+                    "flex min-h-11 min-w-[11rem] flex-1 items-center gap-3 px-2",
+                    isOwner ? "cursor-default" : "cursor-pointer",
                   )}
+                  title={
+                    isOwner ? "The owner is always assigned. Make someone else the owner first." : undefined
+                  }
                 >
                   <Checkbox
-                    checked={isOwner || chosen.has(u.id)}
+                    checked={assigned}
                     disabled={isOwner}
                     onChange={(e) =>
-                      onChange(e.target.checked ? [...value, u.id] : value.filter((id) => id !== u.id))
+                      onChange(e.target.checked ? [...ids, u.id] : ids.filter((id) => id !== u.id))
                     }
                   />
                   <Avatar name={u.name} id={u.id} size="sm" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[14px] font-semibold">{u.name}</span>
                     <span className="block truncate text-[12px] text-faint">
-                      {isOwner ? "Project owner" : (ROLE_LABELS[u.role as Role] ?? u.role)}
+                      {ROLE_LABELS[u.role as Role] ?? u.role}
                     </span>
                   </span>
                 </label>
+                {isOwner ? (
+                  <Badge tone="accent">Owner</Badge>
+                ) : (
+                  assigned && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="shrink-0"
+                      aria-label={`Make ${u.name} the project owner`}
+                      onClick={() => onOwner(u.id)}
+                    >
+                      Make owner
+                    </Button>
+                  )
+                )}
               </li>
             );
           })}
@@ -355,6 +385,11 @@ function TeamPicker({
             <li className="px-2 py-3 text-[13px] text-faint">No one matches “{term}”.</li>
           )}
         </ul>
+        {!ownerId && (
+          <p className="text-[12.5px] font-medium text-danger" role="alert">
+            Choose an owner for the project.
+          </p>
+        )}
       </div>
     </Panel>
   );

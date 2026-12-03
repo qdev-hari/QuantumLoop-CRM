@@ -79,7 +79,7 @@ export function CommandPalette() {
     setQ("");
     navigate({ to, viewTransition: true });
   };
-  const pages = navFor(me.role).flatMap((s) => s.items);
+  const pages = navFor(me).flatMap((s) => s.items);
 
   return (
     <D.Root open={isOpen} onOpenChange={setOpen}>

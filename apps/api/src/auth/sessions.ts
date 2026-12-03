@@ -1,7 +1,8 @@
-import { and, sql as dsql, eq, gt } from "drizzle-orm";
+import { and, sql as dsql, eq, gt, isNull } from "drizzle-orm";
 import { db, type Tx } from "../db/client";
-import { sessions, users } from "../db/schema";
+import { roles, sessions, userRoles, users } from "../db/schema";
 import { env } from "../env";
+import { accessOf } from "../lib/access";
 import type { CurrentUser } from "../lib/context";
 
 export const SESSION_COOKIE = "crm_session";
@@ -42,10 +43,15 @@ export async function loadSession(
       name: users.name,
       role: users.role,
       email: users.email,
+      held: dsql<Array<{ name: string; modules: string[] }>>`coalesce((
+        SELECT json_agg(json_build_object('name', r.name, 'modules', r.modules) ORDER BY r.name)
+        FROM ${userRoles} ur JOIN ${roles} r ON r.id = ur.role_id WHERE ur.user_id = ${users.id}
+      ), '[]'::json)`,
     })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
-    .where(and(eq(sessions.id, id), gt(sessions.expiresAt, new Date())))
+    // A deactivated account has no valid session, whatever its cookie says.
+    .where(and(eq(sessions.id, id), gt(sessions.expiresAt, new Date()), isNull(users.deactivatedAt)))
     .limit(1)
     .then((r) => r[0]);
   if (!row) return null;
@@ -57,7 +63,13 @@ export async function loadSession(
   }
   return {
     id: row.id,
-    user: { id: row.userId, name: row.name, role: row.role as CurrentUser["role"], email: row.email },
+    user: {
+      id: row.userId,
+      name: row.name,
+      role: row.role as CurrentUser["role"],
+      email: row.email,
+      ...accessOf(row.role as CurrentUser["role"], row.held),
+    },
     refreshed,
     expiresAt,
   };

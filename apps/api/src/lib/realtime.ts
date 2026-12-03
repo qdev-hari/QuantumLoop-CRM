@@ -12,8 +12,28 @@ export function socketCount() {
   return total;
 }
 
+// Presence: a user is online while at least one of their tabs holds a socket.
+type PresenceListener = (userId: number, online: boolean) => void;
+const presenceListeners: PresenceListener[] = [];
+export function onPresenceChange(fn: PresenceListener) {
+  presenceListeners.push(fn);
+}
+function presence(userId: number, online: boolean) {
+  for (const fn of presenceListeners) {
+    try {
+      fn(userId, online);
+    } catch (err) {
+      console.error("presence listener failed", err);
+    }
+  }
+}
+export function isOnline(userId: number) {
+  return sockets.has(userId);
+}
+
 export function addSocket(userId: number, ws: LiveSocket) {
   let set = sockets.get(userId);
+  const first = !set;
   if (!set) {
     set = new Set();
     sockets.set(userId, set);
@@ -22,13 +42,17 @@ export function addSocket(userId: number, ws: LiveSocket) {
     set.add(ws);
     total += 1;
   }
+  if (first) presence(userId, true);
 }
 
 export function removeSocket(userId: number, ws: LiveSocket) {
   const set = sockets.get(userId);
   if (set?.delete(ws)) {
     total -= 1;
-    if (!set.size) sockets.delete(userId);
+    if (!set.size) {
+      sockets.delete(userId);
+      presence(userId, false);
+    }
   }
 }
 

@@ -3,7 +3,7 @@ import { type Context, Hono } from "hono";
 import { getConnInfo } from "hono/bun";
 import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
-import { requireAuth } from "./auth/middleware";
+import { requireAuth, requireModule } from "./auth/middleware";
 import { authRoutes } from "./auth/routes";
 import { db } from "./db/client";
 import { env } from "./env";
@@ -19,8 +19,10 @@ import { leadsRoutes } from "./modules/leads/routes";
 import { liveRoutes } from "./modules/notifications/routes";
 import { projectsRoutes } from "./modules/projects/routes";
 import { remindersRoutes } from "./modules/reminders/routes";
+import { rolesRoutes } from "./modules/roles/routes";
 import { searchRoutes } from "./modules/search/routes";
 import { tasksRoutes } from "./modules/tasks/routes";
+import { profileRoutes } from "./modules/users/profile";
 import { usersRoutes } from "./modules/users/routes";
 
 const appOrigin = new URL(env.APP_URL).origin;
@@ -39,7 +41,22 @@ function clientAddress(c: Context<AppEnv>) {
 
 const protectedApi = new Hono<AppEnv>()
   .use(requireAuth)
+  // Each part of the app is open only to roles that include it.
+  .use("/dashboard/*", requireModule("dashboard"))
+  .use("/leads/*", requireModule("leads"))
+  .use("/companies/*", requireModule("companies"))
+  .use("/contacts/*", requireModule("companies"))
+  .use("/activity/*", requireModule("activity_logs"))
+  .use("/field/*", requireModule("field_visits"))
+  .use("/invoices/*", requireModule("invoices"))
+  .use("/settings/*", requireModule("invoice_settings"))
+  .use("/projects/*", requireModule("projects"))
+  .use("/tasks/*", requireModule("tasks"))
+  .use("/reminders/*", requireModule("reminders"))
+  .use("/chat/*", requireModule("chat"))
   .route("/users", usersRoutes)
+  .route("/roles", rolesRoutes)
+  .route("/profiles", profileRoutes)
   .route("/dashboard", dashboardRoutes)
   .route("/leads", leadsRoutes)
   .route("/companies", companiesRoutes)

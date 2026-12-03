@@ -2,15 +2,14 @@
 import { isIsoDate } from "@crm/shared/time";
 import { and, asc, desc, eq, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
-import { managerOnly } from "../../auth/middleware";
 import { db } from "../../db/client";
 import { activityLogs, users } from "../../db/schema";
 import { router } from "../../lib/context";
 import { countInt, istDate } from "../../lib/sqlx";
 import { v } from "../../lib/validate";
 
+// Access is decided by the Activity Logs module (app.ts).
 export const activityRoutes = router()
-  .use(managerOnly)
   .get(
     "/",
     v(

@@ -4,6 +4,8 @@ import { addDays, shortDate, todayIst } from "@crm/shared/time";
 import { and, asc, sql as dsql, eq, gt, isNull, ne, or } from "drizzle-orm";
 import { db, type Tx } from "../../db/client";
 import {
+  chatGroupMembers,
+  chatGroups,
   chatMessages,
   notifications,
   personalReminders,
@@ -28,10 +30,13 @@ export async function liveCounts(
     reminder_first: Date | null;
   }>(dsql`
     SELECT
-      (SELECT count(*)::int FROM ${chatMessages} WHERE recipient_id = ${userId} AND is_read = false) AS chat,
+      (SELECT count(*)::int FROM ${chatMessages} WHERE recipient_id = ${userId} AND is_read = false)
+        + (SELECT count(*)::int FROM ${chatGroupMembers} gm JOIN ${chatMessages} m ON m.group_id = gm.group_id
+            WHERE gm.user_id = ${userId} AND m.id > gm.last_read_id AND m.sender_id <> ${userId}) AS chat,
       (SELECT count(*)::int FROM ${notifications} WHERE user_id = ${userId} AND read_at IS NULL AND lead_id IS NULL) AS tasks,
       (SELECT count(*)::int FROM ${notifications} WHERE user_id = ${userId} AND read_at IS NULL AND lead_id IS NOT NULL) AS leads,
-      (SELECT coalesce(max(id), 0)::int FROM ${chatMessages} WHERE recipient_id = ${userId}) AS chat_cursor,
+      (SELECT coalesce(max(id), 0)::int FROM ${chatMessages} WHERE recipient_id = ${userId}
+          OR group_id IN (SELECT group_id FROM ${chatGroupMembers} WHERE user_id = ${userId})) AS chat_cursor,
       (SELECT coalesce(max(id), 0)::int FROM ${notifications} WHERE user_id = ${userId}) AS note_cursor,
       (SELECT count(*)::int FROM ${personalReminders} WHERE user_id = ${userId} AND completed = false
          AND remind_at <= now() AND (snoozed_until IS NULL OR snoozed_until <= now())) AS reminders,
@@ -64,15 +69,27 @@ export async function liveState(userId: number, chatAfter: number, noteAfter: nu
             id: chatMessages.id,
             from: chatMessages.senderId,
             name: users.name,
-            body: dsql<string>`substr(${chatMessages.body}, 1, 140)`,
+            body: dsql<string>`coalesce(nullif(substr(${chatMessages.body}, 1, 140), ''), 'Sent an attachment')`,
+            group: chatMessages.groupId,
+            groupName: chatGroups.name,
           })
           .from(chatMessages)
           .innerJoin(users, eq(users.id, chatMessages.senderId))
+          .leftJoin(chatGroups, eq(chatGroups.id, chatMessages.groupId))
+          .leftJoin(
+            chatGroupMembers,
+            and(eq(chatGroupMembers.groupId, chatMessages.groupId), eq(chatGroupMembers.userId, userId)),
+          )
           .where(
             and(
-              eq(chatMessages.recipientId, userId),
               gt(chatMessages.id, chatAfter),
-              eq(chatMessages.isRead, false),
+              or(
+                and(eq(chatMessages.recipientId, userId), eq(chatMessages.isRead, false)),
+                and(
+                  ne(chatMessages.senderId, userId),
+                  dsql`${chatMessages.id} > ${chatGroupMembers.lastReadId}`,
+                ),
+              ),
             ),
           )
           .orderBy(asc(chatMessages.id))

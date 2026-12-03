@@ -11,7 +11,7 @@ export const Route = createFileRoute("/_app/activity-logs")({
   }),
   beforeLoad: async ({ context }) => {
     const me = await context.queryClient.ensureQueryData(meQuery);
-    if (me.user?.role !== "manager") throw redirect({ to: "/" });
+    if (!me.user?.modules.includes("activity_logs")) throw redirect({ to: "/" });
   },
   loaderDeps: ({ search }) => search,
   loader: async ({ context, deps }) => {

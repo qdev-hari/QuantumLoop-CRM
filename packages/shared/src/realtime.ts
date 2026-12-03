@@ -10,7 +10,15 @@ export type LiveCounts = {
   remindersUrl: string | null;
 };
 
-export type LiveChatItem = { id: number; from: number; name: string; body: string };
+export type LiveChatItem = {
+  id: number;
+  from: number;
+  name: string;
+  body: string;
+  /** Set for a message in a group conversation. */
+  group: number | null;
+  groupName: string | null;
+};
 export type LiveNoteItem = {
   id: number;
   task: number | null;
@@ -19,11 +27,22 @@ export type LiveNoteItem = {
   body: string | null;
 };
 
+export type ChatAttachmentDto = {
+  id: number;
+  name: string;
+  size: number;
+  /** Shown inline in the conversation (a photo); anything else is a download. */
+  image: boolean;
+};
+
+/** A direct message has `recipientId`; a group message has `groupId`. */
 export type ChatMessageDto = {
   id: number;
   senderId: number;
-  recipientId: number;
+  recipientId: number | null;
+  groupId: number | null;
   body: string;
+  attachments: ChatAttachmentDto[];
   sentAt: string;
   isRead: boolean;
   clientId: string;
@@ -31,8 +50,10 @@ export type ChatMessageDto = {
 
 export type LiveMessage =
   | ({ type: "counts" } & LiveCounts & { chatCursor: number; noteCursor: number })
-  | { type: "chat.message"; message: ChatMessageDto; senderName: string }
-  | { type: "chat.read"; readerId: number; peerId: number; through: number }
+  | { type: "chat.message"; message: ChatMessageDto; senderName: string; groupName?: string | null }
+  // Direct: `peerId` is the other person. Group: `groupId` is set and only the reader is told.
+  | { type: "chat.read"; readerId: number; peerId: number; through: number; groupId?: number | null }
+  | { type: "presence"; userId: number; online: boolean; lastSeenAt: string | null }
   | { type: "notification"; note: LiveNoteItem }
   | { type: "invalidate"; keys: string[] }
   | { type: "timer"; running: { id: number; taskId: number; title: string; startedAt: string } | null };
