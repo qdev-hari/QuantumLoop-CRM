@@ -39,6 +39,8 @@ import { Route as AppProfileIndexRouteImport } from './routes/_app/profile/index
 import { Route as AppProfileIdRouteImport } from './routes/_app/profile/$id'
 import { Route as AppProjectsIndexRouteImport } from './routes/_app/projects/index'
 import { Route as AppProjectsNewRouteImport } from './routes/_app/projects/new'
+import { Route as AppRenewalsIndexRouteImport } from './routes/_app/renewals/index'
+import { Route as AppRenewalsIdRouteImport } from './routes/_app/renewals/$id'
 import { Route as AppSettingsCompanyRouteImport } from './routes/_app/settings/company'
 import { Route as AppTasksIndexRouteImport } from './routes/_app/tasks/index'
 import { Route as AppTasksIdRouteImport } from './routes/_app/tasks/$id'
@@ -202,6 +204,16 @@ const AppProjectsNewRoute = AppProjectsNewRouteImport.update({
   path: '/projects/new',
   getParentRoute: () => AppRoute,
 } as any)
+const AppRenewalsIndexRoute = AppRenewalsIndexRouteImport.update({
+  id: '/renewals/',
+  path: '/renewals/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppRenewalsIdRoute = AppRenewalsIdRouteImport.update({
+  id: '/renewals/$id',
+  path: '/renewals/$id',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSettingsCompanyRoute = AppSettingsCompanyRouteImport.update({
   id: '/settings/company',
   path: '/settings/company',
@@ -291,6 +303,7 @@ export interface FileRoutesByFullPath {
   '/leads/kanban': typeof AppLeadsKanbanRoute
   '/profile/$id': typeof AppProfileIdRoute
   '/projects/new': typeof AppProjectsNewRoute
+  '/renewals/$id': typeof AppRenewalsIdRoute
   '/settings/company': typeof AppSettingsCompanyRoute
   '/tasks/$id': typeof AppTasksIdRoute
   '/tasks/board': typeof AppTasksBoardRoute
@@ -304,6 +317,7 @@ export interface FileRoutesByFullPath {
   '/leads/': typeof AppLeadsIndexRoute
   '/profile/': typeof AppProfileIndexRoute
   '/projects/': typeof AppProjectsIndexRoute
+  '/renewals/': typeof AppRenewalsIndexRoute
   '/tasks/': typeof AppTasksIndexRoute
   '/chat/group/$groupId': typeof AppChatGroupGroupIdRoute
   '/contacts/companies/$id': typeof AppContactsCompaniesIdRoute
@@ -333,6 +347,7 @@ export interface FileRoutesByTo {
   '/leads/kanban': typeof AppLeadsKanbanRoute
   '/profile/$id': typeof AppProfileIdRoute
   '/projects/new': typeof AppProjectsNewRoute
+  '/renewals/$id': typeof AppRenewalsIdRoute
   '/settings/company': typeof AppSettingsCompanyRoute
   '/tasks/$id': typeof AppTasksIdRoute
   '/tasks/board': typeof AppTasksBoardRoute
@@ -346,6 +361,7 @@ export interface FileRoutesByTo {
   '/leads': typeof AppLeadsIndexRoute
   '/profile': typeof AppProfileIndexRoute
   '/projects': typeof AppProjectsIndexRoute
+  '/renewals': typeof AppRenewalsIndexRoute
   '/tasks': typeof AppTasksIndexRoute
   '/chat/group/$groupId': typeof AppChatGroupGroupIdRoute
   '/contacts/companies/$id': typeof AppContactsCompaniesIdRoute
@@ -379,6 +395,7 @@ export interface FileRoutesById {
   '/_app/leads/kanban': typeof AppLeadsKanbanRoute
   '/_app/profile/$id': typeof AppProfileIdRoute
   '/_app/projects/new': typeof AppProjectsNewRoute
+  '/_app/renewals/$id': typeof AppRenewalsIdRoute
   '/_app/settings/company': typeof AppSettingsCompanyRoute
   '/_app/tasks/$id': typeof AppTasksIdRoute
   '/_app/tasks/board': typeof AppTasksBoardRoute
@@ -392,6 +409,7 @@ export interface FileRoutesById {
   '/_app/leads/': typeof AppLeadsIndexRoute
   '/_app/profile/': typeof AppProfileIndexRoute
   '/_app/projects/': typeof AppProjectsIndexRoute
+  '/_app/renewals/': typeof AppRenewalsIndexRoute
   '/_app/tasks/': typeof AppTasksIndexRoute
   '/_app/chat/group/$groupId': typeof AppChatGroupGroupIdRoute
   '/_app/contacts/companies/$id': typeof AppContactsCompaniesIdRoute
@@ -425,6 +443,7 @@ export interface FileRouteTypes {
     | '/leads/kanban'
     | '/profile/$id'
     | '/projects/new'
+    | '/renewals/$id'
     | '/settings/company'
     | '/tasks/$id'
     | '/tasks/board'
@@ -438,6 +457,7 @@ export interface FileRouteTypes {
     | '/leads/'
     | '/profile/'
     | '/projects/'
+    | '/renewals/'
     | '/tasks/'
     | '/chat/group/$groupId'
     | '/contacts/companies/$id'
@@ -467,6 +487,7 @@ export interface FileRouteTypes {
     | '/leads/kanban'
     | '/profile/$id'
     | '/projects/new'
+    | '/renewals/$id'
     | '/settings/company'
     | '/tasks/$id'
     | '/tasks/board'
@@ -480,6 +501,7 @@ export interface FileRouteTypes {
     | '/leads'
     | '/profile'
     | '/projects'
+    | '/renewals'
     | '/tasks'
     | '/chat/group/$groupId'
     | '/contacts/companies/$id'
@@ -512,6 +534,7 @@ export interface FileRouteTypes {
     | '/_app/leads/kanban'
     | '/_app/profile/$id'
     | '/_app/projects/new'
+    | '/_app/renewals/$id'
     | '/_app/settings/company'
     | '/_app/tasks/$id'
     | '/_app/tasks/board'
@@ -525,6 +548,7 @@ export interface FileRouteTypes {
     | '/_app/leads/'
     | '/_app/profile/'
     | '/_app/projects/'
+    | '/_app/renewals/'
     | '/_app/tasks/'
     | '/_app/chat/group/$groupId'
     | '/_app/contacts/companies/$id'
@@ -753,6 +777,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppProjectsNewRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/renewals/': {
+      id: '/_app/renewals/'
+      path: '/renewals'
+      fullPath: '/renewals/'
+      preLoaderRoute: typeof AppRenewalsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/renewals/$id': {
+      id: '/_app/renewals/$id'
+      path: '/renewals/$id'
+      fullPath: '/renewals/$id'
+      preLoaderRoute: typeof AppRenewalsIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/settings/company': {
       id: '/_app/settings/company'
       path: '/settings/company'
@@ -904,6 +942,7 @@ interface AppRouteChildren {
   AppLeadsKanbanRoute: typeof AppLeadsKanbanRoute
   AppProfileIdRoute: typeof AppProfileIdRoute
   AppProjectsNewRoute: typeof AppProjectsNewRoute
+  AppRenewalsIdRoute: typeof AppRenewalsIdRoute
   AppSettingsCompanyRoute: typeof AppSettingsCompanyRoute
   AppContactsIndexRoute: typeof AppContactsIndexRoute
   AppFieldVisitsIndexRoute: typeof AppFieldVisitsIndexRoute
@@ -911,6 +950,7 @@ interface AppRouteChildren {
   AppLeadsIndexRoute: typeof AppLeadsIndexRoute
   AppProfileIndexRoute: typeof AppProfileIndexRoute
   AppProjectsIndexRoute: typeof AppProjectsIndexRoute
+  AppRenewalsIndexRoute: typeof AppRenewalsIndexRoute
   AppContactsCompaniesIdRoute: typeof AppContactsCompaniesIdRoute
   AppInvoicesIdEditRoute: typeof AppInvoicesIdEditRoute
   AppProjectsIdEditRoute: typeof AppProjectsIdEditRoute
@@ -937,6 +977,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppLeadsKanbanRoute: AppLeadsKanbanRoute,
   AppProfileIdRoute: AppProfileIdRoute,
   AppProjectsNewRoute: AppProjectsNewRoute,
+  AppRenewalsIdRoute: AppRenewalsIdRoute,
   AppSettingsCompanyRoute: AppSettingsCompanyRoute,
   AppContactsIndexRoute: AppContactsIndexRoute,
   AppFieldVisitsIndexRoute: AppFieldVisitsIndexRoute,
@@ -944,6 +985,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppLeadsIndexRoute: AppLeadsIndexRoute,
   AppProfileIndexRoute: AppProfileIndexRoute,
   AppProjectsIndexRoute: AppProjectsIndexRoute,
+  AppRenewalsIndexRoute: AppRenewalsIndexRoute,
   AppContactsCompaniesIdRoute: AppContactsCompaniesIdRoute,
   AppInvoicesIdEditRoute: AppInvoicesIdEditRoute,
   AppProjectsIdEditRoute: AppProjectsIdEditRoute,

@@ -5,6 +5,8 @@ export type LiveCounts = {
   chat: number;
   tasks: number;
   leads: number;
+  /** Unread renewal reminders. */
+  renewals: number;
   all: number;
   remindersDue: number;
   remindersUrl: string | null;
@@ -23,6 +25,7 @@ export type LiveNoteItem = {
   id: number;
   task: number | null;
   lead: number | null;
+  renewal?: number | null;
   title: string;
   body: string | null;
 };

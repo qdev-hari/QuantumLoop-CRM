@@ -22,6 +22,7 @@ import { confirmAction } from "@/components/ui/confirm";
 import { Badge, EmptyState, Facts, Panel, PanelHeader, Skeleton, StageBadge } from "@/components/ui/display";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { TimelineEntry } from "@/features/leads/lead-detail-panels";
+import { CompanyRenewals } from "@/features/renewals/company-renewals";
 import { api, call } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { useOptimistic } from "@/lib/query";
@@ -226,6 +227,8 @@ export function CompanyDetailPage() {
               </ul>
             )}
           </Panel>
+
+          <CompanyRenewals companyId={companyId} />
 
           {manager && (
             <Panel>

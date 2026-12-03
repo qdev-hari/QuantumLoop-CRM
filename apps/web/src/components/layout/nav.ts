@@ -11,7 +11,7 @@ export type NavItem = {
   /** Shown only at the Manager level (users and roles administration). */
   managerOnly?: boolean;
   /** Live badge key from LiveCounts */
-  badge?: "chat" | "tasks" | "leads" | "remindersDue";
+  badge?: "chat" | "tasks" | "leads" | "renewals" | "remindersDue";
   /** Extra path prefixes that mark this item active */
   match?: string[];
   exact?: boolean;
@@ -79,6 +79,7 @@ export const NAV: NavSection[] = [
     glyph: "billing",
     items: [
       { to: "/invoices", label: "Invoices", glyph: "invoices", module: "invoices" },
+      { to: "/renewals", label: "Renewals", glyph: "calendar", badge: "renewals", module: "renewals" },
       { to: "/settings/company", label: "Invoice Settings", glyph: "settings", module: "invoice_settings" },
     ],
   },

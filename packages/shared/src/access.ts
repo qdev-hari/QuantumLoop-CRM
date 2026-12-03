@@ -15,6 +15,7 @@ export const MODULES = [
   { key: "field_visits", label: "Field Sales", group: "Sales" },
   { key: "invoices", label: "Invoices", group: "Billing" },
   { key: "invoice_settings", label: "Invoice Settings", group: "Billing" },
+  { key: "renewals", label: "Renewals", group: "Billing" },
   { key: "activity_logs", label: "Activity Logs", group: "Administration" },
 ] as const;
 
@@ -28,6 +29,7 @@ export const MODULE_REQUIRES: Partial<Record<ModuleKey, ModuleKey[]>> = {
   tasks: ["projects"],
   invoices: ["companies"],
   invoice_settings: ["invoices", "companies"],
+  renewals: ["companies"],
 };
 
 /**
@@ -124,9 +126,9 @@ export const PRESET_ROLES: PresetRole[] = [
   {
     key: "accountant",
     name: "Accountant",
-    description: "Invoices, invoice settings and companies.",
+    description: "Invoices, renewals, invoice settings and companies.",
     level: "telecaller",
-    modules: ["dashboard", "chat", "reminders", "companies", "invoices", "invoice_settings"],
+    modules: ["dashboard", "chat", "reminders", "companies", "invoices", "invoice_settings", "renewals"],
   },
   {
     key: "auditor",
@@ -152,6 +154,7 @@ export const MODULE_PATHS: Array<[prefix: string, module: ModuleKey]> = [
   ["/field-visits", "field_visits"],
   ["/invoices", "invoices"],
   ["/settings/company", "invoice_settings"],
+  ["/renewals", "renewals"],
   ["/activity-logs", "activity_logs"],
 ];
 

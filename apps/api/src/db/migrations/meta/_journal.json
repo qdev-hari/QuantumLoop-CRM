@@ -29,6 +29,13 @@
       "when": 1796198590523,
       "tag": "0003_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796284937110,
+      "tag": "0004_renewals",
+      "breakpoints": true
     }
   ]
 }
