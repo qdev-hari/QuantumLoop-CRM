@@ -15,7 +15,9 @@ import {
   MessageSquareText,
   Pencil,
   PhoneCall,
+  ReceiptText,
   RefreshCw,
+  Send,
   Trash2,
 } from "lucide-react";
 import { useState } from "react";
@@ -28,6 +30,7 @@ import { api, call } from "@/lib/api";
 import { isManager, useMe } from "@/lib/auth";
 import { useOptimistic } from "@/lib/query";
 import { cn, formatDateTime, formatDay, formatMoney } from "@/lib/utils";
+import { MessageDialog } from "./extras";
 import { cycleStatusLabel, cycleTone, RENEWALS_KEY, renewalQuery, TYPE_TONES } from "./queries";
 import { RenewalFormDialog } from "./renewal-form";
 
@@ -39,6 +42,7 @@ export function RenewalDetailPage({ id }: { id: number }) {
   const { data } = useSuspenseQuery(renewalQuery(id));
   const r = data.renewal;
   const [editing, setEditing] = useState(false);
+  const [messaging, setMessaging] = useState(false);
   const [note, setNote] = useState("");
   const param = { id: String(id) };
   const invalidate = [[...RENEWALS_KEY]];
@@ -196,6 +200,26 @@ export function RenewalDetailPage({ id }: { id: number }) {
                   })}
                 </fieldset>
                 <div className="flex flex-wrap gap-2">
+                  <Button variant="secondary" onClick={() => setMessaging(true)}>
+                    <Send /> Message client
+                  </Button>
+                  {r.cycle.invoiceId ? (
+                    <Button asChild variant="secondary">
+                      <Link to="/invoices/$id" params={{ id: String(r.cycle.invoiceId) }}>
+                        <ReceiptText /> Invoice {r.cycle.invoiceNo}
+                      </Link>
+                    </Button>
+                  ) : (
+                    me.modules.includes("invoices") && (
+                      <Button asChild variant="secondary">
+                        <Link to="/invoices/new" search={{ renewal: r.id }}>
+                          <ReceiptText /> Create invoice
+                        </Link>
+                      </Button>
+                    )
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                   <Button
                     loading={renew.isPending}
                     onClick={async () => {
@@ -345,6 +369,7 @@ export function RenewalDetailPage({ id }: { id: number }) {
         </div>
       </div>
       {editing && <RenewalFormDialog renewal={r} onClose={() => setEditing(false)} />}
+      {messaging && <MessageDialog renewal={r} onClose={() => setMessaging(false)} />}
     </>
   );
 }

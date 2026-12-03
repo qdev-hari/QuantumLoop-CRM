@@ -15,11 +15,13 @@ import {
 } from "@crm/shared/renewals";
 import { addDays, daysBetween, isIsoDate, shortDate, todayIst } from "@crm/shared/time";
 import { and, asc, desc, sql as dsql, eq, inArray, isNull } from "drizzle-orm";
+import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { managerOnly } from "../../auth/middleware";
 import { db } from "../../db/client";
 import {
   companies,
+  invoices,
   notifications,
   renewalCycles,
   renewalEvents,
@@ -34,7 +36,9 @@ import { badRequest, found, notFound } from "../../lib/errors";
 import { pushCounts } from "../../lib/realtime";
 import { type Tx, transaction } from "../../lib/tx";
 import { idParam, optDate, optId, optNumber, str, v } from "../../lib/validate";
+import { parseSheet } from "../leads/service";
 import { notify } from "../notifications/service";
+import { importRenewals, importTemplate } from "./import";
 
 type CycleRow = typeof renewalCycles.$inferSelect;
 
@@ -53,6 +57,10 @@ function baseSelect() {
       cycleId: renewalCycles.id,
       cycleStatus: renewalCycles.status,
       cycleAmount: renewalCycles.amount,
+      invoiceId: renewalCycles.invoiceId,
+      invoiceNo: invoices.invoiceNo,
+      companyPhone: companies.phone,
+      companyEmail: companies.email,
     })
     .from(renewalServices)
     .leftJoin(companies, eq(companies.id, renewalServices.companyId))
@@ -60,7 +68,8 @@ function baseSelect() {
     .leftJoin(
       renewalCycles,
       and(eq(renewalCycles.serviceId, renewalServices.id), isNull(renewalCycles.closedAt)),
-    );
+    )
+    .leftJoin(invoices, eq(invoices.id, renewalCycles.invoiceId));
 }
 type Joined = Awaited<ReturnType<typeof baseSelect>>[number];
 
@@ -86,7 +95,18 @@ function view(me: CurrentUser, r: Joined) {
     ownerId: s.ownerId,
     ownerName: r.ownerName,
     // The renewal now in progress; null once the service is cancelled.
-    cycle: r.cycleId ? { id: r.cycleId, status: r.cycleStatus!, amount: r.cycleAmount } : null,
+    cycle: r.cycleId
+      ? {
+          id: r.cycleId,
+          status: r.cycleStatus!,
+          amount: r.cycleAmount,
+          invoiceId: r.invoiceId,
+          invoiceNo: r.invoiceNo,
+        }
+      : null,
+    // For writing to the client about it.
+    companyPhone: r.companyPhone,
+    companyEmail: r.companyEmail,
   };
 }
 
@@ -323,6 +343,55 @@ export const renewalsRoutes = router()
       return c.json({ ok: true, leadDays: await leadDays(), message: "Reminder times saved." });
     },
   )
+
+  // What needs chasing now: overdue or due within two weeks. Managers see everyone's.
+  .get("/attention", async (c) => {
+    const me = c.get("user");
+    const today = todayIst();
+    const rows = await baseSelect()
+      .where(
+        and(
+          eq(renewalServices.status, "active"),
+          dsql`${renewalServices.nextDue} <= ${addDays(today, 14)}`,
+          isManager(me) ? undefined : eq(renewalServices.ownerId, me.id),
+        ),
+      )
+      .orderBy(asc(renewalServices.nextDue), asc(renewalServices.id));
+    c.header("Cache-Control", "no-store");
+    return c.json({ items: rows.slice(0, 8).map((r) => view(me, r)), total: rows.length, today });
+  })
+
+  // ---- bulk load from a spreadsheet: check first, then import ----
+  .post(
+    "/import",
+    bodyLimit({
+      maxSize: 12 * 1024 * 1024,
+      onError: () => {
+        throw badRequest("That file is larger than 12 MB.");
+      },
+    }),
+    async (c) => {
+      const form = await c.req.formData();
+      const file = form.get("file");
+      if (!(file instanceof File) || !file.name) throw badRequest("Choose a CSV or Excel file to import.");
+      const rows = await parseSheet(file);
+      if (!rows.length) throw badRequest("That file has no rows under its heading.");
+      return c.json(
+        await importRenewals(c.get("user"), rows, {
+          commit: form.get("commit") === "1",
+          createCompanies: form.get("createCompanies") === "1",
+        }),
+      );
+    },
+  )
+  .get("/import-template", async () => {
+    return new Response(await importTemplate(), {
+      headers: {
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": 'attachment; filename="renewals-template.xlsx"',
+      },
+    });
+  })
 
   .post("/", v("json", serviceBody), async (c) => {
     const me = c.get("user");
