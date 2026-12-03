@@ -10,6 +10,7 @@ import { attachment, renderPdf } from "../../lib/pdf";
 import { countInt, ilike } from "../../lib/sqlx";
 import { transaction } from "../../lib/tx";
 import { idParam, v } from "../../lib/validate";
+import { syncRenewalInvoice } from "../renewals/invoice-link";
 import { invoiceBody, listQuery, settingsBody } from "./schemas";
 import {
   assertCompany,
@@ -102,7 +103,8 @@ export const invoicesRoutes = router()
 
   .post("/", v("json", invoiceBody), async (c) => {
     const user = c.get("user");
-    const { fields, items } = readInvoiceForm(c.req.valid("json"));
+    const body = c.req.valid("json");
+    const { fields, items } = readInvoiceForm(body);
     const result = await guardNumber(() =>
       transaction(async (tx) => {
         await assertCompany(tx, fields.companyId);
@@ -118,6 +120,12 @@ export const invoicesRoutes = router()
         const id = row!.id;
         await tx.insert(invoiceItems).values(items.map((x) => ({ ...x, invoiceId: id })));
         await logActivity(tx, user, "Invoice Created", "invoice", id, invoiceNo, fields.billName);
+        await syncRenewalInvoice(
+          tx,
+          user,
+          { id, invoiceNo, total: fields.totalAmount, received: fields.receivedAmount },
+          body.renewalId,
+        );
         return { id, invoiceNo };
       }),
     );
@@ -183,6 +191,12 @@ export const invoicesRoutes = router()
         await tx.delete(invoiceItems).where(eq(invoiceItems.invoiceId, id));
         await tx.insert(invoiceItems).values(items.map((x) => ({ ...x, invoiceId: id })));
         await logActivity(tx, user, "Invoice Updated", "invoice", id, invoiceNo, fields.billName);
+        await syncRenewalInvoice(tx, user, {
+          id,
+          invoiceNo,
+          total: fields.totalAmount,
+          received: fields.receivedAmount,
+        });
         return { id, invoiceNo };
       }),
     );

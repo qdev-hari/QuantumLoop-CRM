@@ -11,7 +11,7 @@ import {
 import { daysInMonth, todayIst } from "@crm/shared/time";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { BellRing, CalendarClock, ChevronLeft, ChevronRight, Plus, Search } from "lucide-react";
+import { BellRing, CalendarClock, ChevronLeft, ChevronRight, Plus, Search, Upload } from "lucide-react";
 import { useMemo, useState } from "react";
 import { PageHeader } from "@/components/layout/app-shell";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,7 @@ import { api, call } from "@/lib/api";
 import { isManager, useMe } from "@/lib/auth";
 import { useOptimistic } from "@/lib/query";
 import { cn, formatDay, formatMoney } from "@/lib/utils";
+import { ImportDialog } from "./extras";
 import {
   type CalendarItem,
   calendarQuery,
@@ -62,6 +63,7 @@ export function RenewalsPage({ search }: { search: RenewalSearch }) {
   const view = search.view ?? "list";
   const [adding, setAdding] = useState(false);
   const [leadTimes, setLeadTimes] = useState(false);
+  const [importing, setImporting] = useState(false);
   const { data: options } = useQuery(renewalOptionsQuery);
   // Filters, the view and the month all live in the address bar.
   const set = (patch: Partial<RenewalSearch>) =>
@@ -79,6 +81,9 @@ export function RenewalsPage({ search }: { search: RenewalSearch }) {
                 <BellRing /> Reminder times
               </Button>
             )}
+            <Button variant="secondary" onClick={() => setImporting(true)}>
+              <Upload /> Import
+            </Button>
             <Button onClick={() => setAdding(true)}>
               <Plus /> Add renewal
             </Button>
@@ -154,6 +159,7 @@ export function RenewalsPage({ search }: { search: RenewalSearch }) {
         />
       )}
       {leadTimes && <LeadTimesDialog onClose={() => setLeadTimes(false)} />}
+      {importing && <ImportDialog onClose={() => setImporting(false)} />}
     </>
   );
 }

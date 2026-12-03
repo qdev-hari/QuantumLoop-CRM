@@ -834,6 +834,8 @@ export const renewalCycles = pgTable(
     // upcoming, contacted, invoiced, paid; closed as renewed or not_renewing.
     status: text("status").notNull().default("upcoming"),
     amount: money("amount").notNull().default(0),
+    // The invoice raised for this renewal, if one was started from it.
+    invoiceId: integer("invoice_id").references(() => invoices.id, { onDelete: "set null" }),
     // Lead times (days before the due date) already reminded about; -1 is the overdue reminder.
     remindedDays: integer("reminded_days").array().notNull().default(sql`'{}'::integer[]`),
     closedAt: ts("closed_at"),

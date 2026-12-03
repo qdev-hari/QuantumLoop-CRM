@@ -1,0 +1,2 @@
+ALTER TABLE "renewal_cycles" ADD COLUMN "invoice_id" integer;--> statement-breakpoint
+ALTER TABLE "renewal_cycles" ADD CONSTRAINT "renewal_cycles_invoice_id_invoices_id_fk" FOREIGN KEY ("invoice_id") REFERENCES "public"."invoices"("id") ON DELETE set null ON UPDATE no action;
