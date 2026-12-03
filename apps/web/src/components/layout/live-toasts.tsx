@@ -64,6 +64,7 @@ export function LiveToasts() {
         const open = () => {
           if (n.lead) navigate({ to: "/leads/$id", params: { id: String(n.lead) } });
           else if (n.task) navigate({ to: "/tasks/$id", params: { id: String(n.task) } });
+          else if (n.renewal) navigate({ to: "/renewals/$id", params: { id: String(n.renewal) } });
         };
         if (!attending() && "Notification" in window && Notification.permission === "granted") {
           const dn = new Notification(n.title, { body: n.body ?? undefined, tag: `note-${n.id}` });
@@ -77,7 +78,7 @@ export function LiveToasts() {
           description: n.body ?? undefined,
           icon: <Bell className="size-4" />,
           duration: 7000,
-          action: n.lead || n.task ? { label: "Open", onClick: open } : undefined,
+          action: n.lead || n.task || n.renewal ? { label: "Open", onClick: open } : undefined,
         });
         offerDesktop();
       }

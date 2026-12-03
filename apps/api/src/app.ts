@@ -19,6 +19,7 @@ import { leadsRoutes } from "./modules/leads/routes";
 import { liveRoutes } from "./modules/notifications/routes";
 import { projectsRoutes } from "./modules/projects/routes";
 import { remindersRoutes } from "./modules/reminders/routes";
+import { renewalsRoutes } from "./modules/renewals/routes";
 import { rolesRoutes } from "./modules/roles/routes";
 import { searchRoutes } from "./modules/search/routes";
 import { tasksRoutes } from "./modules/tasks/routes";
@@ -53,6 +54,7 @@ const protectedApi = new Hono<AppEnv>()
   .use("/projects/*", requireModule("projects"))
   .use("/tasks/*", requireModule("tasks"))
   .use("/reminders/*", requireModule("reminders"))
+  .use("/renewals/*", requireModule("renewals"))
   .use("/chat/*", requireModule("chat"))
   .route("/users", usersRoutes)
   .route("/roles", rolesRoutes)
@@ -69,6 +71,7 @@ const protectedApi = new Hono<AppEnv>()
   .route("/projects", projectsRoutes)
   .route("/tasks", tasksRoutes)
   .route("/reminders", remindersRoutes)
+  .route("/renewals", renewalsRoutes)
   .route("/chat", chatRoutes)
   .route("/live", liveRoutes);
 

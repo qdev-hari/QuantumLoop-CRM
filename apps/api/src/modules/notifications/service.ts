@@ -24,6 +24,7 @@ export async function liveCounts(
     chat: number;
     tasks: number;
     leads: number;
+    renewals: number;
     chat_cursor: number;
     note_cursor: number;
     reminders: number;
@@ -33,7 +34,8 @@ export async function liveCounts(
       (SELECT count(*)::int FROM ${chatMessages} WHERE recipient_id = ${userId} AND is_read = false)
         + (SELECT count(*)::int FROM ${chatGroupMembers} gm JOIN ${chatMessages} m ON m.group_id = gm.group_id
             WHERE gm.user_id = ${userId} AND m.id > gm.last_read_id AND m.sender_id <> ${userId}) AS chat,
-      (SELECT count(*)::int FROM ${notifications} WHERE user_id = ${userId} AND read_at IS NULL AND lead_id IS NULL) AS tasks,
+      (SELECT count(*)::int FROM ${notifications} WHERE user_id = ${userId} AND read_at IS NULL AND lead_id IS NULL AND renewal_id IS NULL) AS tasks,
+      (SELECT count(*)::int FROM ${notifications} WHERE user_id = ${userId} AND read_at IS NULL AND renewal_id IS NOT NULL) AS renewals,
       (SELECT count(*)::int FROM ${notifications} WHERE user_id = ${userId} AND read_at IS NULL AND lead_id IS NOT NULL) AS leads,
       (SELECT coalesce(max(id), 0)::int FROM ${chatMessages} WHERE recipient_id = ${userId}
           OR group_id IN (SELECT group_id FROM ${chatGroupMembers} WHERE user_id = ${userId})) AS chat_cursor,
@@ -49,8 +51,9 @@ export async function liveCounts(
     chat: r.chat,
     tasks: r.tasks,
     leads: r.leads,
+    renewals: r.renewals,
     // "all" deliberately leaves out lead notifications, as in Flask (SPEC 13.3).
-    all: r.chat + r.tasks,
+    all: r.chat + r.tasks + r.renewals,
     remindersDue: r.reminders,
     remindersUrl: r.reminders && first ? `/reminders?day=${first}` : null,
     chatCursor: r.chat_cursor,
@@ -129,6 +132,7 @@ export async function notify(
     body?: string | null;
     taskId?: number | null;
     leadId?: number | null;
+    renewalId?: number | null;
     actorId?: number | null;
     dueOn?: string | null;
   },
@@ -143,7 +147,14 @@ export async function notify(
     afterCommit(() => {
       publish(row.userId, {
         type: "notification",
-        note: { id: row.id, task: row.taskId, lead: row.leadId, title: row.title, body: row.body },
+        note: {
+          id: row.id,
+          task: row.taskId,
+          lead: row.leadId,
+          renewal: row.renewalId,
+          title: row.title,
+          body: row.body,
+        },
       });
       pushCounts(row.userId);
     });
@@ -272,6 +283,7 @@ export async function recentNotifications(userId: number) {
       body: notifications.body,
       taskId: notifications.taskId,
       leadId: notifications.leadId,
+      renewalId: notifications.renewalId,
       createdAt: notifications.createdAt,
       readAt: notifications.readAt,
     })

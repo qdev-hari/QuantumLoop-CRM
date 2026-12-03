@@ -51,6 +51,7 @@ export function NotificationsMenu({ children, count }: { children: React.ReactNo
                 setOpen(false);
                 if (n.leadId) navigate({ to: "/leads/$id", params: { id: String(n.leadId) } });
                 else if (n.taskId) navigate({ to: "/tasks/$id", params: { id: String(n.taskId) } });
+                else if (n.renewalId) navigate({ to: "/renewals/$id", params: { id: String(n.renewalId) } });
               }}
               className={cn(
                 "flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-panel-tint",
