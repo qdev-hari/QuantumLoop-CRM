@@ -1,6 +1,14 @@
 // Project business rules (SPEC 10, app.py L2296-2643): loading a visible project, form parsing
 // that mirrors the Flask validation messages, and the report payload (SPEC 11).
-import { PRIORITIES, PROJECT_STATUSES, PROJECT_TYPES } from "@crm/shared/enums";
+import {
+  matchOption,
+  PRIORITIES,
+  PROJECT_DELIVERABLES,
+  PROJECT_DELIVERABLES_MAX,
+  PROJECT_OPTION_MAX_LENGTH,
+  PROJECT_STATUSES,
+  PROJECT_TYPES,
+} from "@crm/shared/enums";
 import { isIsoDate, todayIst } from "@crm/shared/time";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -87,7 +95,28 @@ export function memberIdSet(values: Array<number | string> | undefined): Set<num
 
 export const isStatus = (s: string) => (PROJECT_STATUSES as readonly string[]).includes(s);
 export const isPriority = (s: string) => (PRIORITIES as readonly string[]).includes(s);
-export const isType = (s: string) => (PROJECT_TYPES as readonly string[]).includes(s);
+/** A listed type in its listed spelling, or any custom one; "" when blank or too long. */
+export function parseType(value: string | null | undefined): string {
+  const t = (value ?? "").trim().replace(/\s+/g, " ");
+  if (!t || t.length > PROJECT_OPTION_MAX_LENGTH) return "";
+  return matchOption(PROJECT_TYPES, t) || t;
+}
+
+/** Listed or custom deliverables, blanks and repeats dropped; undefined when one is too long or there are too many. */
+export function parseDeliverables(values: readonly string[] | null | undefined): string[] | undefined {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of values ?? []) {
+    const t = raw.trim().replace(/\s+/g, " ");
+    if (!t) continue;
+    if (t.length > PROJECT_OPTION_MAX_LENGTH) return undefined;
+    const item = matchOption(PROJECT_DELIVERABLES, t) || t;
+    if (seen.has(item.toLowerCase())) continue;
+    seen.add(item.toLowerCase());
+    out.push(item);
+  }
+  return out.length > PROJECT_DELIVERABLES_MAX ? undefined : out;
+}
 
 /** Budget and dates as on edit (SPEC 10; v2 C7 applies this on create too). */
 export function parseBudgetAndDates(input: {

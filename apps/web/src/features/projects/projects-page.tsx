@@ -94,7 +94,7 @@ export function ProjectsPage() {
           value={data.typeFilter}
           onChange={(e) => setFilter("type", e.target.value)}
           placeholder="All types"
-          options={PROJECT_TYPES}
+          options={[...new Set([...PROJECT_TYPES, ...data.types])]}
         />
         <Select
           aria-label="Filter by client"

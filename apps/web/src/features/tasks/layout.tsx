@@ -233,101 +233,120 @@ function NewTaskDialog({
   projects: Array<{ id: number; name: string }>;
   defaultProject: number | null;
 }) {
-  const [form, setForm] = useState({ title: "", status: "To Do", dueDate: "", projectId: "" });
-  const create = useCreateTask();
   return (
     <Dialog open={!!preset} onOpenChange={(o) => !o && onClose()}>
       {preset && (
-        <DialogContent
-          title="New task"
-          size="sm"
-          onOpenAutoFocus={() =>
-            setForm({
-              title: "",
-              status: preset.status ?? "To Do",
-              dueDate: preset.dueDate ?? "",
-              projectId: defaultProject ? String(defaultProject) : "",
-            })
-          }
-        >
-          <form
-            className="grid gap-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!form.title.trim()) return;
-              create.mutate(
-                {
-                  title: form.title.trim(),
-                  status: form.status,
-                  dueDate: form.dueDate || null,
-                  projectId: form.projectId ? Number(form.projectId) : null,
-                },
-                { onSuccess: onClose },
-              );
-            }}
-          >
-            <Field label="Task name" required>
-              {(p) => (
-                <Input
-                  {...p}
-                  value={form.title}
-                  maxLength={200}
-                  autoFocus
-                  autoComplete="off"
-                  onChange={(e) => setForm({ ...form, title: e.target.value })}
-                  required
-                />
-              )}
-            </Field>
-            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
-              <Field label="Status">
-                {(p) => (
-                  <Select
-                    {...p}
-                    value={form.status}
-                    onChange={(e) => setForm({ ...form, status: e.target.value })}
-                    options={TASK_STATUSES}
-                  />
-                )}
-              </Field>
-              <Field label="Due date">
-                {(p) => (
-                  <Input
-                    {...p}
-                    type="date"
-                    value={form.dueDate}
-                    onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
-                  />
-                )}
-              </Field>
-            </div>
-            {projects.length > 0 && (
-              <Field label="Project">
-                {(p) => (
-                  <Select
-                    {...p}
-                    value={form.projectId}
-                    onChange={(e) => setForm({ ...form, projectId: e.target.value })}
-                    options={[
-                      { value: "", label: "No project" },
-                      ...projects.map((x) => ({ value: String(x.id), label: x.name })),
-                    ]}
-                  />
-                )}
-              </Field>
-            )}
-            <DialogFooter>
-              <Button variant="secondary" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button type="submit" loading={create.isPending}>
-                Create task
-              </Button>
-            </DialogFooter>
-          </form>
+        <DialogContent title="New task" size="sm">
+          <NewTaskForm
+            preset={preset}
+            onClose={onClose}
+            projects={projects}
+            defaultProject={defaultProject}
+          />
         </DialogContent>
       )}
     </Dialog>
+  );
+}
+
+/**
+ * Mounted afresh each time the dialog opens, so the fields always start from the preset. (Resetting in
+ * onOpenAutoFocus does not work: the autofocused input already holds focus, so Radix never fires it.)
+ */
+function NewTaskForm({
+  preset,
+  onClose,
+  projects,
+  defaultProject,
+}: {
+  preset: { status?: string; dueDate?: string };
+  onClose: () => void;
+  projects: Array<{ id: number; name: string }>;
+  defaultProject: number | null;
+}) {
+  const [form, setForm] = useState(() => ({
+    title: "",
+    status: preset.status ?? "To Do",
+    dueDate: preset.dueDate ?? "",
+    projectId: defaultProject ? String(defaultProject) : "",
+  }));
+  const create = useCreateTask();
+  return (
+    <form
+      className="grid gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!form.title.trim()) return;
+        create.mutate(
+          {
+            title: form.title.trim(),
+            status: form.status,
+            dueDate: form.dueDate || null,
+            projectId: form.projectId ? Number(form.projectId) : null,
+          },
+          { onSuccess: onClose },
+        );
+      }}
+    >
+      <Field label="Task name" required>
+        {(p) => (
+          <Input
+            {...p}
+            value={form.title}
+            maxLength={200}
+            autoFocus
+            autoComplete="off"
+            onChange={(e) => setForm({ ...form, title: e.target.value })}
+            required
+          />
+        )}
+      </Field>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
+        <Field label="Status">
+          {(p) => (
+            <Select
+              {...p}
+              value={form.status}
+              onChange={(e) => setForm({ ...form, status: e.target.value })}
+              options={TASK_STATUSES}
+            />
+          )}
+        </Field>
+        <Field label="Due date">
+          {(p) => (
+            <Input
+              {...p}
+              type="date"
+              value={form.dueDate}
+              onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
+            />
+          )}
+        </Field>
+      </div>
+      {projects.length > 0 && (
+        <Field label="Project">
+          {(p) => (
+            <Select
+              {...p}
+              value={form.projectId}
+              onChange={(e) => setForm({ ...form, projectId: e.target.value })}
+              options={[
+                { value: "", label: "No project" },
+                ...projects.map((x) => ({ value: String(x.id), label: x.name })),
+              ]}
+            />
+          )}
+        </Field>
+      )}
+      <DialogFooter>
+        <Button variant="secondary" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button type="submit" loading={create.isPending}>
+          Create task
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }
 
