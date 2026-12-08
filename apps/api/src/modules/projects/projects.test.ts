@@ -145,6 +145,10 @@ describe("projects (Flask tests 5-8)", () => {
       1,
       ["Logo Design"],
     ]);
+
+    // A listed type with no projects must show an empty list, rather than all other types.
+    const empty = await client(manager).json("GET", "/api/projects?type=Branding");
+    expect([empty.typeFilter, empty.total, empty.items]).toEqual(["Branding", 0, []]);
   });
 
   test("6. edit changes details and team", async () => {

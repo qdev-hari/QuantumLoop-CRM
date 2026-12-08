@@ -1,5 +1,5 @@
 // Projects (SPEC 10, app.py L2296-2659). Visibility and management rules live in ./policy.
-import { TASK_STATUSES } from "@crm/shared/enums";
+import { PROJECT_TYPES, TASK_STATUSES } from "@crm/shared/enums";
 import { todayIst } from "@crm/shared/time";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -104,7 +104,10 @@ export const projectsRoutes = router()
         .filter(Boolean);
 
       const scope: SQL[] = [visibleProjects(user)];
-      const typeFilter = q.type && types.includes(q.type) ? q.type : "";
+      const typeFilter =
+        q.type && ((PROJECT_TYPES as readonly string[]).includes(q.type) || types.includes(q.type))
+          ? q.type
+          : "";
       if (typeFilter) scope.push(eq(projects.projectType, typeFilter));
       let clientFilter = "";
       if (q.client === "internal") {

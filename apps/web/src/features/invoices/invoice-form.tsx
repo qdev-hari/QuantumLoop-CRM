@@ -178,7 +178,16 @@ function toBody(f: FormState) {
   };
 }
 
-export function InvoiceForm({ initial, invoiceId }: { initial: FormState; invoiceId?: number }) {
+export function InvoiceForm({
+  initial,
+  invoiceId,
+  renewalId,
+}: {
+  initial: FormState;
+  invoiceId?: number;
+  /** The renewal this new invoice is for; saving links the two. */
+  renewalId?: number;
+}) {
   const editing = invoiceId !== undefined;
   const [form, setForm] = useState(initial);
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
@@ -191,8 +200,8 @@ export function InvoiceForm({ initial, invoiceId }: { initial: FormState; invoic
     mutationFn: () =>
       editing
         ? call(api.invoices[":id"].$patch({ param: { id: String(invoiceId) }, json: toBody(form) }))
-        : call(api.invoices.$post({ json: toBody(form) })),
-    invalidate: [["invoices"], ["companies"]],
+        : call(api.invoices.$post({ json: { ...toBody(form), ...(renewalId ? { renewalId } : {}) } })),
+    invalidate: [["invoices"], ["companies"], ["renewals"]],
     success: (r) => r.message,
     onSuccess: (r) => {
       qc.removeQueries({ queryKey: ["invoices", "detail", r.id] });

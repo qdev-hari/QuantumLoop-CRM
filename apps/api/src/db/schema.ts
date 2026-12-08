@@ -791,6 +791,85 @@ export const chatAttachments = pgTable(
   ],
 );
 
+// Renewals (packages/shared/src/renewals.ts): a recurring service a client pays for, and one row
+// per renewal of it. Exactly one cycle of an active service is open (closed_at is null).
+export const renewalServices = pgTable(
+  "renewal_services",
+  {
+    id: id(),
+    companyId: integer("company_id").references(() => companies.id, { onDelete: "set null" }),
+    type: text("type").notNull(),
+    // What is renewed: the domain name, the hosting plan, the AMC scope.
+    name: text("name").notNull(),
+    vendor: text("vendor").notNull().default(""),
+    quantity: integer("quantity").notNull().default(1),
+    cycleMonths: integer("cycle_months").notNull().default(12),
+    startDate: day("start_date"),
+    nextDue: day("next_due").notNull(),
+    clientPrice: money("client_price").notNull().default(0),
+    // What it costs us at the vendor. Shown to managers only.
+    vendorCost: money("vendor_cost").notNull().default(0),
+    vendorAutoRenew: boolean("vendor_auto_renew").notNull().default(false),
+    status: text("status").notNull().default("active"),
+    ownerId: integer("owner_id").references(() => users.id, { onDelete: "set null" }),
+    notes: text("notes").notNull().default(""),
+    createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("renewal_services_due").on(t.status, t.nextDue),
+    index("renewal_services_company").on(t.companyId),
+    index("renewal_services_owner").on(t.ownerId),
+  ],
+);
+
+export const renewalCycles = pgTable(
+  "renewal_cycles",
+  {
+    id: id(),
+    serviceId: integer("service_id")
+      .notNull()
+      .references(() => renewalServices.id, { onDelete: "cascade" }),
+    dueDate: day("due_date").notNull(),
+    // upcoming, contacted, invoiced, paid; closed as renewed or not_renewing.
+    status: text("status").notNull().default("upcoming"),
+    amount: money("amount").notNull().default(0),
+    // The invoice raised for this renewal, if one was started from it.
+    invoiceId: integer("invoice_id").references(() => invoices.id, { onDelete: "set null" }),
+    // Lead times (days before the due date) already reminded about; -1 is the overdue reminder.
+    remindedDays: integer("reminded_days").array().notNull().default(sql`'{}'::integer[]`),
+    closedAt: ts("closed_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("renewal_cycles_once").on(t.serviceId, t.dueDate),
+    index("renewal_cycles_open").on(t.dueDate).where(sql`${t.closedAt} IS NULL`),
+  ],
+);
+
+// The follow-up trail of a renewal: status changes, notes and contacts with the client.
+export const renewalEvents = pgTable(
+  "renewal_events",
+  {
+    id: id(),
+    cycleId: integer("cycle_id")
+      .notNull()
+      .references(() => renewalCycles.id, { onDelete: "cascade" }),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    kind: text("kind").notNull(),
+    body: text("body").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("renewal_events_cycle").on(t.cycleId, t.id)],
+);
+
+// A manager's own reminder times for a type, in days before the due date. No row: the defaults.
+export const renewalLeadTimes = pgTable("renewal_lead_times", {
+  type: text("type").primaryKey(),
+  days: integer("days").array().notNull(),
+});
+
 export const notifications = pgTable(
   "notifications",
   {
@@ -801,6 +880,7 @@ export const notifications = pgTable(
     kind: text("kind").notNull(),
     taskId: integer("task_id").references(() => workTasks.id, { onDelete: "cascade" }),
     leadId: integer("lead_id").references(() => leads.id, { onDelete: "cascade" }),
+    renewalId: integer("renewal_id").references(() => renewalServices.id, { onDelete: "cascade" }),
     actorId: integer("actor_id").references(() => users.id, { onDelete: "set null" }),
     title: text("title").notNull(),
     body: text("body"),

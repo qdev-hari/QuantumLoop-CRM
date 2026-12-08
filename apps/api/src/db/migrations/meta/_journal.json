@@ -33,8 +33,22 @@
     {
       "idx": 4,
       "version": "7",
-      "when": 1796284411763,
-      "tag": "0004_project_deliverables",
+      "when": 1796284937110,
+      "tag": "0004_renewals",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796287212760,
+      "tag": "0005_renewal_invoice_link",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796719929414,
+      "tag": "0006_project_deliverables",
       "breakpoints": true
     }
   ]

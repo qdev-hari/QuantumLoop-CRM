@@ -37,6 +37,8 @@ export const invoiceBody = z.object({
   igstPct: numeric,
   receivedAmount: numeric,
   items: z.array(invoiceItemBody).max(500).default([]),
+  // The renewal this invoice is for, when it was started from one.
+  renewalId: optId.optional(),
 });
 
 export const settingsBody = z.object({
