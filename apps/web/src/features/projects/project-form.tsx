@@ -1,4 +1,4 @@
-import { PRIORITIES, PROJECT_STATUSES, PROJECT_TYPES, ROLE_LABELS, type Role } from "@crm/shared/enums";
+import { PRIORITIES, PROJECT_STATUSES, ROLE_LABELS, type Role } from "@crm/shared/enums";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Search } from "lucide-react";
@@ -11,6 +11,7 @@ import { Checkbox, Field, FormGrid, Input, Select, Textarea } from "@/components
 import { useMe } from "@/lib/auth";
 import { useOptimistic } from "@/lib/query";
 import { cn } from "@/lib/utils";
+import { DeliverablesSelect, ProjectTypeSelect } from "./option-fields";
 import {
   createProject,
   type ProjectDetail,
@@ -33,6 +34,7 @@ export function ProjectFormPage(props: Props) {
       return {
         name: p.name,
         projectType: p.projectType ?? "",
+        deliverables: p.deliverables,
         status: p.status,
         priority: p.priority,
         projectManagerId: p.projectManagerId,
@@ -50,6 +52,7 @@ export function ProjectFormPage(props: Props) {
     return {
       name: "",
       projectType: "",
+      deliverables: [],
       status: "Planning",
       priority: "Medium",
       projectManagerId: me.id,
@@ -135,13 +138,20 @@ export function ProjectFormPage(props: Props) {
                 </Field>
                 <Field label="Project type" required>
                   {(p) => (
-                    <Select
+                    <ProjectTypeSelect
                       {...p}
                       required
                       value={form.projectType}
-                      onChange={(e) => set("projectType", e.target.value)}
-                      placeholder="Choose a type"
-                      options={PROJECT_TYPES}
+                      onChange={(value) => set("projectType", value)}
+                    />
+                  )}
+                </Field>
+                <Field label="Project deliverables" hint="Add everything this project will deliver.">
+                  {(p) => (
+                    <DeliverablesSelect
+                      {...p}
+                      value={form.deliverables}
+                      onChange={(value) => set("deliverables", value)}
                     />
                   )}
                 </Field>

@@ -1,4 +1,4 @@
-import { PROJECT_STATUSES, PROJECT_TYPES, ROLE_LABELS, type Role, TASK_STATUSES } from "@crm/shared/enums";
+import { PROJECT_STATUSES, ROLE_LABELS, type Role, TASK_STATUSES } from "@crm/shared/enums";
 import { durationLabel, longDate, timeAgo, todayIst } from "@crm/shared/time";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -14,6 +14,7 @@ import { useOptimistic } from "@/lib/query";
 import { cn, formatDateTime, plural } from "@/lib/utils";
 import { Bar, money, PROJECT_STATUS_TONES, PriorityBadge, ProjectStatusBadge, TASK_STATUS_BAR } from "./bits";
 import { NotesPanel } from "./notes-panel";
+import { ProjectTypeSelect } from "./option-fields";
 import {
   type ProjectDetail,
   projectFormOptionsQuery,
@@ -142,6 +143,7 @@ function Overview({ detail, atRisk }: { detail: ProjectDetail; atRisk: boolean }
           items={[
             ["Client", detail.company?.name ?? "Internal project"],
             ["Project type", p.projectType ?? "Not set"],
+            ["Deliverables", p.deliverables.join(", ")],
             [
               "Project owner",
               <span key="owner" className="inline-flex min-w-0 items-center gap-2">
@@ -421,23 +423,14 @@ function Attribution({ detail }: { detail: ProjectDetail }) {
           )}
         </Field>
         <Field label="Project type" required>
-          {(f) => (
-            <Select
-              {...f}
-              required
-              value={projectType}
-              onChange={(e) => setProjectType(e.target.value)}
-              placeholder={p.projectType ? undefined : "Choose a type"}
-              options={PROJECT_TYPES}
-            />
-          )}
+          {(f) => <ProjectTypeSelect {...f} required value={projectType} onChange={setProjectType} />}
         </Field>
         <div className="flex justify-end">
           <Button
             type="submit"
             variant="secondary"
             size="sm"
-            disabled={!dirty || !projectType}
+            disabled={!dirty || !projectType.trim()}
             loading={save.isPending}
           >
             Save

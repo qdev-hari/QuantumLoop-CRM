@@ -107,6 +107,46 @@ describe("projects (Flask tests 5-8)", () => {
     expect((await db.select().from(projects)).map((p) => p.name)).toEqual(["For Acme"]);
   });
 
+  test("custom types and deliverables are saved, tidied and filterable", async () => {
+    const manager = await makeUser("manager");
+    const made = await client(manager).json(
+      "POST",
+      "/api/projects",
+      form(manager, {
+        projectType: "  software ",
+        deliverables: ["hosting", "Hosting", " Brochure  print ", "", "Deployment"],
+      }),
+    );
+    let row = await projectRow(made.id);
+    expect(row.projectType).toBe("Software");
+    expect(row.deliverables).toEqual(["Hosting", "Brochure print", "Deployment"]);
+
+    const url = `/api/projects/${made.id}`;
+    const edited = await client(manager).json("PATCH", url, {
+      projectType: "Mobile App",
+      deliverables: ["Logo Design"],
+    });
+    expect(edited.changed).toEqual(["type", "deliverables"]);
+    row = await projectRow(made.id);
+    expect([row.projectType, row.deliverables]).toEqual(["Mobile App", ["Logo Design"]]);
+    // A key left out keeps the saved deliverables.
+    await client(manager).json("PATCH", url, { name: "Renamed" });
+    expect((await projectRow(made.id)).deliverables).toEqual(["Logo Design"]);
+
+    const tooLong = await client(manager).post(
+      "/api/projects",
+      form(manager, { deliverables: ["x".repeat(61)] }),
+    );
+    expect(tooLong.status).toBe(400);
+
+    const list = await client(manager).json("GET", "/api/projects?type=Mobile%20App");
+    expect([list.types, list.total, list.items[0].deliverables]).toEqual([
+      ["Mobile App"],
+      1,
+      ["Logo Design"],
+    ]);
+  });
+
   test("6. edit changes details and team", async () => {
     const manager = await makeUser("manager");
     const staff = await makeUser("telecaller");

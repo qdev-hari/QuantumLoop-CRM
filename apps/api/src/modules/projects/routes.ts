@@ -1,5 +1,5 @@
 // Projects (SPEC 10, app.py L2296-2659). Visibility and management rules live in ./policy.
-import { PROJECT_TYPES, TASK_STATUSES } from "@crm/shared/enums";
+import { TASK_STATUSES } from "@crm/shared/enums";
 import { todayIst } from "@crm/shared/time";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -29,11 +29,12 @@ import { canManageProject, visibleProjects } from "./policy";
 import {
   isPriority,
   isStatus,
-  isType,
   loadVisibleProject,
   memberIdSet,
   parseBudgetAndDates,
+  parseDeliverables,
   parseId,
+  parseType,
   projectManager,
   projectTasks,
   reportPayload,
@@ -50,6 +51,7 @@ const createSchema = z.object({
   status: rawText,
   priority: rawText,
   projectType: rawText,
+  deliverables: z.array(z.string()).max(100).nullish(),
   companyId: rawId,
   budget: rawNumber,
   startDate: rawText,
@@ -92,8 +94,17 @@ export const projectsRoutes = router()
         .groupBy(companies.id, companies.name)
         .orderBy(sql`lower(${companies.name})`, asc(companies.id));
 
+      const types = (
+        await db
+          .selectDistinct({ type: projects.projectType })
+          .from(projects)
+          .where(and(visibleProjects(user), isNotNull(projects.projectType)))
+      )
+        .map((r) => r.type ?? "")
+        .filter(Boolean);
+
       const scope: SQL[] = [visibleProjects(user)];
-      const typeFilter = q.type && (PROJECT_TYPES as readonly string[]).includes(q.type) ? q.type : "";
+      const typeFilter = q.type && types.includes(q.type) ? q.type : "";
       if (typeFilter) scope.push(eq(projects.projectType, typeFilter));
       let clientFilter = "";
       if (q.client === "internal") {
@@ -111,6 +122,7 @@ export const projectsRoutes = router()
           status: projects.status,
           priority: projects.priority,
           projectType: projects.projectType,
+          deliverables: projects.deliverables,
           startDate: projects.startDate,
           targetDate: projects.targetDate,
           budget: projects.budget,
@@ -154,7 +166,7 @@ export const projectsRoutes = router()
         completed: items.filter((p) => p.status === "Completed").length,
         tasks: items.reduce((n, p) => n + p.taskCount, 0),
       };
-      return c.json({ items, total: items.length, summary, clients, typeFilter, clientFilter });
+      return c.json({ items, total: items.length, summary, clients, types, typeFilter, clientFilter });
     },
   )
 
@@ -207,10 +219,12 @@ export const projectsRoutes = router()
     const managerId = parseId(f.projectManagerId);
     const status = (f.status ?? "").trim() || "Planning";
     const priority = (f.priority ?? "").trim() || "Medium";
-    const projectType = (f.projectType ?? "").trim();
+    const projectType = parseType(f.projectType);
+    const deliverables = parseDeliverables(f.deliverables);
     if (!name || !managerId || Number.isNaN(managerId) || !isStatus(status) || !isPriority(priority))
       throw badRequest("Enter a project name, owner, valid status and priority.");
-    if (!isType(projectType)) throw badRequest("Choose a project type.");
+    if (!projectType) throw badRequest("Choose a project type.");
+    if (!deliverables) throw badRequest("Enter valid project deliverables.");
     const manager = (
       await db.select({ id: users.id, name: users.name }).from(users).where(eq(users.id, managerId)).limit(1)
     )[0];
@@ -247,6 +261,7 @@ export const projectsRoutes = router()
           leadId: lead?.id ?? null,
           companyId: companyId || null,
           projectType,
+          deliverables,
           projectManagerId: managerId,
           status,
           priority,
@@ -408,7 +423,8 @@ export const projectsRoutes = router()
     const managerId = f.projectManagerId === undefined ? p.projectManagerId : parseId(f.projectManagerId);
     const status = f.status === undefined ? p.status : (f.status ?? "").trim();
     const priority = f.priority === undefined ? p.priority : (f.priority ?? "").trim();
-    const projectType = f.projectType === undefined ? (p.projectType ?? "") : (f.projectType ?? "").trim();
+    const projectType = f.projectType === undefined ? (p.projectType ?? "") : parseType(f.projectType);
+    const deliverables = f.deliverables === undefined ? p.deliverables : parseDeliverables(f.deliverables);
     const companyId = f.companyId === undefined ? p.companyId : parseId(f.companyId);
     const valid = await allUserIds();
     if (
@@ -417,9 +433,10 @@ export const projectsRoutes = router()
       !valid.has(managerId) ||
       !isStatus(status) ||
       !isPriority(priority) ||
-      !isType(projectType)
+      !projectType
     )
       throw badRequest("Enter a project name, owner, type, status and priority.");
+    if (!deliverables) throw badRequest("Enter valid project deliverables.");
     if (companyId !== null && (Number.isNaN(companyId) || !(await companyExists(companyId))))
       throw badRequest("Choose a valid client company.");
     const { budget, startDate, targetDate } = parseBudgetAndDates({
@@ -467,6 +484,7 @@ export const projectsRoutes = router()
       ["description", "scope notes", p.description ?? ""],
     ];
     const changed = labels.filter(([key, , old]) => next[key] !== old).map(([, label]) => label);
+    if (deliverables.join("\n") !== p.deliverables.join("\n")) changed.push("deliverables");
     const sameTeam = wanted.size === current.size && [...wanted].every((uid) => current.has(uid));
     if (!sameTeam) changed.push("team");
     if (!changed.length) return c.json({ changed, message: "No changes to save." });
@@ -474,7 +492,7 @@ export const projectsRoutes = router()
     await transaction(async (tx) => {
       await tx
         .update(projects)
-        .set({ ...next, updatedAt: new Date() })
+        .set({ ...next, deliverables, updatedAt: new Date() })
         .where(eq(projects.id, id));
       const add = [...wanted].filter((uid) => !current.has(uid));
       const remove = [...current].filter((uid) => !wanted.has(uid));
@@ -528,7 +546,7 @@ export const projectsRoutes = router()
       if (!canManageProject(user, p))
         throw forbidden("Only the project owner or a manager can update this project.");
       const companyId = parseId(f.companyId);
-      const projectType = (f.projectType ?? "").trim();
+      const projectType = parseType(f.projectType);
       const company =
         companyId !== null && !Number.isNaN(companyId)
           ? (
@@ -539,7 +557,7 @@ export const projectsRoutes = router()
                 .limit(1)
             )[0]
           : undefined;
-      if ((companyId !== null && !company) || !isType(projectType))
+      if ((companyId !== null && !company) || !projectType)
         throw badRequest("Choose a valid client and project type.");
       const changes: string[] = [];
       if ((company?.id ?? null) !== p.companyId)

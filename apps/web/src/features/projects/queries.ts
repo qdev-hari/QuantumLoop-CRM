@@ -35,6 +35,7 @@ export type ProjectFormOptions = Awaited<ReturnType<typeof fetchFormOptions>>;
 export type ProjectInput = {
   name: string;
   projectType: string;
+  deliverables: string[];
   status: string;
   priority: string;
   projectManagerId: number | null;

@@ -1,0 +1,1 @@
+ALTER TABLE "projects" ADD COLUMN "deliverables" text[] DEFAULT '{}'::text[] NOT NULL;

@@ -81,7 +81,19 @@ export const PROJECT_STATUSES = [
   "Completed",
   "Cancelled",
 ] as const;
-export const PROJECT_TYPES = ["Website", "SEO", "Ads", "Custom Web App", "Other IT Services"] as const;
+/** Suggestions: a project may also carry a custom type or deliverable typed by hand. */
+export const PROJECT_TYPES = ["Website", "Software", "Branding"] as const;
+export const PROJECT_DELIVERABLES = [
+  "Website Development",
+  "Software Development",
+  "Logo Design",
+  "Branding",
+  "Hosting",
+  "Domain Linking",
+  "Deployment",
+] as const;
+export const PROJECT_OPTION_MAX_LENGTH = 60;
+export const PROJECT_DELIVERABLES_MAX = 20;
 
 export const VISIT_STATUSES = [
   "scheduled",

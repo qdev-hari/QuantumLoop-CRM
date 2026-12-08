@@ -491,6 +491,7 @@ export const projects = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "restrict" }),
     projectType: text("project_type"),
+    deliverables: text("deliverables").array().notNull().default(sql`'{}'::text[]`),
     status: text("status").notNull().default("Planning"),
     priority: text("priority").notNull().default("Medium"),
     startDate: day("start_date"),
