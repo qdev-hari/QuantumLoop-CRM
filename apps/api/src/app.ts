@@ -10,6 +10,7 @@ import { env } from "./env";
 import type { AppEnv } from "./lib/context";
 import { AppError } from "./lib/errors";
 import { activityRoutes } from "./modules/activity/routes";
+import { calendarRoutes } from "./modules/calendar/routes";
 import { chatRoutes } from "./modules/chat/routes";
 import { companiesRoutes, contactsRoutes } from "./modules/companies/routes";
 import { dashboardRoutes } from "./modules/dashboard/routes";
@@ -59,6 +60,7 @@ const protectedApi = new Hono<AppEnv>()
   .route("/users", usersRoutes)
   .route("/roles", rolesRoutes)
   .route("/profiles", profileRoutes)
+  .route("/calendar", calendarRoutes)
   .route("/dashboard", dashboardRoutes)
   .route("/leads", leadsRoutes)
   .route("/companies", companiesRoutes)

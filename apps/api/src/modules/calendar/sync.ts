@@ -1,0 +1,300 @@
+// Keeps each connected person's "QuantumLoop CRM" Google calendar in step with the CRM.
+//
+// Every minute the job works out the events a person should have (their assigned tasks with dates,
+// their reminders, and follow-ups on leads they own), compares each with the hash of what was last
+// sent, and sends only the differences. Nothing in the task, reminder or lead code has to remember
+// to call it, and a missed run (Google down, server restart) is caught up by the next one.
+import { addDays, todayIst } from "@crm/shared/time";
+import { and, eq, gte, inArray, isNotNull, isNull, ne, notInArray, or, type SQL, sql } from "drizzle-orm";
+import { db } from "../../db/client";
+import {
+  calendarConnections,
+  calendarEvents,
+  companies,
+  leads,
+  personalReminders,
+  projects,
+  users,
+  workTaskAssignees,
+  workTasks,
+} from "../../db/schema";
+import { toWall } from "../reminders/recurrence";
+import { contentHash, eventId, type Kind, leadEvent, reminderEvent, type TaskRow, taskEvent } from "./events";
+import { accessToken, calendarApi, forgetAccessToken, GoogleError, type GoogleEvent } from "./google";
+import { unseal } from "./secrets";
+
+/** Items dated before this many days ago are left alone in Google once sent. */
+const LOOKBACK_DAYS = 30;
+/** Google calls per person per run; a first sync of a long list finishes over a few minutes. */
+const MAX_CALLS = 120;
+
+const CLOSED_STAGES = ["Won", "Lost"];
+
+type Wanted = Map<string, { kind: Kind; itemId: number; event: GoogleEvent }>;
+const keyOf = (kind: Kind, itemId: number) => `${kind}:${itemId}`;
+
+/** The events a person should have, for the items matching `scope` (a date window, or some ids). */
+async function wantedEvents(
+  userId: number,
+  scope: { since: string } | { ids: Record<Kind, number[]> },
+): Promise<Wanted> {
+  const wanted: Wanted = new Map();
+  const ids = "ids" in scope ? scope.ids : null;
+  const since = "since" in scope ? scope.since : null;
+  const sinceAt = since ? new Date(`${since}T00:00:00+05:30`) : null;
+
+  if (!ids || ids.task.length) {
+    const taskScope: SQL[] = [
+      eq(workTaskAssignees.userId, userId),
+      or(isNotNull(workTasks.startDate), isNotNull(workTasks.dueDate))!,
+    ];
+    if (since) taskScope.push(sql`coalesce(${workTasks.dueDate}, ${workTasks.startDate}) >= ${since}`);
+    if (ids) taskScope.push(inArray(workTasks.id, ids.task));
+    const tasks: TaskRow[] = await db
+      .select({
+        id: workTasks.id,
+        title: workTasks.title,
+        description: workTasks.description,
+        status: workTasks.status,
+        priority: workTasks.priority,
+        startDate: workTasks.startDate,
+        dueDate: workTasks.dueDate,
+        startTime: workTasks.startTime,
+        dueTime: workTasks.dueTime,
+        estimateMinutes: workTasks.estimateMinutes,
+        projectName: projects.name,
+      })
+      .from(workTasks)
+      .innerJoin(workTaskAssignees, eq(workTaskAssignees.taskId, workTasks.id))
+      .leftJoin(projects, eq(projects.id, workTasks.projectId))
+      .where(and(...taskScope));
+    for (const t of tasks) {
+      const event = taskEvent(t, userId);
+      if (event) wanted.set(keyOf("task", t.id), { kind: "task", itemId: t.id, event });
+    }
+  }
+
+  if (!ids || ids.reminder.length) {
+    const reminderScope: SQL[] = [eq(personalReminders.userId, userId)];
+    if (sinceAt)
+      reminderScope.push(
+        or(
+          gte(personalReminders.remindAt, sinceAt),
+          and(ne(personalReminders.repeatUnit, ""), eq(personalReminders.completed, false)),
+        )!,
+      );
+    if (ids) reminderScope.push(inArray(personalReminders.id, ids.reminder));
+    const reminders = await db
+      .select()
+      .from(personalReminders)
+      .where(and(...reminderScope));
+    for (const r of reminders) {
+      const event = reminderEvent({ ...r, remindAt: toWall(r.remindAt) }, userId);
+      wanted.set(keyOf("reminder", r.id), { kind: "reminder", itemId: r.id, event });
+    }
+  }
+
+  if (!ids || ids.lead.length) {
+    const leadScope: SQL[] = [
+      eq(leads.ownerId, userId),
+      isNotNull(leads.followUpDate),
+      notInArray(leads.stage, CLOSED_STAGES),
+    ];
+    if (since) leadScope.push(gte(leads.followUpDate, since));
+    if (ids) leadScope.push(inArray(leads.id, ids.lead));
+    const rows = await db
+      .select({
+        id: leads.id,
+        name: leads.name,
+        phone: leads.phone,
+        stage: leads.stage,
+        followUpDate: leads.followUpDate,
+        companyName: companies.name,
+        followupNote: leads.followupNote,
+      })
+      .from(leads)
+      .leftJoin(companies, eq(companies.id, leads.companyId))
+      .where(and(...leadScope));
+    for (const l of rows) {
+      const event = leadEvent({ ...l, followUpDate: l.followUpDate! }, userId);
+      wanted.set(keyOf("lead", l.id), { kind: "lead", itemId: l.id, event });
+    }
+  }
+  return wanted;
+}
+
+export type SyncResult = { status: string; created: number; updated: number; removed: number; more: boolean };
+
+class CalendarGone extends Error {}
+
+const inFlight = new Map<number, Promise<SyncResult | null>>();
+
+/**
+ * Brings one person's Google calendar up to date. Never throws: problems are saved on the
+ * connection. A call while that person's sync is already running shares it, so two runs never
+ * race to create the calendar or the same event.
+ */
+export function syncUser(userId: number, now = new Date()): Promise<SyncResult | null> {
+  const running = inFlight.get(userId);
+  if (running) return running;
+  const run = runSync(userId, now).finally(() => inFlight.delete(userId));
+  inFlight.set(userId, run);
+  return run;
+}
+
+async function runSync(userId: number, now: Date): Promise<SyncResult | null> {
+  const [conn] = await db.select().from(calendarConnections).where(eq(calendarConnections.userId, userId));
+  if (!conn) return null;
+  const result: SyncResult = { status: conn.status, created: 0, updated: 0, removed: 0, more: false };
+  if (conn.status === "reconnect" || conn.status === "removed") return result;
+  const refreshToken = await unseal(conn.refreshToken);
+  const save = async (fields: Partial<typeof calendarConnections.$inferInsert>) => {
+    await db.update(calendarConnections).set(fields).where(eq(calendarConnections.userId, userId));
+    if (fields.status) result.status = fields.status;
+  };
+  if (!refreshToken) {
+    await save({
+      status: "reconnect",
+      lastError: "The saved Google access could not be read. Connect again.",
+    });
+    return result;
+  }
+
+  try {
+    const google = calendarApi(await accessToken(refreshToken));
+    let calendarId = conn.calendarId;
+    if (!calendarId) {
+      calendarId = await google.createCalendar();
+      await save({ calendarId });
+    }
+    const cal = calendarId;
+    let calls = 0;
+    const spend = () => {
+      calls += 1;
+      if (calls > MAX_CALLS) {
+        result.more = true;
+        return false;
+      }
+      return true;
+    };
+    // A 404 on the calendar itself means the person deleted it in Google.
+    const onCalendar = async <T>(fn: () => Promise<T>): Promise<T> => {
+      try {
+        return await fn();
+      } catch (err) {
+        if (err instanceof GoogleError && err.status === 404) throw new CalendarGone();
+        throw err;
+      }
+    };
+
+    const since = addDays(todayIst(now), -LOOKBACK_DAYS);
+    const wanted = await wantedEvents(userId, { since });
+    const sent = await db.select().from(calendarEvents).where(eq(calendarEvents.userId, userId));
+    const sentByKey = new Map(sent.map((s) => [keyOf(s.kind as Kind, s.itemId), s]));
+
+    // Sent before but not wanted now: still wanted outside the date window (old: stop tracking it),
+    // or gone (deleted, unassigned, no date, lead closed): remove the event.
+    const missing = sent.filter((s) => !wanted.has(keyOf(s.kind as Kind, s.itemId)));
+    if (missing.length) {
+      const idsOf = (kind: Kind) => missing.filter((s) => s.kind === kind).map((s) => s.itemId);
+      const stillThere = await wantedEvents(userId, {
+        ids: { task: idsOf("task"), reminder: idsOf("reminder"), lead: idsOf("lead") },
+      });
+      for (const s of missing) {
+        if (stillThere.has(keyOf(s.kind as Kind, s.itemId)) || s.detached) {
+          await db.delete(calendarEvents).where(eq(calendarEvents.id, s.id));
+          continue;
+        }
+        if (!spend()) break;
+        await onCalendar(() => google.deleteEvent(cal, s.googleEventId));
+        await db.delete(calendarEvents).where(eq(calendarEvents.id, s.id));
+        result.removed += 1;
+      }
+    }
+
+    for (const [key, item] of wanted) {
+      const hash = contentHash(item.event);
+      const prior = sentByKey.get(key);
+      if (prior && (prior.detached || prior.contentHash === hash)) continue;
+      if (!spend()) break;
+      if (prior) {
+        // Deleted in Google: leave it deleted, and leave the CRM item as it is.
+        // Google answers 404 both for a deleted event and for a deleted calendar.
+        const current = await google.getEvent(cal, prior.googleEventId);
+        if (!current && !(await google.calendarExists(cal))) throw new CalendarGone();
+        if (!current) {
+          await db
+            .update(calendarEvents)
+            .set({ detached: true, updatedAt: now })
+            .where(eq(calendarEvents.id, prior.id));
+          continue;
+        }
+        await onCalendar(() => google.updateEvent(cal, prior.googleEventId, item.event));
+        await db
+          .update(calendarEvents)
+          .set({ contentHash: hash, updatedAt: now })
+          .where(eq(calendarEvents.id, prior.id));
+        result.updated += 1;
+      } else {
+        const id = eventId(item.kind, item.itemId, userId);
+        // An earlier run may have added it and stopped before saving the row: then update it.
+        const added = await onCalendar(() => google.insertEvent(cal, item.event));
+        if (!added) await onCalendar(() => google.updateEvent(cal, id, item.event));
+        await db
+          .insert(calendarEvents)
+          .values({
+            userId,
+            kind: item.kind,
+            itemId: item.itemId,
+            googleEventId: id,
+            contentHash: hash,
+            updatedAt: now,
+          })
+          .onConflictDoUpdate({
+            target: [calendarEvents.userId, calendarEvents.kind, calendarEvents.itemId],
+            set: { googleEventId: id, contentHash: hash, detached: false, updatedAt: now },
+          });
+        result.created += 1;
+      }
+    }
+    await save({ status: "active", lastError: null, lastSyncedAt: now });
+  } catch (err) {
+    if (err instanceof CalendarGone) {
+      await save({
+        status: "removed",
+        lastError: "The QuantumLoop CRM calendar was deleted in Google. Connect again to create a new one.",
+      });
+    } else if (err instanceof GoogleError && (err.reason === "invalid_grant" || err.status === 401)) {
+      forgetAccessToken(refreshToken);
+      await save({
+        status: err.reason === "invalid_grant" ? "reconnect" : "error",
+        lastError:
+          err.reason === "invalid_grant"
+            ? "Google access was removed or has expired. Connect again."
+            : "Google refused the request. It will be tried again.",
+      });
+    } else {
+      console.error(`calendar sync for user ${userId} failed`, err);
+      await save({ status: "error", lastError: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  return result;
+}
+
+let jobRunning = false;
+
+/** The minute job: every connection that is not waiting for its owner to reconnect. */
+export async function syncAll() {
+  if (jobRunning) return; // a slow run is still going
+  jobRunning = true;
+  try {
+    const conns = await db
+      .select({ userId: calendarConnections.userId })
+      .from(calendarConnections)
+      .innerJoin(users, eq(users.id, calendarConnections.userId))
+      .where(and(inArray(calendarConnections.status, ["active", "error"]), isNull(users.deactivatedAt)));
+    for (const c of conns) await syncUser(c.userId);
+  } finally {
+    jobRunning = false;
+  }
+}
