@@ -167,8 +167,8 @@ describe("attachments", () => {
     const { message } = await res.json();
     expect(message.body).toBe("See attached");
     expect(message.attachments).toEqual([
-      { id: expect.any(Number), name: "notes.txt", size: 13, image: false },
-      { id: expect.any(Number), name: "photo.PNG", size: 3, image: true },
+      { id: expect.any(Number), name: "notes.txt", size: 13, image: false, removed: false },
+      { id: expect.any(Number), name: "photo.PNG", size: 3, image: true, removed: false },
     ]);
 
     const history = await client(b).json("GET", `/api/chat/${a.id}/messages`);

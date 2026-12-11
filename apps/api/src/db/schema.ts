@@ -784,6 +784,10 @@ export const chatAttachments = pgTable(
     storedName: text("stored_name").notNull(),
     sizeBytes: integer("size_bytes").notNull(),
     createdAt: createdAt(),
+    // Set when the file was deleted from the conversation: the file on disk is gone and the row
+    // stays so the message can say an attachment was removed.
+    removedAt: ts("removed_at"),
+    removedBy: integer("removed_by").references(() => users.id, { onDelete: "set null" }),
   },
   (t) => [
     index("chat_attachments_message").on(t.messageId),
