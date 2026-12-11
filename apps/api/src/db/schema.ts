@@ -901,3 +901,44 @@ export const notifications = pgTable(
       .where(sql`${t.dueOn} IS NOT NULL`),
   ],
 );
+
+// ---------- Google Calendar sync ----------
+
+// One row per person who connected Google Calendar. The refresh token is encrypted (lib/secrets);
+// calendar_id is the "QuantumLoop CRM" calendar the app created in their Google account.
+export const calendarConnections = pgTable("calendar_connections", {
+  userId: integer("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  googleEmail: text("google_email"),
+  refreshToken: text("refresh_token").notNull(),
+  calendarId: text("calendar_id"),
+  // active | reconnect (Google refused the token) | error (last sync failed, will retry)
+  status: text("status").notNull().default("active"),
+  lastError: text("last_error"),
+  lastSyncedAt: ts("last_synced_at"),
+  connectedAt: ts("connected_at").notNull().defaultNow(),
+});
+
+// The Google event made for a task, reminder or lead follow-up. content_hash is the hash of the
+// event last sent, so an unchanged item costs no Google call. detached: the person deleted the
+// event in Google, so it is not sent again.
+export const calendarEvents = pgTable(
+  "calendar_events",
+  {
+    id: id(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    itemId: integer("item_id").notNull(),
+    googleEventId: text("google_event_id").notNull(),
+    contentHash: text("content_hash").notNull(),
+    detached: boolean("detached").notNull().default(false),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    unique("calendar_events_item").on(t.userId, t.kind, t.itemId),
+    check("calendar_events_kind_check", sql`${t.kind} IN ('task', 'reminder', 'lead')`),
+  ],
+);

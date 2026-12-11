@@ -10,6 +10,8 @@ import { env } from "./env";
 import type { AppEnv } from "./lib/context";
 import { AppError } from "./lib/errors";
 import { activityRoutes } from "./modules/activity/routes";
+import { calendarRoutes } from "./modules/calendar/routes";
+import { syncAfterChanges } from "./modules/calendar/sync";
 import { chatRoutes } from "./modules/chat/routes";
 import { companiesRoutes, contactsRoutes } from "./modules/companies/routes";
 import { dashboardRoutes } from "./modules/dashboard/routes";
@@ -42,6 +44,8 @@ function clientAddress(c: Context<AppEnv>) {
 
 const protectedApi = new Hono<AppEnv>()
   .use(requireAuth)
+  // Changes to tasks, projects, reminders and leads reach Google Calendar within seconds.
+  .use(syncAfterChanges)
   // Each part of the app is open only to roles that include it.
   .use("/dashboard/*", requireModule("dashboard"))
   .use("/leads/*", requireModule("leads"))
@@ -59,6 +63,7 @@ const protectedApi = new Hono<AppEnv>()
   .route("/users", usersRoutes)
   .route("/roles", rolesRoutes)
   .route("/profiles", profileRoutes)
+  .route("/calendar", calendarRoutes)
   .route("/dashboard", dashboardRoutes)
   .route("/leads", leadsRoutes)
   .route("/companies", companiesRoutes)
