@@ -6,6 +6,7 @@
 // to call it, and a missed run (Google down, server restart) is caught up by the next one.
 import { addDays, todayIst } from "@crm/shared/time";
 import { and, eq, gte, inArray, isNotNull, isNull, ne, notInArray, or, type SQL, sql } from "drizzle-orm";
+import type { MiddlewareHandler } from "hono";
 import { db } from "../../db/client";
 import {
   calendarConnections,
@@ -18,6 +19,8 @@ import {
   workTaskAssignees,
   workTasks,
 } from "../../db/schema";
+import { env } from "../../env";
+import type { AppEnv } from "../../lib/context";
 import { toWall } from "../reminders/recurrence";
 import { contentHash, eventId, type Kind, leadEvent, reminderEvent, type TaskRow, taskEvent } from "./events";
 import { accessToken, calendarApi, forgetAccessToken, GoogleError, type GoogleEvent } from "./google";
@@ -130,16 +133,28 @@ export type SyncResult = { status: string; created: number; updated: number; rem
 class CalendarGone extends Error {}
 
 const inFlight = new Map<number, Promise<SyncResult | null>>();
+const queued = new Map<number, Promise<SyncResult | null>>();
 
 /**
  * Brings one person's Google calendar up to date. Never throws: problems are saved on the
- * connection. A call while that person's sync is already running shares it, so two runs never
- * race to create the calendar or the same event.
+ * connection. Runs for one person never overlap, so two never race to create the calendar or the
+ * same event: a call while one is running gets one more run after it (shared by every such call),
+ * which sees whatever changed meanwhile.
  */
-export function syncUser(userId: number, now = new Date()): Promise<SyncResult | null> {
+export function syncUser(userId: number, now?: Date): Promise<SyncResult | null> {
   const running = inFlight.get(userId);
-  if (running) return running;
-  const run = runSync(userId, now).finally(() => inFlight.delete(userId));
+  if (running) {
+    let next = queued.get(userId);
+    if (!next) {
+      next = running.then(() => {
+        queued.delete(userId);
+        return syncUser(userId);
+      });
+      queued.set(userId, next);
+    }
+    return next;
+  }
+  const run = runSync(userId, now ?? new Date()).finally(() => inFlight.delete(userId));
   inFlight.set(userId, run);
   return run;
 }
@@ -284,19 +299,55 @@ async function runSync(userId: number, now: Date): Promise<SyncResult | null> {
 }
 
 let jobRunning = false;
+let runAgain = false;
 
-/** The minute job: every connection that is not waiting for its owner to reconnect. */
+/**
+ * Every connection that is not waiting for its owner to reconnect: the minute job, and the run a
+ * change in the CRM asks for. A request while a run is going gets one more pass after it.
+ */
 export async function syncAll() {
-  if (jobRunning) return; // a slow run is still going
+  if (jobRunning) {
+    runAgain = true;
+    return;
+  }
   jobRunning = true;
   try {
-    const conns = await db
-      .select({ userId: calendarConnections.userId })
-      .from(calendarConnections)
-      .innerJoin(users, eq(users.id, calendarConnections.userId))
-      .where(and(inArray(calendarConnections.status, ["active", "error"]), isNull(users.deactivatedAt)));
-    for (const c of conns) await syncUser(c.userId);
+    do {
+      runAgain = false;
+      const conns = await db
+        .select({ userId: calendarConnections.userId })
+        .from(calendarConnections)
+        .innerJoin(users, eq(users.id, calendarConnections.userId))
+        .where(and(inArray(calendarConnections.status, ["active", "error"]), isNull(users.deactivatedAt)));
+      for (const c of conns) await syncUser(c.userId);
+    } while (runAgain);
   } finally {
     jobRunning = false;
   }
 }
+
+/** Changes under these API paths can change someone's events (task, project name, reminder, lead). */
+const WATCHED = /^\/api\/(tasks|projects|reminders|leads)(\/|$)/;
+
+export const autoSync = {
+  /** Off in tests unless a test turns it on; the minute job still runs everywhere. */
+  enabled: env.NODE_ENV !== "test",
+  delayMs: 2000,
+};
+let timer: ReturnType<typeof setTimeout> | null = null;
+
+/** Sync soon. Calls within the delay share one run, so a burst of edits costs one pass. */
+export function requestSync() {
+  if (!autoSync.enabled || timer) return;
+  timer = setTimeout(() => {
+    timer = null;
+    void syncAll().catch((err) => console.error("calendar sync after a change failed", err));
+  }, autoSync.delayMs);
+}
+
+/** API middleware: after a successful change to tasks, projects, reminders or leads, sync soon. */
+export const syncAfterChanges: MiddlewareHandler<AppEnv> = async (c, next) => {
+  await next();
+  if (c.req.method !== "GET" && c.req.method !== "HEAD" && c.res.status < 400 && WATCHED.test(c.req.path))
+    requestSync();
+};

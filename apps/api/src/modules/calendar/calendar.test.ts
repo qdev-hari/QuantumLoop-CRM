@@ -15,7 +15,7 @@ import { client, makeUser, resetDb, type TestUser } from "../../test/helpers";
 import { eventId } from "./events";
 import { CALENDAR_SCOPE, http } from "./google";
 import { seal, unseal } from "./secrets";
-import { syncAll, syncUser } from "./sync";
+import { autoSync, syncAll, syncUser } from "./sync";
 
 // ---------- a fake Google ----------
 
@@ -355,4 +355,51 @@ test("disconnect removes the calendar from Google, revokes access and forgets th
   expect(google.calls).toContain("POST /revoke");
   expect(await db.select().from(calendarConnections)).toHaveLength(0);
   expect(await db.select().from(calendarEvents)).toHaveLength(0);
+});
+
+describe("syncing straight after a change", () => {
+  const until = async (check: () => boolean) => {
+    for (let i = 0; i < 100 && !check(); i += 1) await Bun.sleep(20);
+  };
+  beforeEach(() => {
+    autoSync.enabled = true;
+    autoSync.delayMs = 10;
+  });
+  afterAll(() => {
+    autoSync.enabled = false;
+  });
+
+  test("creating and editing a task through the API reaches Google without waiting for the job", async () => {
+    const user = await connectedUser();
+    const { task } = await client(user).json("POST", "/api/tasks", {
+      title: "Quote for Kumar Textiles",
+      dueDate: addDays(todayIst(), 1),
+    });
+    await until(() => events().length === 1);
+    expect(events().map((e) => e.summary)).toEqual(["Quote for Kumar Textiles"]);
+
+    await client(user).json("PATCH", `/api/tasks/${task.id}`, { title: "Revised quote" });
+    await until(() => events()[0]?.summary === "Revised quote");
+    expect(events().map((e) => e.summary)).toEqual(["Revised quote"]);
+  });
+
+  test("reading does not trigger a sync, and failed changes do not either", async () => {
+    await connectedUser();
+    const viewer = await makeUser("manager");
+    google.calls = [];
+    await client(viewer).get("/api/tasks");
+    await client(viewer).post("/api/tasks", { title: "" }); // refused: no title
+    await Bun.sleep(60);
+    expect(google.calls).toEqual([]);
+  });
+
+  test("a sync asked for while one is running gets another pass that sees the change", async () => {
+    const user = await connectedUser();
+    const task = await addTask(user.id, { title: "First" });
+    const first = syncUser(user.id);
+    await db.update(workTasks).set({ title: "Second" }).where(eq(workTasks.id, task.id));
+    const second = syncUser(user.id);
+    await Promise.all([first, second]);
+    expect(events().map((e) => e.summary)).toEqual(["Second"]);
+  });
 });
