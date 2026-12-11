@@ -50,6 +50,13 @@
       "when": 1796719929414,
       "tag": "0006_project_deliverables",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796976979293,
+      "tag": "0007_chat_attachment_removal",
+      "breakpoints": true
     }
   ]
 }

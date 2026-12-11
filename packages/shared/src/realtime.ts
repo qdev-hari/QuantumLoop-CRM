@@ -36,6 +36,8 @@ export type ChatAttachmentDto = {
   size: number;
   /** Shown inline in the conversation (a photo); anything else is a download. */
   image: boolean;
+  /** Deleted from the conversation: the file is gone, only its name is left. */
+  removed: boolean;
 };
 
 /** A direct message has `recipientId`; a group message has `groupId`. */
@@ -55,6 +57,8 @@ export type LiveMessage =
   | ({ type: "counts" } & LiveCounts & { chatCursor: number; noteCursor: number })
   | { type: "chat.message"; message: ChatMessageDto; senderName: string; groupName?: string | null }
   // Direct: `peerId` is the other person. Group: `groupId` is set and only the reader is told.
+  // A message changed after it was sent (an attachment was removed from it).
+  | { type: "chat.update"; message: ChatMessageDto }
   | { type: "chat.read"; readerId: number; peerId: number; through: number; groupId?: number | null }
   | { type: "presence"; userId: number; online: boolean; lastSeenAt: string | null }
   | { type: "notification"; note: LiveNoteItem }

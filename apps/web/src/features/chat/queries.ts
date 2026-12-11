@@ -120,6 +120,54 @@ export function postRead(target: ChatTarget, through: number) {
 
 export const attachmentUrl = (id: number) => `/api/chat/attachments/${id}`;
 
+// ---- a conversation's files (the chat info panel) ----
+
+const fetchFiles = (target: ChatTarget) =>
+  target.kind === "group"
+    ? call(api.chat.groups[":groupId"].attachments.$get({ param: { groupId: String(target.id) } }))
+    : call(api.chat[":peerId"].attachments.$get({ param: { peerId: String(target.id) } }));
+
+export type ChatFile = Awaited<ReturnType<typeof fetchFiles>>["attachments"][number];
+
+export const filesKey = (target: ChatTarget) => ["chat", "files", target.kind, target.id] as const;
+
+/** Every file still in a conversation. Refetched each time the panel opens and when one changes. */
+export const filesQuery = (target: ChatTarget) =>
+  queryOptions({
+    queryKey: filesKey(target),
+    queryFn: async () => (await fetchFiles(target)).attachments,
+    staleTime: 0,
+  });
+
+/** Delete a file from its conversation for everyone; returns the message it was in. */
+export const deleteFile = (id: number) =>
+  call(api.chat.attachments[":id"].$delete({ param: { id: String(id) } }));
+
+/** "PDF", "PNG"… from the file's name; "File" when it has no extension. */
+export function fileType(name: string) {
+  const dot = name.lastIndexOf(".");
+  const ext = dot > 0 ? name.slice(dot + 1) : "";
+  return /^[a-z0-9]{1,10}$/i.test(ext) ? ext.toUpperCase() : "File";
+}
+
+export type FileSort = "date" | "size" | "type";
+/** The order each sort starts in: newest, largest, A to Z. */
+export const FILE_SORT_START: Record<FileSort, "asc" | "desc"> = { date: "desc", size: "desc", type: "asc" };
+
+type Sortable = Pick<ChatFile, "id" | "name" | "size" | "sentAt">;
+export function sortFiles<T extends Sortable>(files: readonly T[], by: FileSort, dir: "asc" | "desc"): T[] {
+  const sign = dir === "asc" ? 1 : -1;
+  const byName = (a: T, b: T) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+  // Ties always fall back to newest first, so the list never shuffles between renders.
+  const newest = (a: T, b: T) => b.id - a.id;
+  return [...files].sort((a, b) => {
+    if (by === "size") return sign * (a.size - b.size) || newest(a, b);
+    if (by === "type")
+      return sign * fileType(a.name).localeCompare(fileType(b.name)) || byName(a, b) || newest(a, b);
+    return sign * (Date.parse(a.sentAt) - Date.parse(b.sentAt) || a.id - b.id);
+  });
+}
+
 export const ROLE_NAMES: Record<string, string> = {
   manager: "Customer Relations Manager",
   telecaller: "Telecaller",

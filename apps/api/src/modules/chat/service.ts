@@ -1,7 +1,7 @@
 // Employee chat (app.py L2927-3059, SPEC 13.2). Any user can message any other user, not themselves.
 // v2 additions: group conversations (chat_groups) and file attachments (chat_attachments).
 import type { ChatAttachmentDto, ChatMessageDto } from "@crm/shared/realtime";
-import { and, asc, desc, sql as dsql, eq, gt, inArray, lt, lte, or } from "drizzle-orm";
+import { and, asc, desc, sql as dsql, eq, gt, inArray, isNull, lt, lte, or } from "drizzle-orm";
 import { db } from "../../db/client";
 import { chatAttachments, chatGroupMembers, chatGroups, chatMessages, users } from "../../db/schema";
 import type { CurrentUser } from "../../lib/context";
@@ -79,6 +79,7 @@ function attachmentDto(row: AttachmentRow): ChatAttachmentDto {
     name: row.originalName,
     size: row.sizeBytes,
     image: attachmentImageType(row.storedName) !== null,
+    removed: row.removedAt !== null,
   };
 }
 
@@ -138,7 +139,7 @@ export async function attachmentFor(me: CurrentUser, attachmentId: number) {
     })
     .from(chatAttachments)
     .innerJoin(chatMessages, eq(chatMessages.id, chatAttachments.messageId))
-    .where(eq(chatAttachments.id, attachmentId));
+    .where(and(eq(chatAttachments.id, attachmentId), isNull(chatAttachments.removedAt)));
   if (!row) throw notFound("File not found.");
   const allowed =
     row.groupId !== null
@@ -146,6 +147,85 @@ export async function attachmentFor(me: CurrentUser, attachmentId: number) {
       : row.senderId === me.id || row.recipientId === me.id;
   if (!allowed || !storage.exists(attachmentKey(row.storedName))) throw notFound("File not found.");
   return row;
+}
+
+/** Messages of one conversation, as seen by `userId`. */
+function conversationScope(userId: number, target: ChatTarget) {
+  return target.kind === "group"
+    ? eq(chatMessages.groupId, target.groupId)
+    : or(
+        and(eq(chatMessages.senderId, userId), eq(chatMessages.recipientId, target.peerId)),
+        and(eq(chatMessages.senderId, target.peerId), eq(chatMessages.recipientId, userId)),
+      );
+}
+
+/**
+ * Every file still in a conversation, newest first. The caller has already checked that `me` is
+ * in it. A file can be deleted by whoever sent it and, in a group, by the group's admins.
+ */
+export async function chatAttachmentList(me: CurrentUser, target: ChatTarget, isGroupAdmin = false) {
+  const rows = await db
+    .select({
+      file: chatAttachments,
+      messageId: chatMessages.id,
+      senderId: chatMessages.senderId,
+      senderName: users.name,
+      sentAt: chatMessages.sentAt,
+    })
+    .from(chatAttachments)
+    .innerJoin(chatMessages, eq(chatMessages.id, chatAttachments.messageId))
+    .innerJoin(users, eq(users.id, chatMessages.senderId))
+    .where(and(conversationScope(me.id, target), isNull(chatAttachments.removedAt)))
+    .orderBy(desc(chatAttachments.id));
+  return rows.map((r) => ({
+    ...attachmentDto(r.file),
+    messageId: r.messageId,
+    senderId: r.senderId,
+    senderName: r.senderName,
+    sentAt: r.sentAt.toISOString(),
+    canDelete: r.senderId === me.id || isGroupAdmin,
+  }));
+}
+
+/**
+ * Delete a file from its conversation, for everyone: the stored file goes and the message keeps a
+ * "removed" marker in its place. Allowed for the sender and, in a group, its admins.
+ */
+export async function removeAttachment(me: CurrentUser, attachmentId: number) {
+  const [row] = await db
+    .select({ file: chatAttachments, message: chatMessages })
+    .from(chatAttachments)
+    .innerJoin(chatMessages, eq(chatMessages.id, chatAttachments.messageId))
+    .where(eq(chatAttachments.id, attachmentId));
+  const { file, message } = row ?? {};
+  const mine = message?.groupId ? await membership(db, message.groupId, me.id) : null;
+  const inside = message?.groupId
+    ? mine !== null
+    : message?.senderId === me.id || message?.recipientId === me.id;
+  if (!file || !message || !inside || file.removedAt) throw notFound("File not found.");
+  if (message.senderId !== me.id && !mine?.isAdmin)
+    throw forbidden(
+      message.groupId
+        ? "Only the person who sent this file or a group admin can delete it."
+        : "Only the person who sent this file can delete it.",
+    );
+  return transaction(async (tx) => {
+    const changed = await tx
+      .update(chatAttachments)
+      .set({ removedAt: new Date(), removedBy: me.id })
+      .where(and(eq(chatAttachments.id, attachmentId), isNull(chatAttachments.removedAt)))
+      .returning({ id: chatAttachments.id });
+    if (!changed.length) throw notFound("File not found.");
+    const dto = toDto(message, (await attachmentsFor(tx, [message.id])).get(message.id));
+    const audience = message.groupId
+      ? await memberIds(tx, message.groupId)
+      : [message.senderId, message.recipientId!];
+    afterCommit(() => {
+      void removeStored([file.storedName]);
+      publishMany([...new Set([...audience, me.id])], { type: "chat.update", message: dto });
+    });
+    return { ok: true as const, message: dto };
+  });
 }
 
 // ---------- people and groups ----------
@@ -343,6 +423,28 @@ export async function removeGroupMember(me: CurrentUser, groupId: number, userId
   return { ok: true as const, deleted: false };
 }
 
+/** Make a member an admin, or take that away (admins only). A group always keeps one admin. */
+export async function setGroupAdmin(me: CurrentUser, groupId: number, userId: number, isAdmin: boolean) {
+  const group = await adminGroup(me, groupId);
+  const target = group.members.find((m) => m.id === userId);
+  if (!target) throw notFound("That person is not in the group.");
+  if (target.isAdmin !== isAdmin) {
+    if (!isAdmin && !group.members.some((m) => m.isAdmin && m.id !== userId))
+      throw badRequest("A group needs at least one admin. Make someone else an admin first.");
+    await transaction(async (tx) => {
+      await tx
+        .update(chatGroupMembers)
+        .set({ isAdmin })
+        .where(and(eq(chatGroupMembers.groupId, groupId), eq(chatGroupMembers.userId, userId)));
+      groupChanged(
+        groupId,
+        group.members.map((m) => m.id),
+      );
+    });
+  }
+  return chatGroup(me, groupId);
+}
+
 async function deleteGroupRows(groupId: number, notifyIds: number[]) {
   await transaction(async (tx) => {
     const files = await tx
@@ -461,13 +563,7 @@ export async function chatHistory(
   target: ChatTarget,
   opts: { after?: number; before?: number } = {},
 ) {
-  const scope =
-    target.kind === "group"
-      ? eq(chatMessages.groupId, target.groupId)
-      : or(
-          and(eq(chatMessages.senderId, userId), eq(chatMessages.recipientId, target.peerId)),
-          and(eq(chatMessages.senderId, target.peerId), eq(chatMessages.recipientId, userId)),
-        );
+  const scope = conversationScope(userId, target);
   const forward = opts.after !== undefined;
   const cursor = forward
     ? gt(chatMessages.id, opts.after!)

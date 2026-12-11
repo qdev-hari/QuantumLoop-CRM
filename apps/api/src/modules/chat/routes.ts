@@ -11,6 +11,7 @@ import {
   attachmentImageType,
   attachmentKey,
   CHAT_UPLOAD_MAX_BYTES,
+  chatAttachmentList,
   chatContacts,
   chatGroup,
   chatGroupList,
@@ -21,9 +22,11 @@ import {
   groupReadMarker,
   markConversationRead,
   markGroupRead,
+  removeAttachment,
   removeGroupMember,
   renameGroup,
   sendMessage,
+  setGroupAdmin,
 } from "./service";
 
 const peerParam = z.object({ peerId: z.coerce.number().int().positive() });
@@ -81,6 +84,11 @@ export const chatRoutes = router()
     });
   })
 
+  // Deletes the file for everyone in the conversation: its sender, or a group admin.
+  .delete("/attachments/:id", v("param", idParam), async (c) => {
+    return c.json(await removeAttachment(c.get("user"), c.req.valid("param").id));
+  })
+
   // ---- groups ----
   .post("/groups", v("json", z.object({ name: z.unknown().optional(), memberIds: userIds })), async (c) => {
     return c.json({ group: await createGroup(c.get("user"), c.req.valid("json")) });
@@ -116,6 +124,25 @@ export const chatRoutes = router()
       return c.json(await removeGroupMember(c.get("user"), groupId, userId));
     },
   )
+  .patch(
+    "/groups/:groupId/members/:userId",
+    v("param", groupParam.extend({ userId: z.coerce.number().int().positive() })),
+    v("json", z.object({ isAdmin: z.boolean() })),
+    async (c) => {
+      const { groupId, userId } = c.req.valid("param");
+      return c.json({
+        group: await setGroupAdmin(c.get("user"), groupId, userId, c.req.valid("json").isAdmin),
+      });
+    },
+  )
+  .get("/groups/:groupId/attachments", v("param", groupParam), async (c) => {
+    const me = c.get("user");
+    const group = await chatGroup(me, c.req.valid("param").groupId);
+    c.header("Cache-Control", "no-store");
+    return c.json({
+      attachments: await chatAttachmentList(me, { kind: "group", groupId: group.id }, group.canManage),
+    });
+  })
   .get("/groups/:groupId/messages", v("param", groupParam), v("query", pageQuery), async (c) => {
     const me = c.get("user");
     const group = await chatGroup(me, c.req.valid("param").groupId);
@@ -149,6 +176,12 @@ export const chatRoutes = router()
     const history = await chatHistory(me.id, { kind: "user", peerId: peer.id }, page(c.req.valid("query")));
     c.header("Cache-Control", "no-store");
     return c.json({ peer, ...history });
+  })
+  .get("/:peerId/attachments", v("param", peerParam), async (c) => {
+    const me = c.get("user");
+    const peer = await chatPeer(me, c.req.valid("param").peerId);
+    c.header("Cache-Control", "no-store");
+    return c.json({ attachments: await chatAttachmentList(me, { kind: "user", peerId: peer.id }) });
   })
   .post("/:peerId/messages", v("param", peerParam), v("json", messageBody), async (c) => {
     const target = { kind: "user" as const, peerId: c.req.valid("param").peerId };
