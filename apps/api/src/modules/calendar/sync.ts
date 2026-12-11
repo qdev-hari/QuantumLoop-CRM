@@ -1,8 +1,8 @@
 // Keeps each connected person's "QuantumLoop CRM" Google calendar in step with the CRM.
 //
-// Every minute the job works out the events a person should have (their assigned tasks with dates,
-// their reminders, and follow-ups on leads they own), compares each with the hash of what was last
-// sent, and sends only the differences. Nothing in the task, reminder or lead code has to remember
+// Every minute the job works out the events a person should have (dated tasks assigned to them or
+// created by them with nobody assigned, their reminders, and follow-ups on leads they own), compares
+// each with the hash of what was last sent, and sends only the differences. Nothing in the task, reminder or lead code has to remember
 // to call it, and a missed run (Google down, server restart) is caught up by the next one.
 import { addDays, todayIst } from "@crm/shared/time";
 import { and, eq, gte, inArray, isNotNull, isNull, ne, notInArray, or, type SQL, sql } from "drizzle-orm";
@@ -44,8 +44,11 @@ async function wantedEvents(
   const sinceAt = since ? new Date(`${since}T00:00:00+05:30`) : null;
 
   if (!ids || ids.task.length) {
+    const assigned = sql`EXISTS (SELECT 1 FROM ${workTaskAssignees} a WHERE a.task_id = ${workTasks.id} AND a.user_id = ${userId})`;
+    const unassigned = sql`NOT EXISTS (SELECT 1 FROM ${workTaskAssignees} a WHERE a.task_id = ${workTasks.id})`;
     const taskScope: SQL[] = [
-      eq(workTaskAssignees.userId, userId),
+      // Assigned to them, or theirs: created by them with nobody assigned.
+      or(assigned, and(eq(workTasks.createdBy, userId), unassigned))!,
       or(isNotNull(workTasks.startDate), isNotNull(workTasks.dueDate))!,
     ];
     if (since) taskScope.push(sql`coalesce(${workTasks.dueDate}, ${workTasks.startDate}) >= ${since}`);
@@ -65,7 +68,6 @@ async function wantedEvents(
         projectName: projects.name,
       })
       .from(workTasks)
-      .innerJoin(workTaskAssignees, eq(workTaskAssignees.taskId, workTasks.id))
       .leftJoin(projects, eq(projects.id, workTasks.projectId))
       .where(and(...taskScope));
     for (const t of tasks) {

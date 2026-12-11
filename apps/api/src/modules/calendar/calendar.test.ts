@@ -238,6 +238,24 @@ describe("syncing", () => {
     expect(google.calls.filter((c) => c.includes("/calendar/v3"))).toEqual([]);
   });
 
+  test("a task you created with nobody assigned is yours; assigning someone moves it to them", async () => {
+    const user = await connectedUser();
+    const other = await makeUser("telecaller");
+    const [task] = await db
+      .insert(workTasks)
+      .values({ title: "My own task", dueDate: addDays(todayIst(), 1), createdBy: user.id })
+      .returning();
+    await db
+      .insert(workTasks)
+      .values({ title: "Someone else's", dueDate: addDays(todayIst(), 1), createdBy: other.id });
+    expect(await syncUser(user.id)).toMatchObject({ created: 1 });
+    expect(events().map((e) => e.summary)).toEqual(["My own task"]);
+
+    await db.insert(workTaskAssignees).values({ taskId: task!.id, userId: other.id });
+    expect(await syncUser(user.id)).toMatchObject({ removed: 1 });
+    expect(events()).toHaveLength(0);
+  });
+
   test("edits update the event; unassigning, deleting and closing remove it", async () => {
     const user = await connectedUser();
     const task = await addTask(user.id);
