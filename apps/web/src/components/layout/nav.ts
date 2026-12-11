@@ -52,6 +52,14 @@ export const NAV: NavSection[] = [
         badge: "remindersDue",
         module: "reminders",
       },
+      { to: "/attendance", label: "Attendance", glyph: "clock", module: "attendance", exact: true },
+      {
+        to: "/attendance/team",
+        label: "Team attendance",
+        glyph: "users",
+        module: "attendance",
+        managerOnly: true,
+      },
     ],
   },
   {

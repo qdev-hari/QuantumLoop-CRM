@@ -897,3 +897,55 @@ export const notifications = pgTable(
       .where(sql`${t.dueOn} IS NOT NULL`),
   ],
 );
+
+// ---------- Attendance ----------
+
+// One row per person per day they punched in. The day's status (present, WFH, leave, holiday…) is
+// worked out from this row, the holiday list and the working days (packages/shared/attendance.ts).
+export const attendanceDays = pgTable(
+  "attendance_days",
+  {
+    id: id(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    day: day("day").notNull(),
+    // office | wfh, chosen by the person (trusted).
+    mode: text("mode").notNull(),
+    punchInAt: ts("punch_in_at").notNull(),
+    // Null while they are in; a past day still null is a missed punch-out.
+    punchOutAt: ts("punch_out_at"),
+    // For WFH: approved | rejected, or null while pending.
+    decision: text("decision"),
+    decidedBy: integer("decided_by").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: ts("decided_at"),
+    decisionNote: text("decision_note"),
+    // A manager changed the punch times.
+    correctedBy: integer("corrected_by").references(() => users.id, { onDelete: "set null" }),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    unique("attendance_days_user_day").on(t.userId, t.day),
+    index("attendance_days_day").on(t.day),
+    check("attendance_days_mode_check", sql`${t.mode} IN ('office', 'wfh')`),
+    check(
+      "attendance_days_decision_check",
+      sql`${t.decision} IS NULL OR ${t.decision} IN ('approved', 'rejected')`,
+    ),
+  ],
+);
+
+export const attendanceHolidays = pgTable("attendance_holidays", {
+  id: id(),
+  day: day("day").notNull().unique(),
+  name: text("name").notNull(),
+  createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+});
+
+// A single row (id = 1). working_days: Monday = 0 … Sunday = 6.
+export const attendanceSettings = pgTable("attendance_settings", {
+  id: integer("id").primaryKey().default(1),
+  workingDays: integer("working_days").array().notNull().default(sql`'{0,1,2,3,4,5}'::integer[]`),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
