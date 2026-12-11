@@ -25,6 +25,7 @@ test("deliverables upgrades the existing renewals schema and preserves project d
       mkdirSync(join(previous, "meta"));
       const journalPath = join(previous, "meta", "_journal.json");
       const journal = JSON.parse(readFileSync(join(current, "meta", "_journal.json"), "utf8"));
+      const allMigrations = journal.entries.length;
       journal.entries = journal.entries.filter((entry: { idx: number }) => entry.idx <= 5);
       for (const entry of journal.entries) {
         copyFileSync(join(current, `${entry.tag}.sql`), join(previous, `${entry.tag}.sql`));
@@ -47,7 +48,7 @@ test("deliverables upgrades the existing renewals schema and preserves project d
       expect(project).toEqual({ name: "Existing client project", project_type: "SEO", deliverables: [] });
       const after = await sql`SELECT id, hash, created_at FROM drizzle.__drizzle_migrations ORDER BY id`;
       expect(after.slice(0, before.length)).toEqual(before);
-      expect(after.length).toBe(before.length + 1);
+      expect(after.length).toBe(allMigrations);
       expect(Number(after.at(-1)!.created_at)).toBeGreaterThan(Number(before.at(-1)!.created_at));
       expect(await sql`SELECT invoice_id FROM renewal_cycles LIMIT 1`).toHaveLength(0);
 
