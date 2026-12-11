@@ -4,6 +4,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import {
   AlertCircle,
   ArrowDown,
+  Ban,
   ChevronLeft,
   Download,
   FileText,
@@ -24,8 +25,9 @@ import { useMe } from "@/lib/auth";
 import { presenceLabel, usePerson } from "@/lib/people";
 import { COUNTS_KEY, type Counts, onLive } from "@/lib/realtime";
 import { cn, formatDateTime, formatDay, formatTime } from "@/lib/utils";
+import { ChatInfoDialog } from "./chat-info";
 import type { ChatView } from "./chat-layout";
-import { GroupAvatar, GroupInfoDialog } from "./group-dialogs";
+import { GroupAvatar } from "./group-dialogs";
 import {
   type Attachment,
   attachmentUrl,
@@ -38,6 +40,7 @@ import {
   fetchMessages,
   fileProblem,
   fileSize,
+  filesKey,
   groupQuery,
   hexId,
   type Message,
@@ -251,17 +254,24 @@ export function Conversation({ target, view }: { target: ChatTarget; view?: Chat
   // ---- live updates ----
   useEffect(() => {
     const off = onLive((msg) => {
-      if (msg.type === "chat.message") {
-        const m = msg.message;
-        const here = isGroup
+      const here = (m: Message) =>
+        isGroup
           ? m.groupId === targetId
           : !m.groupId &&
             ((m.senderId === targetId && m.recipientId === me.id) ||
               (m.senderId === me.id && m.recipientId === targetId));
-        if (!here) return;
+      if (msg.type === "chat.message") {
+        const m = msg.message;
+        if (!here(m)) return;
         // The polling fallback sends a shortened body without a client id: fetch the real one.
         if (!m.clientId) catchUpRef.current();
         else append([m]);
+        if (!m.clientId || m.attachments.length) qc.invalidateQueries({ queryKey: filesKey(target) });
+      } else if (msg.type === "chat.update") {
+        // A file was deleted from one of this conversation's messages.
+        if (!here(msg.message)) return;
+        update((m) => (m.id === msg.message.id ? { ...msg.message, isRead: m.isRead } : m));
+        qc.invalidateQueries({ queryKey: filesKey(target) });
       } else if (msg.type === "chat.read") {
         if (msg.groupId) {
           // My own read marker, moved in another tab.
@@ -315,6 +325,7 @@ export function Conversation({ target, view }: { target: ChatTarget; view?: Chat
       append([r.message]);
       setOutbox((list) => list.filter((o) => o.clientId !== item.clientId));
       qc.invalidateQueries({ queryKey: CONTACTS_KEY });
+      if (item.files.length) qc.invalidateQueries({ queryKey: filesKey(target) });
     } catch (err) {
       // 409: that id was taken by different text, so this message was not stored: send it under
       // the fresh id the server gave, once.
@@ -465,14 +476,15 @@ export function Conversation({ target, view }: { target: ChatTarget; view?: Chat
             <ChevronLeft />
           </Link>
         </Button>
-        {group ? (
-          <>
-            <button
-              type="button"
-              onClick={() => setInfoOpen(true)}
-              className="flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-control text-left transition-colors hover:bg-panel-tint"
-              aria-label={`${group.name}: group details`}
-            >
+        {/* The whole title opens the chat info panel: people, controls and files. */}
+        <button
+          type="button"
+          onClick={() => setInfoOpen(true)}
+          className="-my-1 flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-control px-1.5 text-left transition-colors hover:bg-panel-tint"
+          aria-label={group ? `${group.name}: group info` : `${title}: chat info`}
+        >
+          {group ? (
+            <>
               <GroupAvatar />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[15px] font-bold leading-tight">{group.name}</span>
@@ -484,27 +496,38 @@ export function Conversation({ target, view }: { target: ChatTarget; view?: Chat
                   </span>
                 </span>
               </span>
-            </button>
-            <Button variant="ghost" size="icon" aria-label="Group details" onClick={() => setInfoOpen(true)}>
-              <Info />
-            </Button>
-            <GroupInfoDialog group={group} open={infoOpen} onOpenChange={setInfoOpen} />
-          </>
-        ) : (
-          peer && (
-            <>
-              <Avatar name={peer.name} id={peer.id} presence />
-              <div className="min-w-0 flex-1">
-                <h2 className="truncate text-[15px] font-bold leading-tight">{peer.name}</h2>
-                <p className="truncate text-[12.5px] text-soft">
-                  {ROLE_NAMES[peer.role] ?? peer.role}
-                  {peerStatus && <span> · {peerStatus}</span>}
-                  {peer.email && <span className="hidden text-faint lg:inline"> · {peer.email}</span>}
-                </p>
-              </div>
             </>
-          )
-        )}
+          ) : (
+            peer && (
+              <>
+                <Avatar name={peer.name} id={peer.id} presence />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[15px] font-bold leading-tight">{peer.name}</span>
+                  <span className="block truncate text-[12.5px] text-soft">
+                    {ROLE_NAMES[peer.role] ?? peer.role}
+                    {peerStatus && <span> · {peerStatus}</span>}
+                    {peer.email && <span className="hidden text-faint lg:inline"> · {peer.email}</span>}
+                  </span>
+                </span>
+              </>
+            )
+          )}
+        </button>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={group ? "Group info" : "Chat info"}
+          onClick={() => setInfoOpen(true)}
+        >
+          <Info />
+        </Button>
+        <ChatInfoDialog
+          target={target}
+          peer={peer}
+          group={group ?? null}
+          open={infoOpen}
+          onOpenChange={setInfoOpen}
+        />
       </header>
 
       <div className="relative min-h-0 flex-1">
@@ -625,8 +648,9 @@ function Bubble({
 }) {
   const failed = item.outgoing?.status === "failed";
   const sending = item.outgoing?.status === "sending";
-  const photos = item.attachments.filter((a) => a.image);
-  const files = item.attachments.filter((a) => !a.image);
+  const photos = item.attachments.filter((a) => a.image && !a.removed);
+  const files = item.attachments.filter((a) => !a.image && !a.removed);
+  const removed = item.attachments.filter((a) => a.removed);
   const waiting = item.outgoing?.files ?? [];
   return (
     <motion.div
@@ -685,6 +709,9 @@ function Bubble({
           ))}
           {files.map((a) => (
             <FileChip key={a.id} name={a.name} size={a.size} href={attachmentUrl(a.id)} />
+          ))}
+          {removed.map((a) => (
+            <RemovedChip key={a.id} name={a.name} />
           ))}
           {waiting.map((f, i) => (
             <FileChip key={i} name={f.name} size={f.size} />
@@ -748,6 +775,22 @@ function FileChip({ name, size, href }: { name: string; size: number; href?: str
     </a>
   ) : (
     <div className={box}>{inner}</div>
+  );
+}
+
+/** Stands in for a file that was deleted from the conversation. */
+function RemovedChip({ name }: { name: string }) {
+  return (
+    <div
+      className="flex min-h-11 w-full min-w-0 max-w-full items-center gap-2.5 rounded-xl border border-dashed border-line-strong bg-panel px-2.5 py-1.5 text-soft sm:w-64"
+      title={name}
+    >
+      <Ban className="size-[18px] shrink-0" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13px] font-semibold italic leading-snug">File removed</span>
+        <span className="block truncate text-[11.5px] line-through">{name}</span>
+      </span>
+    </div>
   );
 }
 
