@@ -8,11 +8,28 @@ export type AttendanceMode = (typeof ATTENDANCE_MODES)[number];
 export const WFH_DECISIONS = ["approved", "rejected"] as const;
 export type WfhDecision = (typeof WFH_DECISIONS)[number];
 
+export const LEAVE_TYPES = ["casual", "sick", "other"] as const;
+export type LeaveType = (typeof LEAVE_TYPES)[number];
+export const LEAVE_LABELS: Record<LeaveType, string> = {
+  casual: "Casual leave",
+  sick: "Sick leave",
+  other: "Leave",
+};
+
+/** Requests a person sends to the managers (besides WFH days, which come from punching in). */
+export const REQUEST_KINDS = ["correction", "leave"] as const;
+export type RequestKind = (typeof REQUEST_KINDS)[number];
+export const REQUEST_STATUSES = ["pending", "approved", "rejected", "cancelled"] as const;
+export type RequestStatus = (typeof REQUEST_STATUSES)[number];
+/** How far back a correction or leave request may reach. */
+export const REQUEST_DAYS_BACK = 7;
+
 export type DayStatus =
   | "present" // punched in, office
   | "wfh_pending" // punched in, WFH, waiting for a manager
   | "wfh_approved" // counted as present
   | "leave" // WFH that was rejected
+  | "on_leave" // an approved leave request
   | "holiday" // on the holiday list, no punch
   | "holiday_worked" // on the holiday list, punched in anyway
   | "weekly_off" // not a working day, no punch
@@ -23,12 +40,13 @@ export type DayStatus =
 
 export const DAY_STATUS: Record<
   DayStatus,
-  { label: string; tone: "success" | "accent" | "warning" | "danger" | "violet" | "neutral" }
+  { label: string; tone: "success" | "accent" | "warning" | "danger" | "violet" | "orange" | "neutral" }
 > = {
   present: { label: "Present", tone: "success" },
   wfh_pending: { label: "WFH · pending", tone: "warning" },
   wfh_approved: { label: "WFH", tone: "accent" },
   leave: { label: "Leave", tone: "danger" },
+  on_leave: { label: "On leave", tone: "orange" },
   holiday: { label: "Holiday", tone: "violet" },
   holiday_worked: { label: "Worked on holiday", tone: "violet" },
   weekly_off: { label: "Weekly off", tone: "neutral" },
@@ -54,6 +72,8 @@ export function dayStatus(input: {
   today: string;
   record: DayRecord | null;
   holiday: boolean;
+  /** An approved leave request covering the day. */
+  leave?: LeaveType | null;
   workingDays: readonly number[];
   /** First and last day the person counts (joined / deactivated); null = no limit. */
   from?: string | null;
@@ -69,7 +89,9 @@ export function dayStatus(input: {
   }
   if ((input.from && date < input.from) || (input.until && date > input.until)) return "none";
   if (holiday) return "holiday";
+  // Leave only covers working days: a Sunday inside a week of leave is still a weekly off.
   if (!input.workingDays.includes(weekdayIndex(date))) return "weekly_off";
+  if (input.leave) return "on_leave";
   if (date > today) return "upcoming";
   if (date === today) return "not_in";
   return "absent";
@@ -106,6 +128,7 @@ export function addToTotals(totals: MonthTotals, status: DayStatus, minutes: num
       wfh_approved: "wfh",
       wfh_pending: "wfhPending",
       leave: "leave",
+      on_leave: "leave",
       absent: "absent",
       holiday: "holidays",
       holiday_worked: "holidayWorked",
@@ -125,3 +148,27 @@ export function hoursLabel(minutes: number | null | undefined) {
   const m = minutes % 60;
   return m ? `${h}h ${m}m` : `${h}h`;
 }
+
+const CODES: Record<DayStatus, string> = {
+  present: "P",
+  wfh_approved: "W",
+  wfh_pending: "W?",
+  leave: "L",
+  on_leave: "L",
+  absent: "A",
+  holiday: "H",
+  holiday_worked: "H+",
+  weekly_off: "–",
+  not_in: "·",
+  upcoming: "",
+  none: "",
+};
+const LEAVE_CODES: Record<LeaveType, string> = { casual: "CL", sick: "SL", other: "L" };
+
+/** The short code for a day in the register and the Excel export. */
+export function dayCode(status: DayStatus, leaveType?: LeaveType | null) {
+  return status === "on_leave" && leaveType ? LEAVE_CODES[leaveType] : CODES[status];
+}
+
+export const CODE_LEGEND =
+  "P present · W WFH · W? WFH pending · CL casual leave · SL sick leave · L leave (other, or WFH rejected) · A absent · H holiday · H+ worked on a holiday · – weekly off";

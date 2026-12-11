@@ -953,3 +953,41 @@ export const attendanceSettings = pgTable("attendance_settings", {
   workingDays: integer("working_days").array().notNull().default(sql`'{0,1,2,3,4,5}'::integer[]`),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
+
+// A correction ("I forgot to punch") or a leave request, waiting for or decided by a manager.
+// correction: day, mode, punch_in, punch_out (IST "HH:MM"). leave: day … end_day, leave_type.
+export const attendanceRequests = pgTable(
+  "attendance_requests",
+  {
+    id: id(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    status: text("status").notNull().default("pending"),
+    day: day("day").notNull(),
+    endDay: day("end_day"),
+    mode: text("mode"),
+    punchIn: text("punch_in"),
+    punchOut: text("punch_out"),
+    leaveType: text("leave_type"),
+    reason: text("reason").notNull().default(""),
+    decidedBy: integer("decided_by").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: ts("decided_at"),
+    decisionNote: text("decision_note"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("attendance_requests_user").on(t.userId, t.day),
+    index("attendance_requests_status").on(t.status),
+    check("attendance_requests_kind_check", sql`${t.kind} IN ('correction', 'leave')`),
+    check(
+      "attendance_requests_status_check",
+      sql`${t.status} IN ('pending', 'approved', 'rejected', 'cancelled')`,
+    ),
+    check(
+      "attendance_requests_leave_type_check",
+      sql`${t.leaveType} IS NULL OR ${t.leaveType} IN ('casual', 'sick', 'other')`,
+    ),
+  ],
+);

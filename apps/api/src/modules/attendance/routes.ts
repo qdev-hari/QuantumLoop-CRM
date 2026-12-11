@@ -1,11 +1,21 @@
 // Attendance API (mounted at /api/attendance, behind the Attendance module).
-import { ATTENDANCE_MODES, WFH_DECISIONS } from "@crm/shared/attendance";
+import { ATTENDANCE_MODES, LEAVE_TYPES, WFH_DECISIONS } from "@crm/shared/attendance";
 import { todayIst } from "@crm/shared/time";
 import { z } from "zod";
 import { managerOnly } from "../../auth/middleware";
 import { router } from "../../lib/context";
 import { forbidden } from "../../lib/errors";
 import { idParam, v } from "../../lib/validate";
+import { registerWorkbook } from "./export";
+import {
+  cancelRequest,
+  decideRequests,
+  myRequests,
+  pendingRequests,
+  requestCorrection,
+  requestLeave,
+  todaySummary,
+} from "./requests";
 import {
   addHoliday,
   correctTimes,
@@ -62,10 +72,80 @@ export const attendanceRoutes = router()
       c.json({ holidays: await listHolidays(c.req.valid("query").year ?? Number(todayIst().slice(0, 4))) }),
   )
   .get("/settings", async (c) => c.json(await getSettings()))
+  .get("/requests", async (c) => c.json({ requests: await myRequests(c.get("user").id) }))
+  .post(
+    "/requests/correction",
+    v(
+      "json",
+      z.object({
+        day: z.string().default(""),
+        mode: z.enum(ATTENDANCE_MODES),
+        punchIn: z.string().default(""),
+        punchOut: z.string().nullish(),
+        reason: z.string().default(""),
+      }),
+    ),
+    async (c) => {
+      const body = c.req.valid("json");
+      const request = await requestCorrection(c.get("user"), { ...body, punchOut: body.punchOut ?? null });
+      return c.json({ request, message: "Correction sent to the managers." });
+    },
+  )
+  .post(
+    "/requests/leave",
+    v(
+      "json",
+      z.object({
+        day: z.string().default(""),
+        endDay: z.string().nullish(),
+        leaveType: z.enum(LEAVE_TYPES),
+        reason: z.string().default(""),
+      }),
+    ),
+    async (c) => {
+      const body = c.req.valid("json");
+      const request = await requestLeave(c.get("user"), { ...body, endDay: body.endDay || null });
+      return c.json({ request, message: "Leave request sent to the managers." });
+    },
+  )
+  .post("/requests/:id/cancel", v("param", idParam), async (c) => {
+    await cancelRequest(c.get("user"), c.req.valid("param").id);
+    return c.json({ ok: true, message: "Request cancelled." });
+  })
 
   // ---- managers ----
   .get("/team", managerOnly, async (c) => c.json(await teamToday()))
-  .get("/approvals", managerOnly, async (c) => c.json({ items: await pendingApprovals() }))
+  .get("/approvals", managerOnly, async (c) =>
+    c.json({ items: await pendingApprovals(), requests: await pendingRequests() }),
+  )
+  .get("/summary", managerOnly, async (c) => c.json(await todaySummary((await teamToday()).people)))
+  .post(
+    "/requests/decide",
+    managerOnly,
+    v(
+      "json",
+      z.object({
+        ids: z.array(z.number().int().positive()).max(500),
+        decision: z.enum(WFH_DECISIONS),
+        note: z.string().max(500).default(""),
+      }),
+    ),
+    async (c) => {
+      const body = c.req.valid("json");
+      const result = await decideRequests(c.get("user"), body.ids, body.decision, body.note);
+      return c.json({
+        ...result,
+        message: `${result.decided} ${result.decided === 1 ? "request" : "requests"} ${body.decision}.`,
+      });
+    },
+  )
+  .get("/register.xlsx", managerOnly, v("query", month), async (c) => {
+    const m = c.req.valid("query").month ?? thisMonth();
+    return c.body(await registerWorkbook(m), 200, {
+      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "Content-Disposition": `attachment; filename="attendance-${m}.xlsx"`,
+    });
+  })
   .post(
     "/approvals",
     managerOnly,

@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { addToTotals, DEFAULT_WORKING_DAYS, dayStatus, emptyTotals, weekdayIndex } from "./attendance";
+import {
+  addToTotals,
+  DEFAULT_WORKING_DAYS,
+  dayCode,
+  dayStatus,
+  emptyTotals,
+  weekdayIndex,
+} from "./attendance";
 
 // 2026-12-07 is a Monday, 2026-12-13 a Sunday.
 const base = { today: "2026-12-10", record: null, holiday: false, workingDays: DEFAULT_WORKING_DAYS };
@@ -60,4 +67,27 @@ test("totals count hours only for days that count as worked", () => {
   addToTotals(t, "leave", 200);
   addToTotals(t, "absent", null);
   expect(t).toMatchObject({ present: 1, wfhPending: 1, leave: 1, absent: 1, minutes: 480 });
+});
+
+describe("approved leave", () => {
+  test("covers working days; weekly offs and holidays stay; a worked day stays worked", () => {
+    expect(dayStatus({ ...base, date: "2026-12-09", leave: "sick" })).toBe("on_leave");
+    expect(dayStatus({ ...base, date: "2026-12-11", leave: "sick" })).toBe("on_leave");
+    expect(dayStatus({ ...base, date: "2026-12-13", leave: "sick" })).toBe("weekly_off");
+    expect(dayStatus({ ...base, date: "2026-12-09", leave: "sick", holiday: true })).toBe("holiday");
+    expect(
+      dayStatus({ ...base, date: "2026-12-09", leave: "sick", record: { mode: "office", decision: null } }),
+    ).toBe("present");
+  });
+
+  test("codes and totals", () => {
+    expect(dayCode("on_leave", "casual")).toBe("CL");
+    expect(dayCode("on_leave", "sick")).toBe("SL");
+    expect(dayCode("leave")).toBe("L");
+    expect(dayCode("upcoming")).toBe("");
+    const t = emptyTotals();
+    addToTotals(t, "on_leave", null);
+    addToTotals(t, "leave", null);
+    expect(t.leave).toBe(2);
+  });
 });

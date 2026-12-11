@@ -1,8 +1,16 @@
-import { DAY_STATUS, type DayStatus, hoursLabel, WEEKDAY_NAMES } from "@crm/shared/attendance";
+import {
+  CODE_LEGEND,
+  DAY_STATUS,
+  type DayStatus,
+  dayCode,
+  hoursLabel,
+  LEAVE_LABELS,
+  WEEKDAY_NAMES,
+} from "@crm/shared/attendance";
 import { todayIst } from "@crm/shared/time";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { CalendarOff, Check, CheckCheck, Pencil, Plus, Trash2, X } from "lucide-react";
+import { CalendarOff, Check, CheckCheck, Download, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/layout/app-shell";
 import { Button } from "@/components/ui/button";
@@ -14,7 +22,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { api, call } from "@/lib/api";
 import { useOptimistic } from "@/lib/query";
 import { cn, formatDay } from "@/lib/utils";
-import { AttendanceCalendar, CELL, CODE, MonthNav, StatusBadge, Totals } from "./bits";
+import { AttendanceCalendar, CELL, MonthNav, StatusBadge, Totals } from "./bits";
 import {
   approvalsQuery,
   clock,
@@ -25,6 +33,7 @@ import {
   settingsQuery,
   teamQuery,
 } from "./queries";
+import { RequestsQueue } from "./requests";
 
 export type TeamTab = "today" | "approvals" | "register" | "holidays" | "settings";
 const KEYS = [["attendance"]];
@@ -32,7 +41,7 @@ const KEYS = [["attendance"]];
 export function TeamAttendancePage({ tab }: { tab: TeamTab }) {
   const navigate = useNavigate();
   const { data: approvals } = useQuery(approvalsQuery);
-  const pending = approvals?.items.length ?? 0;
+  const pending = (approvals?.items.length ?? 0) + (approvals?.requests.length ?? 0);
   return (
     <div className="grid gap-4">
       <PageHeader
@@ -57,7 +66,12 @@ export function TeamAttendancePage({ tab }: { tab: TeamTab }) {
         ]}
       />
       {tab === "today" && <TodayTab />}
-      {tab === "approvals" && <ApprovalsTab />}
+      {tab === "approvals" && (
+        <>
+          <ApprovalsTab />
+          <RequestsQueue />
+        </>
+      )}
       {tab === "register" && <RegisterTab />}
       {tab === "holidays" && <HolidaysTab />}
       {tab === "settings" && <SettingsTab />}
@@ -69,7 +83,8 @@ export function TeamAttendancePage({ tab }: { tab: TeamTab }) {
 
 const TODAY_GROUPS: Array<{ title: string; statuses: DayStatus[] }> = [
   { title: "In the office", statuses: ["present"] },
-  { title: "Working from home", statuses: ["wfh_pending", "wfh_approved", "leave"] },
+  { title: "Working from home", statuses: ["wfh_pending", "wfh_approved"] },
+  { title: "On leave", statuses: ["on_leave", "leave"] },
   { title: "Not in yet", statuses: ["not_in"] },
   { title: "Off today", statuses: ["holiday", "holiday_worked", "weekly_off", "none", "upcoming", "absent"] },
 ];
@@ -149,8 +164,8 @@ function ApprovalsTab() {
   if (!items.length)
     return (
       <Panel>
-        <EmptyState icon={<CheckCheck />} title="Nothing to approve">
-          Work-from-home days appear here when someone punches in from home.
+        <EmptyState icon={<CheckCheck />} title="No work-from-home days waiting">
+          They appear here when someone punches in from home.
         </EmptyState>
       </Panel>
     );
@@ -245,8 +260,15 @@ function RegisterTab() {
   return (
     <>
       <Panel className="overflow-hidden">
-        <div className="border-b border-line px-3 py-2.5 sm:px-4">
-          <MonthNav month={month} onChange={setMonth} thisMonth={thisMonth} />
+        <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2.5 sm:px-4">
+          <div className="min-w-0 flex-1">
+            <MonthNav month={month} onChange={setMonth} thisMonth={thisMonth} />
+          </div>
+          <Button asChild size="sm" variant="secondary">
+            <a href={`/api/attendance/register.xlsx?month=${month}`} download>
+              <Download aria-hidden /> Download Excel
+            </a>
+          </Button>
         </div>
         {!data ? (
           <Skeleton className="m-4 h-64" />
@@ -293,16 +315,16 @@ function RegisterTab() {
                     </td>
                     {p.days.map((d, i) => (
                       <td key={data.dates[i]} className="px-0.5 py-1 text-center">
-                        {CODE[d.status] && (
+                        {dayCode(d.status, d.leaveType) && (
                           <span
                             className={cn(
                               "inline-grid h-6 min-w-6 place-items-center rounded px-0.5 font-bold",
                               CELL[d.status],
                               d.missedPunchOut && "ring-1 ring-warning",
                             )}
-                            title={`${DAY_STATUS[d.status].label}${d.missedPunchOut ? " · missed punch-out" : ""}`}
+                            title={`${d.leaveType ? LEAVE_LABELS[d.leaveType] : DAY_STATUS[d.status].label}${d.missedPunchOut ? " · missed punch-out" : ""}`}
                           >
-                            {CODE[d.status]}
+                            {dayCode(d.status, d.leaveType)}
                           </span>
                         )}
                       </td>
@@ -319,8 +341,8 @@ function RegisterTab() {
               </tbody>
             </table>
             <p className="px-4 py-2.5 text-[12px] text-soft">
-              P present · W WFH · W? WFH pending · L leave · A absent · H holiday · H+ worked on a holiday · –
-              weekly off. An outlined cell is a missed punch-out. Click a name to see and correct their days.
+              {CODE_LEGEND}. An outlined cell is a missed punch-out. Click a name to see and correct their
+              days.
             </p>
           </div>
         )}

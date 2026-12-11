@@ -1,5 +1,5 @@
-import { type AttendanceMode, DAY_STATUS, hoursLabel } from "@crm/shared/attendance";
-import { todayIst } from "@crm/shared/time";
+import { type AttendanceMode, DAY_STATUS, hoursLabel, REQUEST_DAYS_BACK } from "@crm/shared/attendance";
+import { addDays, todayIst } from "@crm/shared/time";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Building2, House, LogIn, LogOut, Users } from "lucide-react";
@@ -14,6 +14,7 @@ import { useOptimistic } from "@/lib/query";
 import { formatDay } from "@/lib/utils";
 import { AttendanceCalendar, MonthNav, StatusBadge, Totals } from "./bits";
 import { clock, monthQuery, todayQuery } from "./queries";
+import { CorrectionDialog, MyRequests } from "./requests";
 
 const MODES: ReadonlyArray<{ value: AttendanceMode; label: React.ReactNode }> = [
   {
@@ -171,6 +172,13 @@ export function MyAttendancePage() {
   const thisMonth = todayIst().slice(0, 7);
   const [month, setMonth] = useState(thisMonth);
   const { data } = useQuery(monthQuery(month));
+  // undefined: closed; null: open with no day chosen; a date: open for that day.
+  const [fixing, setFixing] = useState<string | null | undefined>(undefined);
+  const today = todayIst();
+  // Clicking a recent past day opens "Fix a day" for it.
+  const pick = (date: string) => {
+    if (date < today && date >= addDays(today, -REQUEST_DAYS_BACK)) setFixing(date);
+  };
   return (
     <div className="grid gap-4">
       <PageHeader
@@ -192,9 +200,11 @@ export function MyAttendancePage() {
         <div className="border-b border-line px-3 py-2.5 sm:px-4">
           <MonthNav month={month} onChange={setMonth} thisMonth={thisMonth} />
         </div>
-        {data ? <AttendanceCalendar data={data} /> : <Skeleton className="m-4 h-80" />}
+        {data ? <AttendanceCalendar data={data} onPick={pick} /> : <Skeleton className="m-4 h-80" />}
       </Panel>
       {data && <Totals totals={data.totals} />}
+      <MyRequests onFix={setFixing} />
+      {fixing !== undefined && <CorrectionDialog day={fixing} onClose={() => setFixing(undefined)} />}
     </div>
   );
 }

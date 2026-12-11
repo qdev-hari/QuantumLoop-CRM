@@ -29,12 +29,14 @@ export async function liveCounts(
     note_cursor: number;
     reminders: number;
     reminder_first: Date | null;
+    attendance: number;
   }>(dsql`
     SELECT
       (SELECT count(*)::int FROM ${chatMessages} WHERE recipient_id = ${userId} AND is_read = false)
         + (SELECT count(*)::int FROM ${chatGroupMembers} gm JOIN ${chatMessages} m ON m.group_id = gm.group_id
             WHERE gm.user_id = ${userId} AND m.id > gm.last_read_id AND m.sender_id <> ${userId}) AS chat,
-      (SELECT count(*)::int FROM ${notifications} WHERE user_id = ${userId} AND read_at IS NULL AND lead_id IS NULL AND renewal_id IS NULL) AS tasks,
+      (SELECT count(*)::int FROM ${notifications} WHERE user_id = ${userId} AND read_at IS NULL AND lead_id IS NULL AND renewal_id IS NULL
+         AND kind NOT LIKE 'attendance%') AS tasks,
       (SELECT count(*)::int FROM ${notifications} WHERE user_id = ${userId} AND read_at IS NULL AND renewal_id IS NOT NULL) AS renewals,
       (SELECT count(*)::int FROM ${notifications} WHERE user_id = ${userId} AND read_at IS NULL AND lead_id IS NOT NULL) AS leads,
       (SELECT coalesce(max(id), 0)::int FROM ${chatMessages} WHERE recipient_id = ${userId}
@@ -43,7 +45,13 @@ export async function liveCounts(
       (SELECT count(*)::int FROM ${personalReminders} WHERE user_id = ${userId} AND completed = false
          AND remind_at <= now() AND (snoozed_until IS NULL OR snoozed_until <= now())) AS reminders,
       (SELECT min(remind_at) FROM ${personalReminders} WHERE user_id = ${userId} AND completed = false
-         AND remind_at <= now() AND (snoozed_until IS NULL OR snoozed_until <= now())) AS reminder_first
+         AND remind_at <= now() AND (snoozed_until IS NULL OR snoozed_until <= now())) AS reminder_first,
+      -- Managers: WFH days and attendance requests waiting for a decision.
+      CASE WHEN (SELECT role FROM ${users} WHERE id = ${userId}) = 'manager' THEN
+        (SELECT count(*)::int FROM attendance_days d WHERE d.mode = 'wfh' AND d.decision IS NULL
+           AND NOT EXISTS (SELECT 1 FROM attendance_holidays h WHERE h.day = d.day))
+        + (SELECT count(*)::int FROM attendance_requests WHERE status = 'pending')
+      ELSE 0 END AS attendance
   `);
   const r = row!;
   const first = r.reminder_first ? todayIst(new Date(r.reminder_first)) : null;
@@ -52,9 +60,11 @@ export async function liveCounts(
     tasks: r.tasks,
     leads: r.leads,
     renewals: r.renewals,
-    // "all" deliberately leaves out lead notifications, as in Flask (SPEC 13.3).
-    all: r.chat + r.tasks + r.renewals,
+    // "all" deliberately leaves out lead notifications, as in Flask (SPEC 13.3). Attendance items
+    // waiting for a manager sit in Workspace, so they count.
+    all: r.chat + r.tasks + r.renewals + r.attendance,
     remindersDue: r.reminders,
+    attendance: r.attendance,
     remindersUrl: r.reminders && first ? `/reminders?day=${first}` : null,
     chatCursor: r.chat_cursor,
     noteCursor: r.note_cursor,
@@ -149,6 +159,7 @@ export async function notify(
         type: "notification",
         note: {
           id: row.id,
+          kind: row.kind,
           task: row.taskId,
           lead: row.leadId,
           renewal: row.renewalId,

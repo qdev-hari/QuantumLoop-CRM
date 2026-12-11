@@ -11,7 +11,7 @@ export type NavItem = {
   /** Shown only at the Manager level (users and roles administration). */
   managerOnly?: boolean;
   /** Live badge key from LiveCounts */
-  badge?: "chat" | "tasks" | "leads" | "renewals" | "remindersDue";
+  badge?: "chat" | "tasks" | "leads" | "renewals" | "remindersDue" | "attendance";
   /** Extra path prefixes that mark this item active */
   match?: string[];
   exact?: boolean;
@@ -57,6 +57,7 @@ export const NAV: NavSection[] = [
         to: "/attendance/team",
         label: "Team attendance",
         glyph: "users",
+        badge: "attendance",
         module: "attendance",
         managerOnly: true,
       },
