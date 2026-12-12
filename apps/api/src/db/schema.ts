@@ -991,3 +991,35 @@ export const attendanceRequests = pgTable(
     ),
   ],
 );
+
+// ---------- Team Work ----------
+
+// What a person says they are working on, for work without a running task timer. Only today's
+// status is shown (updated_at in IST today).
+export const workStatus = pgTable("work_status", {
+  userId: integer("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  projectId: integer("project_id").references(() => projects.id, { onDelete: "set null" }),
+  note: text("note").notNull().default(""),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+
+// A person's end-of-day note. Time, tasks and activity for the day are worked out from task
+// timers and task history; this holds only what they write.
+export const workReports = pgTable(
+  "work_reports",
+  {
+    id: id(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    day: day("day").notNull(),
+    done: text("done").notNull().default(""),
+    blockers: text("blockers").notNull().default(""),
+    plan: text("plan").notNull().default(""),
+    submittedAt: ts("submitted_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [unique("work_reports_user_day").on(t.userId, t.day), index("work_reports_day").on(t.day)],
+);
