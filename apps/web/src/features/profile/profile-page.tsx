@@ -15,6 +15,7 @@ import { useMe } from "@/lib/auth";
 import { DIRECTORY_KEY, presenceLabel } from "@/lib/people";
 import { useOptimistic } from "@/lib/query";
 import { formatDateTime, formatDay } from "@/lib/utils";
+import { CalendarPanel } from "./calendar-panel";
 
 const fetchProfile = (id: number) => call(api.profiles[":id"].$get({ param: { id: String(id) } }));
 const fetchSessions = () => call(api.profiles.me.sessions.$get());
@@ -232,6 +233,7 @@ export function ProfilePage({ id }: { id: number }) {
         )}
       </div>
 
+      {mine && <CalendarPanel />}
       {mine && <Sessions />}
       {editing && <EditDialog profile={p} onClose={() => setEditing(false)} invalidate={keys} />}
     </div>
