@@ -64,6 +64,13 @@
       "when": 1796987584622,
       "tag": "0008_attendance",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797244518562,
+      "tag": "0009_google_calendar_sync",
+      "breakpoints": true
     }
   ]
 }
