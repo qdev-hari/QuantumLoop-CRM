@@ -23,6 +23,8 @@ import { Route as AppRolesRouteImport } from './routes/_app/roles'
 import { Route as AppSearchRouteImport } from './routes/_app/search'
 import { Route as AppTasksRouteRouteImport } from './routes/_app/tasks/route'
 import { Route as AppUsersRouteImport } from './routes/_app/users'
+import { Route as AppAttendanceIndexRouteImport } from './routes/_app/attendance/index'
+import { Route as AppAttendanceTeamRouteImport } from './routes/_app/attendance/team'
 import { Route as AppChatIndexRouteImport } from './routes/_app/chat/index'
 import { Route as AppChatPeerIdRouteImport } from './routes/_app/chat/$peerId'
 import { Route as AppContactsIndexRouteImport } from './routes/_app/contacts/index'
@@ -122,6 +124,16 @@ const AppTasksRouteRoute = AppTasksRouteRouteImport.update({
 const AppUsersRoute = AppUsersRouteImport.update({
   id: '/users',
   path: '/users',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppAttendanceIndexRoute = AppAttendanceIndexRouteImport.update({
+  id: '/attendance/',
+  path: '/attendance/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppAttendanceTeamRoute = AppAttendanceTeamRouteImport.update({
+  id: '/attendance/team',
+  path: '/attendance/team',
   getParentRoute: () => AppRoute,
 } as any)
 const AppChatIndexRoute = AppChatIndexRouteImport.update({
@@ -294,6 +306,7 @@ export interface FileRoutesByFullPath {
   '/roles': typeof AppRolesRoute
   '/search': typeof AppSearchRoute
   '/users': typeof AppUsersRoute
+  '/attendance/team': typeof AppAttendanceTeamRoute
   '/chat/$peerId': typeof AppChatPeerIdRoute
   '/field-visits/$id': typeof AppFieldVisitsIdRoute
   '/field-visits/new': typeof AppFieldVisitsNewRoute
@@ -310,6 +323,7 @@ export interface FileRoutesByFullPath {
   '/tasks/calendar': typeof AppTasksCalendarRoute
   '/tasks/gantt': typeof AppTasksGanttRoute
   '/tasks/time': typeof AppTasksTimeRoute
+  '/attendance/': typeof AppAttendanceIndexRoute
   '/chat/': typeof AppChatIndexRoute
   '/contacts/': typeof AppContactsIndexRoute
   '/field-visits/': typeof AppFieldVisitsIndexRoute
@@ -338,6 +352,7 @@ export interface FileRoutesByTo {
   '/search': typeof AppSearchRoute
   '/users': typeof AppUsersRoute
   '/': typeof AppIndexRoute
+  '/attendance/team': typeof AppAttendanceTeamRoute
   '/chat/$peerId': typeof AppChatPeerIdRoute
   '/field-visits/$id': typeof AppFieldVisitsIdRoute
   '/field-visits/new': typeof AppFieldVisitsNewRoute
@@ -354,6 +369,7 @@ export interface FileRoutesByTo {
   '/tasks/calendar': typeof AppTasksCalendarRoute
   '/tasks/gantt': typeof AppTasksGanttRoute
   '/tasks/time': typeof AppTasksTimeRoute
+  '/attendance': typeof AppAttendanceIndexRoute
   '/chat': typeof AppChatIndexRoute
   '/contacts': typeof AppContactsIndexRoute
   '/field-visits': typeof AppFieldVisitsIndexRoute
@@ -386,6 +402,7 @@ export interface FileRoutesById {
   '/_app/search': typeof AppSearchRoute
   '/_app/users': typeof AppUsersRoute
   '/_app/': typeof AppIndexRoute
+  '/_app/attendance/team': typeof AppAttendanceTeamRoute
   '/_app/chat/$peerId': typeof AppChatPeerIdRoute
   '/_app/field-visits/$id': typeof AppFieldVisitsIdRoute
   '/_app/field-visits/new': typeof AppFieldVisitsNewRoute
@@ -402,6 +419,7 @@ export interface FileRoutesById {
   '/_app/tasks/calendar': typeof AppTasksCalendarRoute
   '/_app/tasks/gantt': typeof AppTasksGanttRoute
   '/_app/tasks/time': typeof AppTasksTimeRoute
+  '/_app/attendance/': typeof AppAttendanceIndexRoute
   '/_app/chat/': typeof AppChatIndexRoute
   '/_app/contacts/': typeof AppContactsIndexRoute
   '/_app/field-visits/': typeof AppFieldVisitsIndexRoute
@@ -434,6 +452,7 @@ export interface FileRouteTypes {
     | '/roles'
     | '/search'
     | '/users'
+    | '/attendance/team'
     | '/chat/$peerId'
     | '/field-visits/$id'
     | '/field-visits/new'
@@ -450,6 +469,7 @@ export interface FileRouteTypes {
     | '/tasks/calendar'
     | '/tasks/gantt'
     | '/tasks/time'
+    | '/attendance/'
     | '/chat/'
     | '/contacts/'
     | '/field-visits/'
@@ -478,6 +498,7 @@ export interface FileRouteTypes {
     | '/search'
     | '/users'
     | '/'
+    | '/attendance/team'
     | '/chat/$peerId'
     | '/field-visits/$id'
     | '/field-visits/new'
@@ -494,6 +515,7 @@ export interface FileRouteTypes {
     | '/tasks/calendar'
     | '/tasks/gantt'
     | '/tasks/time'
+    | '/attendance'
     | '/chat'
     | '/contacts'
     | '/field-visits'
@@ -525,6 +547,7 @@ export interface FileRouteTypes {
     | '/_app/search'
     | '/_app/users'
     | '/_app/'
+    | '/_app/attendance/team'
     | '/_app/chat/$peerId'
     | '/_app/field-visits/$id'
     | '/_app/field-visits/new'
@@ -541,6 +564,7 @@ export interface FileRouteTypes {
     | '/_app/tasks/calendar'
     | '/_app/tasks/gantt'
     | '/_app/tasks/time'
+    | '/_app/attendance/'
     | '/_app/chat/'
     | '/_app/contacts/'
     | '/_app/field-visits/'
@@ -663,6 +687,20 @@ declare module '@tanstack/react-router' {
       path: '/users'
       fullPath: '/users'
       preLoaderRoute: typeof AppUsersRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/attendance/': {
+      id: '/_app/attendance/'
+      path: '/attendance'
+      fullPath: '/attendance/'
+      preLoaderRoute: typeof AppAttendanceIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/attendance/team': {
+      id: '/_app/attendance/team'
+      path: '/attendance/team'
+      fullPath: '/attendance/team'
+      preLoaderRoute: typeof AppAttendanceTeamRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/chat/': {
@@ -934,6 +972,7 @@ interface AppRouteChildren {
   AppSearchRoute: typeof AppSearchRoute
   AppUsersRoute: typeof AppUsersRoute
   AppIndexRoute: typeof AppIndexRoute
+  AppAttendanceTeamRoute: typeof AppAttendanceTeamRoute
   AppFieldVisitsIdRoute: typeof AppFieldVisitsIdRoute
   AppFieldVisitsNewRoute: typeof AppFieldVisitsNewRoute
   AppInvoicesNewRoute: typeof AppInvoicesNewRoute
@@ -944,6 +983,7 @@ interface AppRouteChildren {
   AppProjectsNewRoute: typeof AppProjectsNewRoute
   AppRenewalsIdRoute: typeof AppRenewalsIdRoute
   AppSettingsCompanyRoute: typeof AppSettingsCompanyRoute
+  AppAttendanceIndexRoute: typeof AppAttendanceIndexRoute
   AppContactsIndexRoute: typeof AppContactsIndexRoute
   AppFieldVisitsIndexRoute: typeof AppFieldVisitsIndexRoute
   AppInvoicesIndexRoute: typeof AppInvoicesIndexRoute
@@ -969,6 +1009,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSearchRoute: AppSearchRoute,
   AppUsersRoute: AppUsersRoute,
   AppIndexRoute: AppIndexRoute,
+  AppAttendanceTeamRoute: AppAttendanceTeamRoute,
   AppFieldVisitsIdRoute: AppFieldVisitsIdRoute,
   AppFieldVisitsNewRoute: AppFieldVisitsNewRoute,
   AppInvoicesNewRoute: AppInvoicesNewRoute,
@@ -979,6 +1020,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppProjectsNewRoute: AppProjectsNewRoute,
   AppRenewalsIdRoute: AppRenewalsIdRoute,
   AppSettingsCompanyRoute: AppSettingsCompanyRoute,
+  AppAttendanceIndexRoute: AppAttendanceIndexRoute,
   AppContactsIndexRoute: AppContactsIndexRoute,
   AppFieldVisitsIndexRoute: AppFieldVisitsIndexRoute,
   AppInvoicesIndexRoute: AppInvoicesIndexRoute,

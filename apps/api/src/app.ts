@@ -10,6 +10,7 @@ import { env } from "./env";
 import type { AppEnv } from "./lib/context";
 import { AppError } from "./lib/errors";
 import { activityRoutes } from "./modules/activity/routes";
+import { attendanceRoutes } from "./modules/attendance/routes";
 import { chatRoutes } from "./modules/chat/routes";
 import { companiesRoutes, contactsRoutes } from "./modules/companies/routes";
 import { dashboardRoutes } from "./modules/dashboard/routes";
@@ -54,6 +55,7 @@ const protectedApi = new Hono<AppEnv>()
   .use("/projects/*", requireModule("projects"))
   .use("/tasks/*", requireModule("tasks"))
   .use("/reminders/*", requireModule("reminders"))
+  .use("/attendance/*", requireModule("attendance"))
   .use("/renewals/*", requireModule("renewals"))
   .use("/chat/*", requireModule("chat"))
   .route("/users", usersRoutes)
@@ -71,6 +73,7 @@ const protectedApi = new Hono<AppEnv>()
   .route("/projects", projectsRoutes)
   .route("/tasks", tasksRoutes)
   .route("/reminders", remindersRoutes)
+  .route("/attendance", attendanceRoutes)
   .route("/renewals", renewalsRoutes)
   .route("/chat", chatRoutes)
   .route("/live", liveRoutes);
