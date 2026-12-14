@@ -69,4 +69,5 @@ test("deliverables upgrades the existing renewals schema and preserves project d
       rmSync(previous, { recursive: true, force: true });
     }
   }
-});
+  // Creates a database and runs every migration twice: past the 5 s default on a cold database.
+}, 30_000);
