@@ -1,0 +1,200 @@
+import { type AttendanceMode, DAY_STATUS, hoursLabel } from "@crm/shared/attendance";
+import { todayIst } from "@crm/shared/time";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Building2, House, LogIn, LogOut, Users } from "lucide-react";
+import { useEffect, useState } from "react";
+import { PageHeader } from "@/components/layout/app-shell";
+import { Button } from "@/components/ui/button";
+import { Panel, PanelHeader, Skeleton } from "@/components/ui/display";
+import { Segmented } from "@/components/ui/segmented";
+import { api, call } from "@/lib/api";
+import { useMe } from "@/lib/auth";
+import { useOptimistic } from "@/lib/query";
+import { formatDay } from "@/lib/utils";
+import { AttendanceCalendar, MonthNav, StatusBadge, Totals } from "./bits";
+import { clock, monthQuery, todayQuery } from "./queries";
+
+const MODES: ReadonlyArray<{ value: AttendanceMode; label: React.ReactNode }> = [
+  {
+    value: "office",
+    label: (
+      <span className="inline-flex items-center gap-1.5">
+        <Building2 className="size-4" aria-hidden /> Office
+      </span>
+    ),
+  },
+  {
+    value: "wfh",
+    label: (
+      <span className="inline-flex items-center gap-1.5">
+        <House className="size-4" aria-hidden /> Work from home
+      </span>
+    ),
+  },
+];
+
+/** Minutes since an instant, ticking every 30 seconds. */
+function useElapsed(since: string | null | undefined) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!since) return;
+    const t = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(t);
+  }, [since]);
+  return since ? Math.max(0, Math.round((now - new Date(since).getTime()) / 60_000)) : 0;
+}
+
+function TodayCard() {
+  const { data } = useQuery(todayQuery);
+  const [mode, setMode] = useState<AttendanceMode>("office");
+  const record = data?.record ?? null;
+  const inNow = record && !record.punchOutAt;
+  const elapsed = useElapsed(inNow ? (record.punchInAt as unknown as string) : null);
+  const keys = [["attendance"]];
+  const punchIn = useOptimistic({
+    mutationFn: (m: AttendanceMode) => call(api.attendance["punch-in"].$post({ json: { mode: m } })),
+    invalidate: keys,
+    success: (r) =>
+      r.record?.mode === "wfh" ? "Punched in, working from home. Sent for approval." : "Punched in.",
+  });
+  const punchOut = useOptimistic({
+    mutationFn: () => call(api.attendance["punch-out"].$post()),
+    invalidate: keys,
+    success: "Punched out. See you tomorrow.",
+  });
+  const switchMode = useOptimistic({
+    mutationFn: (m: AttendanceMode) => call(api.attendance.mode.$post({ json: { mode: m } })),
+    invalidate: keys,
+    success: (r) =>
+      r.record?.mode === "wfh" ? "Switched to work from home. Sent for approval." : "Switched to office.",
+  });
+
+  if (!data) return <Skeleton className="h-44" />;
+  const locked = Boolean(record?.decision);
+  const worked = record?.minutes ?? (inNow ? elapsed : 0);
+
+  return (
+    <Panel>
+      <PanelHeader
+        title={formatDay(data.date, { weekday: "long", day: "numeric", month: "long" })}
+        description={
+          data.holiday
+            ? `Holiday: ${data.holiday}`
+            : !data.workingDay
+              ? "Not a working day"
+              : "Punch in when you start and out when you finish."
+        }
+        actions={<StatusBadge status={data.status} />}
+      />
+      <div className="flex min-w-0 flex-col gap-4 p-4 sm:flex-row sm:items-center">
+        {!record ? (
+          <>
+            <div className="min-w-0 flex-1">
+              <p className="mb-2 text-[13.5px] text-soft">Where are you working today?</p>
+              <Segmented label="Work location" value={mode} onChange={setMode} options={MODES} />
+              {mode === "wfh" && (
+                <p className="mt-2 text-[12.5px] text-soft">
+                  A manager approves work-from-home days. A rejected day counts as leave.
+                </p>
+              )}
+            </div>
+            <Button size="lg" loading={punchIn.isPending} onClick={() => punchIn.mutate(mode)}>
+              <LogIn aria-hidden />
+              Punch in
+            </Button>
+          </>
+        ) : (
+          <>
+            <div className="grid min-w-0 flex-1 grid-cols-[repeat(3,minmax(0,1fr))] gap-3">
+              <div>
+                <div className="text-[11.5px] font-semibold uppercase tracking-wide text-faint">In</div>
+                <div className="text-[20px] font-bold tabular-nums">{clock(record.punchInAt)}</div>
+              </div>
+              <div>
+                <div className="text-[11.5px] font-semibold uppercase tracking-wide text-faint">Out</div>
+                <div className="text-[20px] font-bold tabular-nums">
+                  {record.punchOutAt ? clock(record.punchOutAt) : "—"}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11.5px] font-semibold uppercase tracking-wide text-faint">Worked</div>
+                <div className="text-[20px] font-bold tabular-nums">{hoursLabel(worked)}</div>
+              </div>
+              <div className="col-span-3">
+                {locked ? (
+                  <p className="text-[13px] text-soft">
+                    {record.mode === "wfh" ? "Work from home" : "Office"} · {DAY_STATUS[data.status].label}
+                    {record.decisionNote ? ` · “${record.decisionNote}”` : ""}
+                  </p>
+                ) : (
+                  <Segmented
+                    size="sm"
+                    label="Work location"
+                    value={record.mode}
+                    onChange={(m) => switchMode.mutate(m)}
+                    options={MODES}
+                  />
+                )}
+              </div>
+            </div>
+            {inNow ? (
+              <Button
+                size="lg"
+                variant="secondary"
+                loading={punchOut.isPending}
+                onClick={() => punchOut.mutate(undefined)}
+              >
+                <LogOut aria-hidden />
+                Punch out
+              </Button>
+            ) : (
+              <Button
+                size="lg"
+                variant="secondary"
+                loading={punchIn.isPending}
+                onClick={() => punchIn.mutate(record.mode)}
+              >
+                <LogIn aria-hidden />
+                Punch in again
+              </Button>
+            )}
+          </>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+export function MyAttendancePage() {
+  const me = useMe();
+  const thisMonth = todayIst().slice(0, 7);
+  const [month, setMonth] = useState(thisMonth);
+  const { data } = useQuery(monthQuery(month));
+  return (
+    <div className="grid gap-4">
+      <PageHeader
+        title="Attendance"
+        subtitle="Your punches and this month's record · India Standard Time"
+        actions={
+          me.role === "manager" && (
+            <Button asChild variant="secondary">
+              <Link to="/attendance/team">
+                <Users aria-hidden />
+                Team attendance
+              </Link>
+            </Button>
+          )
+        }
+      />
+      <TodayCard />
+      <Panel className="overflow-hidden">
+        <div className="border-b border-line px-3 py-2.5 sm:px-4">
+          <MonthNav month={month} onChange={setMonth} thisMonth={thisMonth} />
+        </div>
+        {data ? <AttendanceCalendar data={data} /> : <Skeleton className="m-4 h-80" />}
+      </Panel>
+      {data && <Totals totals={data.totals} />}
+    </div>
+  );
+}
