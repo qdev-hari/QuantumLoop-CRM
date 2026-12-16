@@ -71,6 +71,13 @@
       "when": 1797244518562,
       "tag": "0009_google_calendar_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797251652772,
+      "tag": "0010_attendance_requests",
+      "breakpoints": true
     }
   ]
 }

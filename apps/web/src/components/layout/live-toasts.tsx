@@ -57,7 +57,11 @@ export function LiveToasts() {
           if (n.lead) navigate({ to: "/leads/$id", params: { id: String(n.lead) } });
           else if (n.task) navigate({ to: "/tasks/$id", params: { id: String(n.task) } });
           else if (n.renewal) navigate({ to: "/renewals/$id", params: { id: String(n.renewal) } });
+          else if (n.kind === "attendance_wfh" || n.kind === "attendance_request")
+            navigate({ to: "/attendance/team", search: { tab: "approvals" } });
+          else if (n.kind?.startsWith("attendance")) navigate({ to: "/attendance" });
         };
+        const canOpen = Boolean(n.lead || n.task || n.renewal || n.kind?.startsWith("attendance"));
         const tag = `note-${n.id}`;
         playChime(tag);
         if (!attending() && showDesktop(n.title, { body: n.body ?? undefined, tag }, open)) return;
@@ -65,7 +69,7 @@ export function LiveToasts() {
           description: n.body ?? undefined,
           icon: <Bell className="size-4" />,
           duration: 7000,
-          action: n.lead || n.task || n.renewal ? { label: "Open", onClick: open } : undefined,
+          action: canOpen ? { label: "Open", onClick: open } : undefined,
         });
         offerDesktop();
       }

@@ -1,4 +1,11 @@
-import { DAY_STATUS, type DayStatus, hoursLabel, type MonthTotals } from "@crm/shared/attendance";
+import {
+  DAY_STATUS,
+  type DayStatus,
+  dayCode,
+  hoursLabel,
+  LEAVE_LABELS,
+  type MonthTotals,
+} from "@crm/shared/attendance";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge, Panel } from "@/components/ui/display";
@@ -21,6 +28,7 @@ export const CELL: Record<DayStatus, string> = {
   wfh_approved: "bg-accent-soft text-accent",
   wfh_pending: "bg-warning-soft text-warning",
   leave: "bg-danger-soft text-danger",
+  on_leave: "bg-[color-mix(in_srgb,#e0782a_15%,transparent)] text-[#b85f1c] dark:text-[#f0a060]",
   absent: "bg-danger-soft/60 text-danger",
   holiday: "bg-[color-mix(in_srgb,#7a5ce0_13%,transparent)] text-[#6a4fd0] dark:text-[#a993ff]",
   holiday_worked: "bg-[color-mix(in_srgb,#7a5ce0_13%,transparent)] text-[#6a4fd0] dark:text-[#a993ff]",
@@ -28,21 +36,6 @@ export const CELL: Record<DayStatus, string> = {
   not_in: "text-soft",
   upcoming: "text-faint",
   none: "text-faint",
-};
-
-/** Short code for the register grid. */
-export const CODE: Record<DayStatus, string> = {
-  present: "P",
-  wfh_approved: "W",
-  wfh_pending: "W?",
-  leave: "L",
-  absent: "A",
-  holiday: "H",
-  holiday_worked: "H+",
-  weekly_off: "–",
-  not_in: "·",
-  upcoming: "",
-  none: "",
 };
 
 export function MonthNav({
@@ -146,8 +139,10 @@ export function AttendanceCalendar({
                     CELL[d.status],
                   )}
                 >
-                  <span className="sm:hidden">{CODE[d.status]}</span>
-                  <span className="hidden sm:inline">{d.holiday ?? DAY_STATUS[d.status].label}</span>
+                  <span className="sm:hidden">{dayCode(d.status, d.leaveType)}</span>
+                  <span className="hidden sm:inline">
+                    {d.holiday ?? (d.leaveType ? LEAVE_LABELS[d.leaveType] : DAY_STATUS[d.status].label)}
+                  </span>
                 </span>
               )}
               {d.record && (

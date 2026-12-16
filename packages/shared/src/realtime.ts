@@ -10,6 +10,8 @@ export type LiveCounts = {
   all: number;
   remindersDue: number;
   remindersUrl: string | null;
+  /** Managers: attendance items waiting for a decision. */
+  attendance: number;
 };
 
 export type LiveChatItem = {
@@ -23,6 +25,7 @@ export type LiveChatItem = {
 };
 export type LiveNoteItem = {
   id: number;
+  kind?: string;
   task: number | null;
   lead: number | null;
   renewal?: number | null;

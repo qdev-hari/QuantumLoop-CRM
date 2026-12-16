@@ -7,6 +7,7 @@ import {
   DEFAULT_WORKING_DAYS,
   dayStatus,
   emptyTotals,
+  type LeaveType,
   type MonthTotals,
   needsDecision,
   type WfhDecision,
@@ -18,6 +19,7 @@ import { db, type Tx } from "../../db/client";
 import {
   attendanceDays,
   attendanceHolidays,
+  attendanceRequests,
   attendanceSettings,
   notifications,
   roles,
@@ -28,14 +30,30 @@ import { accessOf } from "../../lib/access";
 import { logActivity } from "../../lib/audit";
 import type { CurrentUser } from "../../lib/context";
 import { badRequest, forbidden, notFound } from "../../lib/errors";
-import { broadcast } from "../../lib/realtime";
+import { broadcast, pushCounts } from "../../lib/realtime";
 import { afterCommit, transaction } from "../../lib/tx";
 import { notify } from "../notifications/service";
 
-type Actor = Pick<CurrentUser, "id" | "name" | "role">;
+export type Actor = Pick<CurrentUser, "id" | "name" | "role">;
 type Row = typeof attendanceDays.$inferSelect;
 
-const changed = () => afterCommit(() => broadcast({ type: "invalidate", keys: ["attendance"] }));
+/** Active managers: they approve, and their "waiting for approval" count changes with attendance. */
+export async function activeManagerIds(reader: Tx = db) {
+  const rows = await reader
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.role, "manager"), isNull(users.deactivatedAt)));
+  return rows.map((r) => r.id);
+}
+
+/** After a commit: refresh attendance screens everywhere and the managers' approval count. */
+export const changed = () =>
+  afterCommit(() => {
+    broadcast({ type: "invalidate", keys: ["attendance"] });
+    void activeManagerIds()
+      .then((ids) => pushCounts(...ids))
+      .catch(() => {});
+  });
 
 // ---------- settings, holidays, people ----------
 
@@ -61,12 +79,38 @@ export async function saveSettings(actor: Actor, workingDays: number[]) {
   return { workingDays: days };
 }
 
-async function holidayMap(first: string, last: string, reader: Tx = db) {
+export async function holidayMap(first: string, last: string, reader: Tx = db) {
   const rows = await reader
     .select({ day: attendanceHolidays.day, name: attendanceHolidays.name })
     .from(attendanceHolidays)
     .where(and(gte(attendanceHolidays.day, first), lte(attendanceHolidays.day, last)));
   return new Map(rows.map((r) => [r.day, r.name]));
+}
+
+/** Approved leave by "userId:date" over a range (one person, or everyone when userId is null). */
+export async function leaveMap(first: string, last: string, userId: number | null = null, reader: Tx = db) {
+  const rows = await reader
+    .select({
+      userId: attendanceRequests.userId,
+      day: attendanceRequests.day,
+      endDay: attendanceRequests.endDay,
+      leaveType: attendanceRequests.leaveType,
+    })
+    .from(attendanceRequests)
+    .where(
+      and(
+        eq(attendanceRequests.kind, "leave"),
+        eq(attendanceRequests.status, "approved"),
+        lte(attendanceRequests.day, last),
+        gte(dsql`coalesce(${attendanceRequests.endDay}, ${attendanceRequests.day})`, first),
+        userId === null ? undefined : eq(attendanceRequests.userId, userId),
+      ),
+    );
+  const map = new Map<string, LeaveType>();
+  for (const r of rows)
+    for (let d = r.day; d <= (r.endDay ?? r.day); d = addDays(d, 1))
+      if (d >= first && d <= last) map.set(`${r.userId}:${d}`, (r.leaveType ?? "other") as LeaveType);
+  return map;
 }
 
 export async function listHolidays(year: number) {
@@ -213,7 +257,7 @@ const asRecord = (r: Row) => ({ mode: r.mode as AttendanceMode, decision: r.deci
 export async function personMonth(userId: number, month: string, now = new Date()) {
   const today = todayIst(now);
   const { first, last, dates } = monthRange(month);
-  const [{ workingDays }, holidays, span, rows] = await Promise.all([
+  const [{ workingDays }, holidays, span, rows, leave] = await Promise.all([
     getSettings(),
     holidayMap(first, last),
     personSpan(userId),
@@ -223,22 +267,31 @@ export async function personMonth(userId: number, month: string, now = new Date(
       .where(
         and(eq(attendanceDays.userId, userId), gte(attendanceDays.day, first), lte(attendanceDays.day, last)),
       ),
+    leaveMap(first, last, userId),
   ]);
   const byDay = new Map(rows.map((r) => [r.day, r]));
   const totals = emptyTotals();
   const days = dates.map((date) => {
     const r = byDay.get(date) ?? null;
+    const onLeave = leave.get(`${userId}:${date}`) ?? null;
     const status = dayStatus({
       date,
       today,
       record: r && asRecord(r),
       holiday: holidays.has(date),
+      leave: onLeave,
       workingDays,
       from: span.from,
       until: span.until,
     });
     addToTotals(totals, status, r ? minutesOf(r) : null);
-    return { date, status, holiday: holidays.get(date) ?? null, record: r ? showDay(r, today) : null };
+    return {
+      date,
+      status,
+      holiday: holidays.get(date) ?? null,
+      leaveType: status === "on_leave" ? onLeave : null,
+      record: r ? showDay(r, today) : null,
+    };
   });
   return { month, today, workingDays, days, totals };
 }
@@ -246,19 +299,21 @@ export async function personMonth(userId: number, month: string, now = new Date(
 /** The signed-in person's today: what to show on the punch card. */
 export async function myToday(userId: number, now = new Date()) {
   const today = todayIst(now);
-  const [{ workingDays }, holidays, [row]] = await Promise.all([
+  const [{ workingDays }, holidays, [row], leave] = await Promise.all([
     getSettings(),
     holidayMap(today, today),
     db
       .select()
       .from(attendanceDays)
       .where(and(eq(attendanceDays.userId, userId), eq(attendanceDays.day, today))),
+    leaveMap(today, today, userId),
   ]);
   const status = dayStatus({
     date: today,
     today,
     record: row ? asRecord(row) : null,
     holiday: holidays.has(today),
+    leave: leave.get(`${userId}:${today}`) ?? null,
     workingDays,
   });
   return {
@@ -382,7 +437,7 @@ export async function pendingApprovals() {
   return rows.map(({ row, name }) => ({ ...showDay(row, today), userId: row.userId, name, day: row.day }));
 }
 
-async function otherActiveManagers(tx: Tx, managerId: number) {
+export async function otherActiveManagers(tx: Tx, managerId: number) {
   const rows = await tx
     .select({ id: users.id })
     .from(users)
@@ -458,11 +513,12 @@ export async function decide(manager: Actor, ids: number[], decision: WfhDecisio
 /** Everyone today: their status and punches. */
 export async function teamToday(now = new Date()) {
   const today = todayIst(now);
-  const [people, { workingDays }, holidays, rows] = await Promise.all([
+  const [people, { workingDays }, holidays, rows, leave] = await Promise.all([
     attendancePeople(),
     getSettings(),
     holidayMap(today, today),
     db.select().from(attendanceDays).where(eq(attendanceDays.day, today)),
+    leaveMap(today, today),
   ]);
   const byUser = new Map(rows.map((r) => [r.userId, r]));
   return {
@@ -478,6 +534,7 @@ export async function teamToday(now = new Date()) {
           today,
           record: r && asRecord(r),
           holiday: holidays.has(today),
+          leave: leave.get(`${p.id}:${today}`) ?? null,
           workingDays,
           from: p.from,
           until: p.until,
@@ -492,7 +549,7 @@ export async function teamToday(now = new Date()) {
 export async function register(month: string, now = new Date()) {
   const today = todayIst(now);
   const { first, last, dates } = monthRange(month);
-  const [people, { workingDays }, holidays, rows] = await Promise.all([
+  const [people, { workingDays }, holidays, rows, leave] = await Promise.all([
     attendancePeople({ withInactive: true }),
     getSettings(),
     holidayMap(first, last),
@@ -500,6 +557,7 @@ export async function register(month: string, now = new Date()) {
       .select()
       .from(attendanceDays)
       .where(and(gte(attendanceDays.day, first), lte(attendanceDays.day, last))),
+    leaveMap(first, last),
   ]);
   const byKey = new Map(rows.map((r) => [`${r.userId}:${r.day}`, r]));
   const rowsOut = people
@@ -509,17 +567,25 @@ export async function register(month: string, now = new Date()) {
       const totals: MonthTotals = emptyTotals();
       const days = dates.map((date) => {
         const r = byKey.get(`${p.id}:${date}`) ?? null;
+        const onLeave = leave.get(`${p.id}:${date}`) ?? null;
         const status: DayStatus = dayStatus({
           date,
           today,
           record: r && asRecord(r),
           holiday: holidays.has(date),
+          leave: onLeave,
           workingDays,
           from: p.from,
           until: p.until,
         });
         addToTotals(totals, status, r ? minutesOf(r) : null);
-        return { status, id: r?.id ?? null, missedPunchOut: r ? !r.punchOutAt && r.day < today : false };
+        return {
+          status,
+          id: r?.id ?? null,
+          leaveType: status === "on_leave" ? onLeave : null,
+          minutes: r ? minutesOf(r) : null,
+          missedPunchOut: r ? !r.punchOutAt && r.day < today : false,
+        };
       });
       return { id: p.id, name: p.name, days, totals };
     });
@@ -532,7 +598,7 @@ export async function register(month: string, now = new Date()) {
   };
 }
 
-const hhmm = (v: string | null | undefined) => (v && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : null);
+export const hhmm = (v: string | null | undefined) => (v && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : null);
 
 /** A manager corrects a day's punch times (for a missed punch-out, say). Times are IST, that day. */
 export async function correctTimes(
