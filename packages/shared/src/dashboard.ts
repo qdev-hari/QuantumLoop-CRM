@@ -27,21 +27,14 @@ export type WidgetDef = {
   filtered?: boolean;
 };
 
-/** Twelfths of the row. On phones numbers go two to a row and panels take it all. */
-export const WIDTHS = [
-  { value: 3, label: "Quarter" },
-  { value: 4, label: "Third" },
-  { value: 6, label: "Half" },
-  { value: 8, label: "Two thirds" },
-  { value: 12, label: "Full" },
-] as const;
-export const HEIGHTS = [
-  { value: 1, label: "One row" },
-  { value: 2, label: "Short" },
-  { value: 3, label: "Medium" },
-  { value: 4, label: "Tall" },
-  { value: 6, label: "Very tall" },
-] as const;
+/**
+ * Cards sit on a grid of twelve columns, and rows of one height: `w` and `h` count them. On phones
+ * numbers go two to a row and panels take it all, whatever their size here.
+ */
+export const COLUMNS = 12;
+/** Small enough to be useful, large enough to read. */
+export const sizeLimits = (def: Pick<WidgetDef, "kind">) =>
+  def.kind === "number" ? { minW: 2, minH: 1, maxH: 3 } : { minW: 3, minH: 2, maxH: 8 };
 
 export type LayoutItem = { key: string; w: number; h: number };
 export const MAX_WIDGETS = 40;
@@ -196,6 +189,8 @@ export function mayUse(w: WidgetDef, who: DashboardViewer): boolean {
 }
 export const widgetsFor = (who: DashboardViewer) => WIDGETS.filter((w) => mayUse(w, who));
 
+const fits = (n: number, min: number, max: number) => Number.isInteger(n) && n >= min && n <= max;
+
 /** The layout as this person may see it: known widgets only, each once, and only with access. */
 export function cleanLayout(items: readonly LayoutItem[], who: DashboardViewer): LayoutItem[] {
   const seen = new Set<string>();
@@ -204,11 +199,12 @@ export function cleanLayout(items: readonly LayoutItem[], who: DashboardViewer):
     const def = findWidget(key);
     if (!def || seen.has(key) || !mayUse(def, who)) continue;
     seen.add(key);
+    const limits = sizeLimits(def);
+    const usual = defaultSize(def);
     out.push({
       key,
-      w: WIDTHS.some((x) => x.value === w) ? w : defaultSize(def).w,
-      // A number is one row high; a panel needs at least two.
-      h: def.kind === "number" ? 1 : h > 1 && HEIGHTS.some((x) => x.value === h) ? h : defaultSize(def).h,
+      w: fits(w, limits.minW, COLUMNS) ? w : usual.w,
+      h: fits(h, limits.minH, limits.maxH) ? h : usual.h,
     });
   }
   return out.slice(0, MAX_WIDGETS);

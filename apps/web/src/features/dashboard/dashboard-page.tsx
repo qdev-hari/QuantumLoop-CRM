@@ -5,10 +5,8 @@ import {
   type DashboardViewer,
   defaultSize,
   findWidget,
-  HEIGHTS,
   type LayoutItem,
   MAX_WIDGETS,
-  WIDTHS,
   type WidgetDef,
   widgetsFor,
 } from "@crm/shared/dashboard";
@@ -73,6 +71,7 @@ import {
   PriorityCasesWidget,
   VisitsWidget,
 } from "./recovery-widgets";
+import { GridColumns, ResizeHandles, type Size } from "./resize";
 import {
   FieldSalesWidget,
   LeadFollowUpsWidget,
@@ -378,6 +377,7 @@ function Arrange({
   const [items, setItems] = useState<LayoutItem[]>(saved.items);
   const [adding, setAdding] = useState(false);
   const [dragging, setDragging] = useState<string | null>(null);
+  const [resizing, setResizing] = useState(false);
   const [busy, setBusy] = useState(false);
   const figures = useFigures(items, {});
   const dirty = JSON.stringify(items) !== JSON.stringify(saved.items);
@@ -451,7 +451,7 @@ function Arrange({
     <>
       <PageHeader
         title={roleId === null ? "Edit my dashboard" : `Edit the ${roleName} dashboard`}
-        subtitle="Drag a card onto the spot you want. Use its buttons to resize, move or remove it."
+        subtitle="Drag a card onto the spot you want. Drag its edges or corner to resize it: it snaps to the grid."
       />
       <div className="sticky top-0 z-30 mb-4 flex min-w-0 flex-wrap items-center gap-2 rounded-panel border border-line bg-raised p-2.5 shadow-card">
         {manager && (
@@ -499,7 +499,8 @@ function Arrange({
         onDragCancel={() => setDragging(null)}
         onDragEnd={drop}
       >
-        <div className={GRID}>
+        <div className={cn(GRID, "relative")} data-dashboard-grid>
+          {resizing && <GridColumns />}
           {items.map((i, index) => {
             const def = findWidget(i.key)!;
             return (
@@ -511,7 +512,8 @@ function Arrange({
                 index={index}
                 last={items.length - 1}
                 onMove={(to) => setItems(moved(items, index, to))}
-                onSize={(patch) => change(i.key, patch)}
+                onSize={(size) => change(i.key, size)}
+                onResizing={setResizing}
                 onRemove={() => setItems(items.filter((x) => x.key !== i.key))}
               >
                 <WidgetBody def={def} label={label(def)} figure={figures?.[i.key]} filters={{}} />
@@ -549,9 +551,6 @@ function Arrange({
   );
 }
 
-const step = (list: ReadonlyArray<{ value: number }>, now: number, by: 1 | -1) =>
-  list[list.findIndex((x) => x.value === now) + by]?.value;
-
 function EditTile({
   item,
   def,
@@ -560,6 +559,7 @@ function EditTile({
   last,
   onMove,
   onSize,
+  onResizing,
   onRemove,
   children,
 }: {
@@ -569,13 +569,14 @@ function EditTile({
   index: number;
   last: number;
   onMove: (to: number) => void;
-  onSize: (patch: Partial<LayoutItem>) => void;
+  onSize: (size: Size) => void;
+  /** A card is being resized: show the grid. */
+  onResizing: (on: boolean) => void;
   onRemove: () => void;
   children: React.ReactNode;
 }) {
   const drag = useDraggable({ id: item.key });
   const target = useDroppable({ id: item.key });
-  const heights = HEIGHTS.filter((h) => h.value > 1);
   const button =
     "grid size-7 shrink-0 place-items-center rounded text-soft hover:bg-panel-tint hover:text-ink";
   return (
@@ -583,17 +584,18 @@ function EditTile({
       layout="position"
       transition={quick}
       ref={target.setNodeRef}
+      data-dashboard-card
       style={tileStyle(item)}
       className={cn(
         tileClass(def),
-        "relative overflow-hidden rounded-panel ring-1 ring-line-strong",
+        "group/card relative rounded-panel",
         def.kind === "number" && "min-h-[6.75rem]",
         def.kind === "panel" && "max-lg:max-h-64",
         target.isOver && !drag.isDragging && "ring-3 ring-primary",
         drag.isDragging && "opacity-40",
       )}
     >
-      <div inert className={cn("h-full select-none", FILL)}>
+      <div inert className={cn("h-full select-none overflow-hidden rounded-panel", FILL)}>
         {children || null}
       </div>
       {/* The whole card is the handle; the buttons sit above it. */}
@@ -630,22 +632,6 @@ function EditTile({
         >
           <ArrowRight className="size-3.5" />
         </button>
-        <SizeButton
-          what="width"
-          name={label}
-          text="W"
-          now={WIDTHS.find((w) => w.value === item.w)?.label ?? ""}
-          onClick={() => onSize({ w: step(WIDTHS, item.w, 1) ?? WIDTHS[0].value })}
-        />
-        {def.kind === "panel" && (
-          <SizeButton
-            what="height"
-            name={label}
-            text="H"
-            now={heights.find((h) => h.value === item.h)?.label ?? ""}
-            onClick={() => onSize({ h: step(heights, item.h, 1) ?? heights[0]!.value })}
-          />
-        )}
         <button
           type="button"
           className={button}
@@ -656,34 +642,14 @@ function EditTile({
           <X className="size-3.5" />
         </button>
       </div>
+      <ResizeHandles
+        def={def}
+        label={label}
+        size={{ w: item.w, h: item.h }}
+        onSize={onSize}
+        onActive={onResizing}
+      />
     </motion.div>
-  );
-}
-
-/** Each press goes to the next size, then back to the smallest. Phones keep their own sizes. */
-function SizeButton({
-  what,
-  name,
-  text,
-  now,
-  onClick,
-}: {
-  what: string;
-  name: string;
-  text: string;
-  now: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={`Change the ${what} of ${name}, now ${now}`}
-      title={`${what === "width" ? "Width" : "Height"}: ${now}. Press for the next size.`}
-      onClick={onClick}
-      className="hidden h-7 shrink-0 items-center rounded px-1.5 text-[11.5px] font-bold text-soft hover:bg-panel-tint hover:text-ink lg:inline-flex"
-    >
-      {text}
-    </button>
   );
 }
 
