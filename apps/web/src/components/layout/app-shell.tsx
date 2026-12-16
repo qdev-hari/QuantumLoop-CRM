@@ -350,14 +350,14 @@ function MobileTopBar({
   const leads = useMe().modules.includes("leads");
   const names = useLeadNames();
   return (
-    <div className="vt-topbar sticky top-0 z-30 flex items-center gap-3 border-b border-white/80 bg-rail px-3.5 py-3 shadow-[0_8px_24px_rgb(25_30_40/0.08)] nav:hidden dark:border-[#2c3240] dark:bg-[radial-gradient(circle_at_90%_-30%,rgb(227_30_36/0.18),transparent_48%),linear-gradient(90deg,#141820,#0e1117)] dark:shadow-[0_8px_24px_rgb(0_0_0/0.22)]">
+    <div className="vt-topbar sticky top-0 z-30 flex items-center gap-3 border-b border-transparent bg-rail px-3.5 py-3 shadow-[0_8px_24px_rgb(25_30_40/0.08)] nav:hidden dark:bg-[radial-gradient(circle_at_90%_-30%,rgb(227_30_36/0.18),transparent_48%),linear-gradient(90deg,#141820,#0e1117)] dark:shadow-[0_8px_24px_rgb(0_0_0/0.22)]">
       <button
         type="button"
         onClick={onOpen}
         aria-label="Open menu"
         aria-expanded={open}
         aria-controls="sidebar-drawer"
-        className="relative grid size-10 place-items-center rounded-control border border-white/75 bg-white/45 text-ink dark:border-white/15 dark:bg-white/5"
+        className="relative grid size-10 place-items-center rounded-control border border-transparent bg-white/45 text-ink dark:bg-white/5"
       >
         <span className="grid gap-[4px]" aria-hidden>
           <span className="block h-[2px] w-[18px] rounded bg-current" />

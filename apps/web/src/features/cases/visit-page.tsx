@@ -471,7 +471,7 @@ function ResultForm({ detail: { visit: v, borrower: b } }: { detail: VisitDetail
   );
 
   return (
-    <Panel id="visit-result" className="border-accent/30">
+    <Panel id="visit-result" className="border-transparent">
       <PanelHeader
         title="What happened"
         description={v.startedAt ? `Started ${formatDateTime(v.startedAt)}` : ""}

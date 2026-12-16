@@ -110,7 +110,7 @@ export function SessionCard({ session }: { session: WorkSession | null }) {
     <Panel
       className={cn(
         "relative mb-5 overflow-hidden p-4 sm:p-5",
-        active && "border-success/40 bg-[color-mix(in_srgb,var(--success)_5%,var(--panel))]",
+        active && "border-transparent bg-[color-mix(in_srgb,var(--success)_5%,var(--panel))]",
       )}
       aria-label="Today's field work"
     >

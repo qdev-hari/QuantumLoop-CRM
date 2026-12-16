@@ -34,7 +34,7 @@ export function TeamWorkToday() {
           </Link>
         }
       />
-      <div className="grid grid-cols-[repeat(3,minmax(0,1fr))] gap-px bg-line">
+      <div className="grid grid-cols-[repeat(3,minmax(0,1fr))] gap-px">
         {items.map(([label, n, tone]) => (
           <Link
             key={label}

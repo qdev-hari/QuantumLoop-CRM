@@ -321,7 +321,7 @@ function StartDayPrompt() {
     <Reveal show>
       <Panel
         as="div"
-        className="mb-4 flex min-w-0 flex-col gap-3 border-warning/40 bg-warning-soft p-4 sm:flex-row sm:items-center"
+        className="mb-4 flex min-w-0 flex-col gap-3 border-transparent bg-warning-soft p-4 sm:flex-row sm:items-center"
       >
         <span
           className="grid size-10 shrink-0 place-items-center rounded-full bg-panel text-warning"

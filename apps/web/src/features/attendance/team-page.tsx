@@ -711,7 +711,7 @@ function SettingsTab() {
                 "rounded-control border px-3 py-1.5 text-[13px] font-semibold transition-colors",
                 on
                   ? "border-primary bg-primary text-primary-ink"
-                  : "border-control-line bg-panel text-soft hover:text-ink",
+                  : "border-control-line bg-field text-soft hover:text-ink",
               )}
             >
               {name}

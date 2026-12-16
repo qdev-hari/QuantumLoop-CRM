@@ -123,7 +123,7 @@ export function CompanyDetailPage() {
       />
 
       <FadeIn>
-        <Panel className="mb-4 grid grid-cols-[repeat(2,minmax(0,1fr))] gap-px overflow-hidden bg-line sm:grid-cols-[repeat(3,minmax(0,1fr))] xl:grid-cols-[repeat(6,minmax(0,1fr))]">
+        <Panel className="mb-4 grid grid-cols-[repeat(2,minmax(0,1fr))] gap-px overflow-hidden sm:grid-cols-[repeat(3,minmax(0,1fr))] xl:grid-cols-[repeat(6,minmax(0,1fr))]">
           <Fact label="Contacts">{data.contacts.length}</Fact>
           <Fact label={names.Many}>{data.leads.length}</Fact>
           {manager ? (

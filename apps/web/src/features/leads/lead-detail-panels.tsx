@@ -368,7 +368,7 @@ export function FollowupBanner({ data }: { data: LeadDetail }) {
       {f && (
         <div
           role="status"
-          className="mb-4 flex min-w-0 flex-col gap-3 rounded-panel border border-accent/30 bg-accent-soft px-4 py-3 text-[14px] sm:flex-row sm:items-center"
+          className="mb-4 flex min-w-0 flex-col gap-3 rounded-panel border border-transparent bg-accent-soft px-4 py-3 text-[14px] sm:flex-row sm:items-center"
         >
           <Send className="hidden size-5 shrink-0 text-accent sm:block" aria-hidden />
           <p className="min-w-0 flex-1">

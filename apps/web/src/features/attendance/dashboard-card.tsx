@@ -41,7 +41,7 @@ export function AttendanceToday() {
           </Link>
         }
       />
-      <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-px bg-line sm:grid-cols-[repeat(5,minmax(0,1fr))]">
+      <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-px sm:grid-cols-[repeat(5,minmax(0,1fr))]">
         {items.map(([label, n, tone, tab]) => (
           <Link
             key={label}

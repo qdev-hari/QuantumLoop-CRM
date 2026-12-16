@@ -106,7 +106,7 @@ export function NotesPanel({
           {conflict && (
             <div
               role="alert"
-              className="grid gap-3 rounded-control border border-warning/40 bg-warning-soft p-3 text-[13.5px]"
+              className="grid gap-3 rounded-control border border-transparent bg-warning-soft p-3 text-[13.5px]"
             >
               <p className="flex items-start gap-2 font-semibold text-warning">
                 <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />

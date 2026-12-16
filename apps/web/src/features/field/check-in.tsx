@@ -64,7 +64,7 @@ export function CheckInPanel({ detail }: { detail: VisitDetail }) {
   const noSession = !activeSession;
 
   return (
-    <Panel className="border-accent/30">
+    <Panel className="border-transparent">
       <PanelHeader
         title="Arrival check-in"
         description="Get a GPS fix, confirm the point on the map, then check in."

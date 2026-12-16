@@ -42,7 +42,7 @@
   --warning-soft: #fff4e5;
   --focus: #2f5fa8;
   --shadow-pop: 0 10px 30px rgb(22 35 58 / 0.14), 0 2px 6px rgb(22 35 58 / 0.06);
-  --shadow-card: none;
+  --shadow-card: 0 1px 2px rgb(22 35 58 / 0.05), 0 2px 8px rgb(22 35 58 / 0.05);
   --scrim: rgb(14 20 33 / 0.42);
   --sidebar-hover: color-mix(in srgb, #293358 7%, transparent);
   color-scheme: light;
@@ -121,6 +121,18 @@
 @theme inline {
   --font-sans: "Inter Tight", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --color-canvas: var(--canvas);
+  /* No hairlines: the app's thin lines are drawn with these, so they take up their space but are not
+     seen. Cards stand apart by colour and shadow, fields by their fill. Lines that mean something
+     (focus, an error, what is selected, charts) have colours of their own. */
+  --border-color-line: transparent;
+  --border-color-line-strong: transparent;
+  --border-color-control-line: transparent;
+  --border-color-soft: transparent;
+  --border-color-nav-active-line: transparent;
+  --ring-color-line: transparent;
+  --ring-color-line-strong: transparent;
+  --color-field: var(--field);
+  --color-field-hover: var(--field-hover);
   --color-panel: var(--panel);
   --color-panel-tint: var(--panel-tint);
   --color-raised: var(--panel-raised);
@@ -169,7 +181,10 @@
 
 @layer base {
   :root {
-    /* Borders of inputs and outline buttons (static/interface.css --control-line). */
+    /* The fill of inputs and secondary buttons. Translucent, so it shows on any surface. */
+    --field: color-mix(in srgb, var(--text) 7%, transparent);
+    --field-hover: color-mix(in srgb, var(--text) 11%, transparent);
+    /* Outlines of small drawn controls (static/interface.css --control-line). */
     --control-line: color-mix(in srgb, var(--text-soft) 64%, var(--panel));
   }
   html {

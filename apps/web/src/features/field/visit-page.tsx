@@ -92,7 +92,7 @@ export function VisitPage() {
         <FadeIn className="mb-4">
           <div
             role="status"
-            className="flex items-start gap-2.5 rounded-panel border border-danger/30 bg-danger-soft px-4 py-3 text-[14px]"
+            className="flex items-start gap-2.5 rounded-panel border border-transparent bg-danger-soft px-4 py-3 text-[14px]"
           >
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden />
             <p className="min-w-0 break-words">
@@ -105,7 +105,7 @@ export function VisitPage() {
         <FadeIn className="mb-4">
           <div
             role="status"
-            className="flex items-start gap-2.5 rounded-panel border border-success/30 bg-success-soft px-4 py-3 text-[14px]"
+            className="flex items-start gap-2.5 rounded-panel border border-transparent bg-success-soft px-4 py-3 text-[14px]"
           >
             <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
             <p className="min-w-0">
@@ -285,7 +285,7 @@ function Summary({ detail }: { detail: VisitDetail }) {
     ["Photos", String(detail.photos.length)],
   ];
   return (
-    <dl className="mt-4 grid grid-cols-[repeat(2,minmax(0,1fr))] gap-px overflow-hidden rounded-panel border border-line bg-line sm:grid-cols-[repeat(3,minmax(0,1fr))] xl:grid-cols-[repeat(6,minmax(0,1fr))]">
+    <dl className="mt-4 grid grid-cols-[repeat(2,minmax(0,1fr))] gap-px overflow-hidden rounded-panel border border-line sm:grid-cols-[repeat(3,minmax(0,1fr))] xl:grid-cols-[repeat(6,minmax(0,1fr))]">
       {items.map(([k, val]) => (
         <div key={k} className="min-w-0 bg-panel px-4 py-3">
           <dt className="text-[12px] font-semibold text-faint">{k}</dt>

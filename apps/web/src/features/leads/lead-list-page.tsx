@@ -338,7 +338,7 @@ function StagePills({
                 p.active
                   ? "border-transparent text-primary-ink"
                   : "border-line bg-panel text-soft hover:border-line-strong hover:text-ink",
-                p.mine && !p.active && "border-accent/40 text-accent",
+                p.mine && !p.active && "border-transparent text-accent",
               )}
             >
               {p.active && (

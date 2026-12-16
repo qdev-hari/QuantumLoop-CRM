@@ -391,7 +391,7 @@ function RenewalCalendar({ search, onMonth }: { search: RenewalSearch; onMonth: 
             </div>
           ))}
         </div>
-        <div className="grid grid-cols-[repeat(7,minmax(0,1fr))] gap-px bg-line">
+        <div className="grid grid-cols-[repeat(7,minmax(0,1fr))] gap-px">
           {Array.from({ length: offset }, (_, i) => (
             <div key={`b${i}`} className="min-h-24 bg-panel" />
           ))}

@@ -38,7 +38,7 @@ export function MenuItem({
   );
 }
 
-export const MenuSeparator = () => <M.Separator className="-mx-1 my-1 h-px bg-line" />;
+export const MenuSeparator = () => <M.Separator className="-mx-1 my-1 h-px" />;
 export const MenuLabel = ({ children }: { children: React.ReactNode }) => (
   <M.Label className="px-2.5 py-1.5 text-[12px] font-semibold text-faint">{children}</M.Label>
 );

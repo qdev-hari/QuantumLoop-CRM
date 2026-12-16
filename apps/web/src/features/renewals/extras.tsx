@@ -111,7 +111,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
 
           {result && (
             <>
-              <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-px overflow-hidden rounded-control border border-line bg-line">
+              <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-px overflow-hidden rounded-control border border-line">
                 <div className="bg-panel p-3">
                   <p className="flex items-center gap-1.5 text-[12.5px] font-semibold text-soft">
                     <CheckCircle2 className="size-4 text-success" aria-hidden /> Ready to import

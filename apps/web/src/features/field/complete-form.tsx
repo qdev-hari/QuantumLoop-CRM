@@ -76,7 +76,7 @@ export function CompleteForm({ detail }: { detail: VisitDetail }) {
   const photoCount = (office ? 1 : 0) + (card ? 1 : 0);
 
   return (
-    <Panel className="border-accent/30">
+    <Panel className="border-transparent">
       <PanelHeader
         title={correcting ? "Correct and resubmit" : "Complete visit"}
         description="These details update the linked lead and contact. Photos are evidence for the manager."

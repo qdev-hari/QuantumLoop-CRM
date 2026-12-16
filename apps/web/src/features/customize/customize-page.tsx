@@ -237,7 +237,7 @@ function InUseDialog({
             </Field>
           ))}
           {inUse.fields.length > 0 && (
-            <div className="rounded-control border border-danger/25 bg-danger-soft p-3 text-[13.5px] text-danger">
+            <div className="rounded-control border border-transparent bg-danger-soft p-3 text-[13.5px] text-danger">
               <p className="font-semibold">This erases what people typed, for good:</p>
               <ul className="mt-1 list-disc pl-5">
                 {inUse.fields.map((f) => (

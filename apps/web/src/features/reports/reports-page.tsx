@@ -192,7 +192,7 @@ function ReportTable({ columns, rows }: { columns: ReportColumn[]; rows: ReportR
   return (
     <div className="max-h-[70dvh] overflow-auto">
       <table className="w-full text-[13px]">
-        <thead className="sticky top-0 z-10 bg-panel shadow-[0_1px_0_var(--line)]">
+        <thead className="sticky top-0 z-10 bg-panel">
           <tr>
             {columns.map((c) => (
               <th

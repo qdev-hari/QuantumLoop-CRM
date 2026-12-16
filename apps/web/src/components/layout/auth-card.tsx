@@ -20,7 +20,7 @@ function ThemeSwitch() {
       className={cn(
         "absolute top-4 right-4 grid size-7 place-items-center rounded-control border text-[13px] leading-none transition-colors",
         "border-line text-faint hover:border-control-line hover:text-ink",
-        "dark:border-white/16 dark:bg-white/10 dark:text-[#dce6f6] dark:hover:border-white/30",
+        " dark:bg-white/10 dark:text-[#dce6f6]",
       )}
     >
       <span aria-hidden>{theme === "dark" ? "☀" : "☾"}</span>
@@ -63,7 +63,7 @@ export function AuthCard({
             <ThemeSwitch />
             <div
               className={cn(
-                "mb-8 flex items-center border-b border-white/75 pr-12 pb-6 dark:border-white/12",
+                "mb-8 flex items-center border-b border-transparent pr-12 pb-6",
                 "max-[520px]:mb-6 max-[520px]:pr-10 max-[520px]:pb-4",
               )}
             >
@@ -121,7 +121,7 @@ export function AuthError({ children }: { children: React.ReactNode }) {
   return (
     <div
       role="alert"
-      className="mb-6 flex gap-2.5 rounded-control border border-danger/25 border-s-[3px] border-s-danger bg-danger-soft px-3.5 py-3 text-[13px] font-semibold leading-[1.45] text-danger"
+      className="mb-6 flex gap-2.5 rounded-control border border-transparent border-s-[3px] border-s-danger bg-danger-soft px-3.5 py-3 text-[13px] font-semibold leading-[1.45] text-danger"
     >
       <AlertCircle className="mt-px size-4 shrink-0" />
       <span>{children}</span>
@@ -143,8 +143,8 @@ export function AuthNote({
     <div
       className={cn(
         "mt-3 flex items-center gap-2 rounded-control border p-3 text-left text-[12px] leading-[1.45]",
-        "border-[#e6e8ec] bg-[#f8f9fb] text-[#687080]",
-        "dark:border-[#272c36] dark:bg-white/[0.025] dark:text-[#8f96a6]",
+        "border-transparent bg-[#f8f9fb] text-[#687080]",
+        " dark:bg-white/[0.025] dark:text-[#8f96a6]",
         className,
       )}
     >

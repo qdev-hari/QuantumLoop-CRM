@@ -333,7 +333,7 @@ function MonthPanel({ m }: { m: ManagerData }) {
   return (
     <Panel>
       <PanelHeader title="This month" description={`All ${names.many} created since the 1st`} />
-      <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-px bg-line">
+      <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-px">
         {[[names.Many, m.month.total, ""], ...m.month.shares.map((x) => [x.label, x.pct, "%"])].map(
           ([label, value, suffix]) => (
             <div key={label as string} className="bg-panel p-4">
@@ -365,7 +365,7 @@ function FieldSalesPanel({ m }: { m: ManagerData }) {
           </Button>
         }
       />
-      <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-px border-b border-line bg-line">
+      <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-px border-b border-line">
         {[
           ["Scheduled today", m.visits.scheduledToday],
           ["Completed today", m.visits.completedToday],

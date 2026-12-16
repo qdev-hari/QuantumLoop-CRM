@@ -242,7 +242,7 @@ export function LeadDetailPage() {
       />
 
       <FadeIn>
-        <Panel className="mb-4 flex flex-wrap gap-px overflow-hidden bg-line">
+        <Panel className="mb-4 flex flex-wrap gap-px overflow-hidden">
           <Fact label="Stage">
             <div className="flex min-w-0 flex-col items-start gap-1">
               <label className="sr-only" htmlFor="quick-stage">

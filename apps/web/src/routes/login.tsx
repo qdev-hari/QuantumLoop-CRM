@@ -75,9 +75,9 @@ function Login() {
         <>
           <a
             href={href}
-            className="group grid min-h-16 w-full grid-cols-[38px_minmax(0,1fr)_auto] items-center gap-3 rounded-control border border-control-line bg-white px-4 py-3 text-[#17191f] no-underline transition-[border-color,transform] duration-150 hover:border-[color-mix(in_srgb,var(--accent)_80%,var(--panel))] active:scale-[0.99] max-[520px]:min-h-[60px] max-[520px]:grid-cols-[36px_minmax(0,1fr)_auto]"
+            className="group grid min-h-16 w-full grid-cols-[38px_minmax(0,1fr)_auto] items-center gap-3 rounded-control border border-control-line bg-white shadow-[0_1px_2px_rgb(22_35_58/0.1),0_2px_10px_rgb(22_35_58/0.1)] px-4 py-3 text-[#17191f] no-underline transition-[border-color,transform] duration-150 hover:border-[color-mix(in_srgb,var(--accent)_80%,var(--panel))] active:scale-[0.99] max-[520px]:min-h-[60px] max-[520px]:grid-cols-[36px_minmax(0,1fr)_auto]"
           >
-            <span className="grid size-[38px] place-items-center rounded-control border border-[#e3e5e9] bg-white max-[520px]:size-9">
+            <span className="grid size-[38px] place-items-center rounded-control border border-transparent bg-white max-[520px]:size-9">
               <GoogleMark />
             </span>
             <span className="flex min-w-0 flex-col gap-0.5 text-left">
@@ -98,7 +98,7 @@ function Login() {
           </AuthNote>
         </>
       ) : data.passwordEnabled ? null : (
-        <p className="rounded-control border border-warning/30 bg-warning-soft px-3.5 py-3 text-[13px] font-semibold leading-[1.45] text-warning">
+        <p className="rounded-control border border-transparent bg-warning-soft px-3.5 py-3 text-[13px] font-semibold leading-[1.45] text-warning">
           Google login is waiting for the client ID and client secret to be configured.
         </p>
       )}
