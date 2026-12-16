@@ -1,5 +1,5 @@
 // Managers set up their CRM here: field names and new fields, stages, dropdown lists, and the company's
-// own name, logo and modules. Changes to leads are kept as a draft until saved, then everyone has them.
+// own name, logo, icon and modules. Changes to leads are kept as a draft until saved, then everyone has them.
 import { MODULE_REQUIRES, type ModuleKey } from "@crm/shared/access";
 import {
   builtIn,
@@ -33,6 +33,7 @@ import { ApiError, api, call, errorMessage, upload } from "@/lib/api";
 import { useOptimistic } from "@/lib/query";
 import { setupQuery } from "@/lib/setup";
 import { cn, plural } from "@/lib/utils";
+import { ICON_BOX, isPicture, LOGO_BOX, PICTURE_TYPES, picturePng } from "./logo-image";
 
 type Tab = "fields" | "stages" | "lists" | "company";
 /** Already columns of the list, so there is nothing to switch on. */
@@ -948,58 +949,57 @@ const companyQuery = {
   queryFn: () => call(api.customize.company.$get()),
 } as const;
 
-/** Shrink a picture to a small PNG, keeping see-through parts. */
-async function smallPng(file: File): Promise<Blob> {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 600 / bitmap.width, 240 / bitmap.height);
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  return new Promise((resolve, reject) =>
-    canvas.toBlob(
-      (b) => (b ? resolve(b) : reject(new Error("The logo could not be prepared."))),
-      "image/png",
-    ),
-  );
-}
+const COMPANY_KEYS = [["customize"], ["me"]];
 
-function CompanyTab() {
-  const { data } = useQuery(companyQuery);
+const PICTURES = {
+  logo: {
+    title: "Logo",
+    description: "On the sign-in page, the menu, invoices and project reports. SVG, PNG, JPEG or WebP.",
+    box: LOGO_BOX,
+    size: "max-h-16 max-w-[220px]",
+    add: "Add a logo",
+    change: "Change logo",
+  },
+  icon: {
+    title: "Icon",
+    description:
+      "A small square mark, at the top of the menu and on the browser tab. SVG, PNG, JPEG or WebP.",
+    box: ICON_BOX,
+    size: "max-h-16 max-w-16",
+    add: "Add an icon",
+    change: "Change icon",
+  },
+} as const;
+
+/** The company's logo or its icon: shown, changed and removed. */
+function PictureSetting({
+  which,
+  url,
+  name,
+}: {
+  which: keyof typeof PICTURES;
+  url: string | null;
+  name: string;
+}) {
+  const { title, description, box, size, add, change } = PICTURES[which];
   const qc = useQueryClient();
   const picker = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState<{ name: string; on: string[] } | null>(null);
-  const refresh = [["customize"], ["me"]];
-  const save = useOptimistic({
-    mutationFn: (v: { name: string; on: string[] }) =>
-      call(api.customize.company.$put({ json: { name: v.name, modules: v.on } })),
-    invalidate: refresh,
-    success: (r) => r.message,
-    onSuccess: () => setForm(null),
-  });
-  const removeLogo = useOptimistic({
-    mutationFn: () => call(api.customize.logo.$delete()),
-    invalidate: refresh,
+  const remove = useOptimistic({
+    mutationFn: () => call(api.customize[which].$delete()),
+    invalidate: COMPANY_KEYS,
     success: (r) => r.message,
   });
-  if (!data) return <Skeleton className="h-64" />;
-  const saved = { name: data.name, on: data.modules.filter((m) => m.on).map((m) => m.key as string) };
-  const value = form ?? saved;
-  const on = new Set(value.on);
-  const needed = new Set(value.on.flatMap((m) => MODULE_REQUIRES[m as ModuleKey] ?? []) as string[]);
-  const groups = [...new Set(data.modules.map((m) => m.group))];
 
   const choose = async (file: File | undefined) => {
     if (!file) return;
-    if (!file.type.startsWith("image/")) return void toast.error("Choose a picture (PNG, JPEG or WebP).");
+    if (!isPicture(file)) return void toast.error("Choose a picture (SVG, PNG, JPEG or WebP).");
     setBusy(true);
     try {
       const body = new FormData();
-      body.set("logo", await smallPng(file), "logo.png");
-      toast.success((await upload<{ message: string }>("/customize/logo", body)).message);
-      for (const queryKey of refresh) qc.invalidateQueries({ queryKey });
+      body.set(which, await picturePng(file, box), `${which}.png`);
+      toast.success((await upload<{ message: string }>(`/customize/${which}`, body)).message);
+      for (const queryKey of COMPANY_KEYS) qc.invalidateQueries({ queryKey });
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
@@ -1008,42 +1008,58 @@ function CompanyTab() {
   };
 
   return (
-    <>
-      <Panel>
-        <PanelHeader
-          title="Logo"
-          description="On the sign-in page, the menu, invoices and project reports."
+    <Panel>
+      <PanelHeader title={title} description={description} />
+      <div className="flex flex-wrap items-center gap-3 p-4">
+        {url && <CompanyLogo src={url} name={name} className={size} />}
+        <input
+          ref={picker}
+          type="file"
+          accept={PICTURE_TYPES}
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden
+          onChange={(e) => {
+            choose(e.target.files?.[0]);
+            e.target.value = "";
+          }}
         />
-        <div className="flex flex-wrap items-center gap-3 p-4">
-          {data.logoUrl && (
-            <CompanyLogo src={data.logoUrl} name={data.name} className="max-h-16 max-w-[220px]" />
-          )}
-          <input
-            ref={picker}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            className="sr-only"
-            tabIndex={-1}
-            aria-hidden
-            onChange={(e) => {
-              choose(e.target.files?.[0]);
-              e.target.value = "";
-            }}
-          />
-          <Button variant="secondary" loading={busy} onClick={() => picker.current?.click()}>
-            <ImagePlus /> {data.logoUrl ? "Change logo" : "Add a logo"}
+        <Button variant="secondary" loading={busy} onClick={() => picker.current?.click()}>
+          <ImagePlus /> {url ? change : add}
+        </Button>
+        {url && (
+          <Button variant="ghost" loading={remove.isPending} onClick={() => remove.mutate(undefined)}>
+            <Trash2 /> Remove
           </Button>
-          {data.logoUrl && (
-            <Button
-              variant="ghost"
-              loading={removeLogo.isPending}
-              onClick={() => removeLogo.mutate(undefined)}
-            >
-              <Trash2 /> Remove
-            </Button>
-          )}
-        </div>
-      </Panel>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+function CompanyTab() {
+  const { data } = useQuery(companyQuery);
+  const [form, setForm] = useState<{ name: string; on: string[] } | null>(null);
+  const save = useOptimistic({
+    mutationFn: (v: { name: string; on: string[] }) =>
+      call(api.customize.company.$put({ json: { name: v.name, modules: v.on } })),
+    invalidate: COMPANY_KEYS,
+    success: (r) => r.message,
+    onSuccess: () => setForm(null),
+  });
+  if (!data) return <Skeleton className="h-64" />;
+  const saved = { name: data.name, on: data.modules.filter((m) => m.on).map((m) => m.key as string) };
+  const value = form ?? saved;
+  const on = new Set(value.on);
+  const needed = new Set(value.on.flatMap((m) => MODULE_REQUIRES[m as ModuleKey] ?? []) as string[]);
+  const groups = [...new Set(data.modules.map((m) => m.group))];
+
+  return (
+    <>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <PictureSetting which="logo" url={data.logoUrl} name={data.name} />
+        <PictureSetting which="icon" url={data.iconUrl} name={data.name} />
+      </div>
       <Panel>
         <PanelHeader
           title="Name and modules"

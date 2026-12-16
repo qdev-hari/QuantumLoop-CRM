@@ -27,7 +27,7 @@ import {
   users,
 } from "../../db/schema";
 import { accessOf } from "../../lib/access";
-import { logActivity } from "../../lib/audit";
+import { changesIn, logActivity } from "../../lib/audit";
 import type { CurrentUser, Viewer } from "../../lib/context";
 import { badRequest, forbidden, notFound } from "../../lib/errors";
 import { broadcast, pushCounts } from "../../lib/realtime";
@@ -87,24 +87,33 @@ export const changed = () =>
 
 export async function getSettings(reader: Tx = db) {
   const [row] = await reader.select().from(attendanceSettings).where(eq(attendanceSettings.id, 1));
-  return { workingDays: row?.workingDays ?? DEFAULT_WORKING_DAYS };
+  return {
+    workingDays: row?.workingDays ?? DEFAULT_WORKING_DAYS,
+    selfieIn: row?.selfieIn ?? false,
+    selfieOut: row?.selfieOut ?? false,
+    location: row?.location ?? false,
+  };
 }
 
-export async function saveSettings(actor: Actor, workingDays: number[]) {
+export type Evidence = { selfieIn: boolean; selfieOut: boolean; location: boolean };
+export async function saveSettings(actor: Actor, workingDays: number[], evidence?: Evidence) {
   const days = [...new Set(workingDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort();
   if (!days.length) throw badRequest("Choose at least one working day.");
+  const old = await getSettings();
   await transaction(async (tx) => {
     await tx
       .insert(attendanceSettings)
-      .values({ id: 1, workingDays: days, updatedAt: new Date() })
+      .values({ id: 1, workingDays: days, ...evidence, updatedAt: new Date() })
       .onConflictDoUpdate({
         target: attendanceSettings.id,
-        set: { workingDays: days, updatedAt: new Date() },
+        set: { workingDays: days, ...evidence, updatedAt: new Date() },
       });
-    await logActivity(tx, actor, "Updated attendance working days", "attendance", null, "", days.join(","));
+    await logActivity(tx, actor, "Updated attendance settings", "attendance", null, "", days.join(","), {
+      ...(changesIn(old, { workingDays: days, ...evidence }) ?? {}),
+    });
     changed();
   });
-  return { workingDays: days };
+  return getSettings();
 }
 
 export async function holidayMap(first: string, last: string, reader: Tx = db) {

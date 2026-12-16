@@ -4,6 +4,8 @@
 // required or hidden but never deleted or given another type. Fields a company adds are kept together
 // in the record's `custom` column. Stages and options have a fixed key that records store and a label
 // people see, so renaming one never touches a record. A stage's `kind` is what the app acts on.
+
+import type { ModuleKey } from "./access";
 import {
   BUDGET_RANGES,
   CALL_OUTCOMES,
@@ -32,6 +34,7 @@ export const FIELD_TYPES = {
   email: "Email",
   link: "Web link",
   person: "Colleague",
+  file: "File",
 } as const;
 export type FieldType = keyof typeof FIELD_TYPES;
 export const hasOptions = (t: FieldType) => t === "choice" || t === "multi_choice";
@@ -82,11 +85,67 @@ export type RecordConfig = {
   stages: StageDef[];
   /** Where a record goes when someone hands its follow-up to a manager; null leaves it. */
   followUpStage: string | null;
-  lists: { lostReasons: Option[]; callOutcomes: Option[] };
+  lists: Record<ListKey, Option[]>;
 };
 
-export const RECORD_TYPES = ["lead"] as const;
+/** Lists that belong to a kind of record rather than to one of its fields. */
+export type ListKey = "lostReasons" | "callOutcomes" | "visitOutcomes" | "failReasons";
+
+export const RECORD_TYPES = ["lead", "case"] as const;
 export type RecordType = (typeof RECORD_TYPES)[number];
+
+/** What differs between kinds of record on the Customise page. */
+export const RECORD_INFO: Record<
+  RecordType,
+  {
+    module: ModuleKey;
+    /** Asked for outside the fields. */
+    always: string;
+    kinds: Record<StageKind, string>;
+    kindHelp: string;
+    lists: Array<{ key: ListKey; label: string; description: string }>;
+    /** Already columns of the list. */
+    listed: string[];
+  }
+> = {
+  lead: {
+    module: "leads",
+    always: "Company and contact name",
+    kinds: { open: "In progress", won: "Finished: won", lost: "Finished: lost" },
+    kindHelp:
+      "“Finished: won” counts towards conversion and can become a project. “Finished: lost” asks for a reason. Neither shows as overdue.",
+    lists: [
+      {
+        key: "lostReasons",
+        label: "Reasons for losing one",
+        description: "Asked when it moves to a lost stage. Leave the list empty to stop asking.",
+      },
+      { key: "callOutcomes", label: "Call outcomes", description: "Offered when someone logs a call." },
+    ],
+    listed: ["interestLevel", "followUpDate", "phone"],
+  },
+  case: {
+    module: "cases",
+    always: "Lender and borrower name",
+    kinds: { open: "In progress", won: "Finished: resolved", lost: "Finished: closed, with a reason" },
+    kindHelp:
+      "Finishing or reopening a case needs the permission to close cases. Its open visits and follow-ups are cancelled.",
+    lists: [
+      {
+        key: "visitOutcomes",
+        label: "Visit outcomes",
+        description: "What the field executive chooses after a completed visit.",
+      },
+      {
+        key: "failReasons",
+        label: "Reasons a visit failed",
+        description: "Asked when a visit could not be completed.",
+      },
+      { key: "lostReasons", label: "Closing reasons", description: "Asked when a case is closed." },
+    ],
+    listed: ["reference", "priority", "amountDue", "area"],
+  },
+};
 export const MAX_HIGHLIGHTS = 3;
 
 const options = (list: readonly string[]): Option[] => list.map((v) => ({ key: v, label: v }));
@@ -281,8 +340,83 @@ export const LEAD_BUILT_INS: BuiltIn[] = [
     hint: "Context for your team",
   },
 ];
+export const CASE_BUILT_INS: BuiltIn[] = [
+  {
+    key: "reference",
+    label: "Bank reference",
+    type: "text",
+    section: "case",
+    hint: "The bank's own case number",
+  },
+  {
+    key: "loanAccount",
+    label: "Loan account",
+    type: "text",
+    section: "case",
+    hint: "Shown as ••••1234 in lists",
+  },
+  {
+    key: "loanCategory",
+    label: "Loan category",
+    type: "choice",
+    section: "case",
+    options: [
+      "Home loan",
+      "Vehicle loan",
+      "Personal loan",
+      "Business loan",
+      "Gold loan",
+      "Agriculture loan",
+      "Credit card",
+      "Other",
+    ],
+  },
+  { key: "priority", label: "Priority", type: "choice", section: "case", options: PRIORITIES },
+  { key: "amountDue", label: "Amount due", type: "money", section: "case" },
+  { key: "bankBranch", label: "Bank branch", type: "text", section: "case" },
+  {
+    key: "mandateRef",
+    label: "Authorisation letter no.",
+    type: "text",
+    section: "case",
+    hint: "The bank's letter allowing these visits",
+  },
+  { key: "phone", label: "Phone", type: "phone", section: "borrower", locked: true },
+  { key: "alternatePhone", label: "Alternate phone", type: "phone", section: "borrower" },
+  {
+    key: "address",
+    label: "Address",
+    type: "text",
+    section: "borrower",
+    hint: "House, street, landmark",
+    locked: true,
+  },
+  { key: "area", label: "District / area", type: "text", section: "borrower" },
+  { key: "alternateAddress", label: "Alternate address", type: "text", section: "borrower" },
+  { key: "guarantorName", label: "Guarantor name", type: "text", section: "borrower" },
+  { key: "guarantorPhone", label: "Guarantor phone", type: "phone", section: "borrower" },
+  {
+    key: "instructions",
+    label: "Instructions",
+    type: "long_text",
+    section: "notes",
+    hint: "What the field executive should know",
+  },
+];
+/** Built-in case fields kept with the borrower, so every case of the same person shares them. */
+export const BORROWER_FIELDS = [
+  "phone",
+  "alternatePhone",
+  "address",
+  "area",
+  "alternateAddress",
+  "guarantorName",
+  "guarantorPhone",
+] as const;
+
 const BUILT_INS: Record<RecordType, Map<string, BuiltIn>> = {
   lead: new Map(LEAD_BUILT_INS.map((b) => [b.key, b])),
+  case: new Map(CASE_BUILT_INS.map((b) => [b.key, b])),
 };
 export const builtIn = (type: RecordType, key: string) => BUILT_INS[type].get(key);
 
@@ -296,8 +430,79 @@ const stage = (key: string, tone: StageTone, kind: StageKind = "open", highlight
   highlight,
 });
 
-/** How leads are set up before a company changes anything. `agency`: the first company's own setup. */
-export function defaultConfig(_type: RecordType, agency: boolean): RecordConfig {
+const fieldsFrom = (list: BuiltIn[], agency: boolean): FieldDef[] =>
+  list.map((b) => ({
+    key: b.key,
+    label: b.label,
+    type: b.type,
+    section: b.section,
+    hint: b.hint ?? "",
+    required: false,
+    hidden: !agency && Boolean(b.agency),
+    inList: false,
+    // The services a web agency sells mean nothing elsewhere.
+    options: options(b.key === "servicesRequired" && !agency ? ["Other"] : (b.options ?? [])),
+    builtIn: true,
+  }));
+
+/** How records are set up before a company changes anything. `agency`: the first company's own setup. */
+export function defaultConfig(type: RecordType, agency: boolean): RecordConfig {
+  return type === "case" ? caseConfig() : leadDefaults(agency);
+}
+
+function caseConfig(): RecordConfig {
+  const managers = { restricted: true };
+  return {
+    names: { one: "Case", many: "Cases" },
+    sections: [
+      { key: "case", label: "Case" },
+      { key: "borrower", label: "Borrower" },
+      { key: "notes", label: "Notes" },
+    ],
+    fields: fieldsFrom(CASE_BUILT_INS, false),
+    stages: [
+      stage("New", "neutral", "open", true),
+      stage("Verification Pending", "orange"),
+      stage("Verified", "blue"),
+      stage("Assigned", "blue"),
+      stage("In Progress", "violet", "open", true),
+      stage("Follow-up Required", "warning", "open", true),
+      { ...stage("On Hold", "neutral"), ...managers },
+      { ...stage("Resolved", "success", "won"), ...managers },
+      { ...stage("Closed", "neutral", "lost"), ...managers },
+    ],
+    followUpStage: "Follow-up Required",
+    lists: {
+      lostReasons: options([
+        "Paid in full",
+        "Settled with the bank",
+        "Returned to the bank",
+        "Borrower cannot be traced",
+        "Other",
+      ]),
+      callOutcomes: [],
+      visitOutcomes: options([
+        "Borrower Contacted",
+        "Address Changed",
+        "Borrower Requested Callback",
+        "Meeting Rescheduled",
+        "Payment Commitment Recorded",
+        "Payment Reported",
+        "Other",
+      ]),
+      failReasons: options([
+        "Borrower unavailable",
+        "Address not found",
+        "Could not get in",
+        "Borrower asked for another time",
+        "Safety concern",
+        "Other",
+      ]),
+    },
+  };
+}
+
+function leadDefaults(agency: boolean): RecordConfig {
   return {
     names: { one: "Lead", many: "Leads" },
     sections: [
@@ -308,19 +513,7 @@ export function defaultConfig(_type: RecordType, agency: boolean): RecordConfig 
       { key: "services", label: "Services required" },
       { key: "notes", label: "Notes" },
     ],
-    fields: LEAD_BUILT_INS.map((b) => ({
-      key: b.key,
-      label: b.label,
-      type: b.type,
-      section: b.section,
-      hint: b.hint ?? "",
-      required: false,
-      hidden: !agency && Boolean(b.agency),
-      inList: false,
-      // The services a web agency sells mean nothing elsewhere.
-      options: options(b.key === "servicesRequired" && !agency ? ["Other"] : (b.options ?? [])),
-      builtIn: true,
-    })),
+    fields: fieldsFrom(LEAD_BUILT_INS, agency),
     stages: [
       stage("New", "neutral"),
       stage("Attempted", "neutral"),
@@ -334,19 +527,27 @@ export function defaultConfig(_type: RecordType, agency: boolean): RecordConfig 
       stage("Lost", "neutral", "lost"),
     ],
     followUpStage: "Follow Up",
-    lists: { lostReasons: options(LOST_REASONS), callOutcomes: options(CALL_OUTCOMES) },
+    lists: {
+      lostReasons: options(LOST_REASONS),
+      callOutcomes: options(CALL_OUTCOMES),
+      visitOutcomes: [],
+      failReasons: [],
+    },
   };
 }
 
 /** A saved setup, with built-in fields added by a later release (hidden until someone wants them). */
 export function withNewBuiltIns(type: RecordType, saved: RecordConfig, agency: boolean): RecordConfig {
   const have = new Set(saved.fields.map((f) => f.key));
-  const added = defaultConfig(type, agency).fields.filter((f) => !have.has(f.key));
-  if (!added.length) return saved;
+  const fresh = defaultConfig(type, agency);
+  const added = fresh.fields.filter((f) => !have.has(f.key));
+  const lists = { ...fresh.lists, ...saved.lists };
+  if (!added.length) return { ...saved, lists };
   const fallback = saved.sections[0]!.key;
   const known = new Set(saved.sections.map((s) => s.key));
   return {
     ...saved,
+    lists,
     fields: [
       ...saved.fields,
       ...added.map((f) => ({ ...f, hidden: true, section: known.has(f.section) ? f.section : fallback })),
@@ -404,7 +605,9 @@ export const movesFrom = (c: RecordConfig, from: string, who: { manager: boolean
 
 // ---------- values ----------
 
-export type FieldValue = string | number | boolean | string[] | null;
+/** An uploaded file: its id, and its name for showing. */
+export type FileValue = { id: number; name: string };
+export type FieldValue = string | number | boolean | string[] | FileValue | null;
 export type CustomValues = Record<string, FieldValue>;
 
 export const isBlank = (v: unknown) =>
@@ -492,6 +695,13 @@ export function cleanValue(
       const n = Number(text);
       return Number.isInteger(n) && n > 0 ? { value: n } : problem("choose a colleague.");
     }
+    case "file": {
+      const id = Number((text as Partial<FileValue>).id);
+      // The server checks whose file it is and puts in its real name.
+      return Number.isInteger(id) && id > 0
+        ? { value: { id, name: String((text as FileValue).name ?? "").slice(0, 200) } }
+        : problem("choose the file again.");
+    }
     case "email": {
       const s = String(text);
       return /^[^\s@]+@[^\s@]+$/.test(s) && s.length <= 300 ? { value: s } : problem("enter a valid email.");
@@ -523,8 +733,72 @@ export function showValue(
   if (f.type === "choice") return optionLabel(f.options, String(value));
   if (f.type === "multi_choice")
     return (Array.isArray(value) ? value : [value]).map((v) => optionLabel(f.options, String(v))).join(", ");
+  if (f.type === "file") return (value as FileValue).name;
   if (f.type === "person") return person(Number(value)) ?? "Former colleague";
   if (f.type === "money") return `₹${Number(value).toLocaleString("en-IN")}`;
   if (f.type === "number") return Number(value).toLocaleString("en-IN");
   return String(value);
 }
+
+// ---------- cases ----------
+
+export const caseNumber = (id: number) => `C-${String(id).padStart(6, "0")}`;
+
+/** "••••1234": enough to tell accounts apart. Short values are hidden whole. */
+export function maskAccount(value: string | null | undefined) {
+  const v = (value ?? "").trim();
+  return v && `••••${v.length > 6 ? v.slice(-4) : ""}`;
+}
+
+export type VisitRules = {
+  /** When borrowers may be contacted, IST "HH:MM". Outside it a visit needs a reason. */
+  windowFrom: string;
+  windowTo: string;
+  /** Further than this from the borrower's saved place is a mismatch. */
+  mismatchMetres: number;
+  /** Days before the first visit that the borrower must have been told about the agency; 0: not checked. */
+  noticeDays: number;
+};
+export const DEFAULT_VISIT_RULES: VisitRules = {
+  windowFrom: "08:00",
+  windowTo: "19:00",
+  mismatchMetres: 200,
+  noticeDays: 0,
+};
+/** A reading vaguer than this says little about where someone is. */
+export const WEAK_GPS_METRES = 100;
+
+/** How a fetched location compares with the borrower's saved place. A signal to look at, never proof. */
+export const PLACE_CHECKS = {
+  match: "At the address",
+  far: "Away from the address",
+  weak: "Weak GPS",
+  no_pin: "Address has no saved place yet",
+  none: "No location",
+} as const;
+export type PlaceCheck = keyof typeof PLACE_CHECKS;
+
+/** Metres between two points on the ground (haversine). */
+export function metresBetween(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const rad = Math.PI / 180;
+  const h =
+    Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 +
+    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lng - a.lng) * rad) / 2) ** 2;
+  return Math.round(2 * 6_371_000 * Math.asin(Math.min(1, Math.sqrt(h))));
+}
+
+export function checkPlace(
+  fix: { lat: number; lng: number; accuracy: number } | null,
+  pin: { lat: number; lng: number } | null,
+  limit: number,
+): { check: PlaceCheck; metres: number | null } {
+  if (!fix) return { check: "none", metres: null };
+  const metres = pin && metresBetween(fix, pin);
+  if (fix.accuracy > WEAK_GPS_METRES) return { check: "weak", metres };
+  if (metres === null) return { check: "no_pin", metres };
+  // The reading may be off by its own accuracy, so that much is given away.
+  return { check: metres - fix.accuracy > limit ? "far" : "match", metres };
+}
+
+export const metresLabel = (m: number) =>
+  m < 1000 ? `${m} m` : `${(m / 1000).toFixed(m < 10_000 ? 1 : 0)} km`;

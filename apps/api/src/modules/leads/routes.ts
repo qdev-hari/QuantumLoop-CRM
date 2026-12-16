@@ -307,7 +307,7 @@ export const leadsRoutes = router()
       "Called twice, interested",
       "Budget confirmed",
     ];
-    const own = config.fields.filter((f) => !f.builtIn && !f.hidden);
+    const own = config.fields.filter((f) => !f.builtIn && !f.hidden && f.type !== "file");
     const fieldOf = (header: string) =>
       findField(
         config,
@@ -384,7 +384,7 @@ export const leadsRoutes = router()
     const people = new Map(
       (await db.select({ id: users.id, name: users.name }).from(users)).map((u) => [u.id, u.name]),
     );
-    const own = config.fields.filter((f) => !f.builtIn && !f.hidden);
+    const own = config.fields.filter((f) => !f.builtIn && !f.hidden && f.type !== "file");
     // Built-in columns keep their names, so spreadsheets made from this file keep working.
     const text = (key: string, value: string | null) => {
       const f = findField(config, key);

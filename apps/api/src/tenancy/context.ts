@@ -23,6 +23,8 @@ export type Tenant = {
   planModules: ModuleKey[];
   /** Its own logo: a file in its branding folder. */
   logo: string | null;
+  /** The small square one, for the menu rail and the browser tab. In the same folder. */
+  icon: string | null;
   maxUsers: number | null;
   /** When set, only Google accounts on this email domain can sign in. */
   emailDomain: string | null;

@@ -10,11 +10,13 @@ import { attendanceRoutes } from "./modules/attendance/routes";
 import { branchesRoutes } from "./modules/branches/routes";
 import { calendarRoutes } from "./modules/calendar/routes";
 import { syncAfterChanges } from "./modules/calendar/sync";
+import { casesRoutes } from "./modules/cases/routes";
 import { chatRoutes } from "./modules/chat/routes";
 import { companiesRoutes, contactsRoutes } from "./modules/companies/routes";
 import { customizeRoutes } from "./modules/customize/routes";
 import { dashboardRoutes } from "./modules/dashboard/routes";
 import { fieldRoutes } from "./modules/field/routes";
+import { filesRoutes } from "./modules/files/routes";
 import { invoicesRoutes, settingsRoutes } from "./modules/invoices/routes";
 import { leadsRoutes } from "./modules/leads/routes";
 import { liveRoutes } from "./modules/notifications/routes";
@@ -41,6 +43,7 @@ const protectedApi = new Hono<AppEnv>()
   .use("/contacts/*", requireModule("companies"))
   .use("/activity/*", requireModule("activity_logs"))
   .use("/field/*", requireModule("field_visits"))
+  .use("/cases/*", requireModule("cases"))
   .use("/invoices/*", requireModule("invoices"))
   .use("/settings/*", requireModule("invoice_settings"))
   .use("/projects/*", requireModule("projects"))
@@ -63,6 +66,8 @@ const protectedApi = new Hono<AppEnv>()
   .route("/search", searchRoutes)
   .route("/activity", activityRoutes)
   .route("/field", fieldRoutes)
+  .route("/cases", casesRoutes)
+  .route("/files", filesRoutes)
   .route("/invoices", invoicesRoutes)
   .route("/settings", settingsRoutes)
   .route("/projects", projectsRoutes)

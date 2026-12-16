@@ -31,6 +31,7 @@ export const tenants = pgTable(
     // The company's own choices, within what its plan allows (modules/customize).
     displayName: text("display_name"),
     logo: text("logo"),
+    icon: text("icon"),
     modulesOff: text("modules_off").array().notNull().default(sql`'{}'::text[]`),
     maxUsers: integer("max_users"),
     emailDomain: text("email_domain"),

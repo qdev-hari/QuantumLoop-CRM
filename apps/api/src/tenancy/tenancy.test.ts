@@ -388,7 +388,7 @@ describe("each company's own setup", () => {
     expect((await ask(origin(t), "/api/leads", { cookie })).status).toBe(200);
   });
 
-  test("a logo is a real picture and belongs to one company", async () => {
+  test.each(["logo", "icon"])("a company's %s is a real picture and belongs to it alone", async (which) => {
     const t = companies.acme!;
     const cookie = await signInAs(t);
     const png = Uint8Array.from(
@@ -399,9 +399,9 @@ describe("each company's own setup", () => {
     );
     const send = (bytes: Uint8Array<ArrayBuffer>) => {
       const form = new FormData();
-      form.set("logo", new File([bytes], "logo.png"));
+      form.set(which, new File([bytes], "picture.png"));
       const base = origin(t);
-      return server.request(`${base}/api/customize/logo`, {
+      return server.request(`${base}/api/customize/${which}`, {
         method: "POST",
         headers: { host: new URL(base).host, origin: base, cookie },
         body: form,
@@ -410,12 +410,14 @@ describe("each company's own setup", () => {
     expect((await send(new TextEncoder().encode("<svg onload=alert(1)>"))).status).toBe(400);
     expect((await send(png)).status).toBe(200);
     const { company } = await (await ask(origin(t), "/api/auth/me")).json();
-    const logo = await ask(origin(t), company.logoUrl); // no sign-in needed
-    expect(logo.headers.get("content-type")).toBe("image/png");
-    expect((await ask(origin(companies.zenith!), company.logoUrl)).status).toBe(404);
+    const url = company[`${which}Url`];
+    expect(company[which === "logo" ? "iconUrl" : "logoUrl"]).toBeNull();
+    const picture = await ask(origin(t), url); // no sign-in needed
+    expect(picture.headers.get("content-type")).toBe("image/png");
+    expect((await ask(origin(companies.zenith!), url)).status).toBe(404);
     expect((await ask(origin(t), "/api/auth/logo/..%2F..%2Favatars%2F1.webp")).status).toBe(404);
-    expect((await ask(origin(t), "/api/customize/logo", { cookie, method: "DELETE" })).status).toBe(200);
-    expect((await ask(origin(t), company.logoUrl)).status).toBe(404);
+    expect((await ask(origin(t), `/api/customize/${which}`, { cookie, method: "DELETE" })).status).toBe(200);
+    expect((await ask(origin(t), url)).status).toBe(404);
   });
 });
 

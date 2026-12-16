@@ -50,3 +50,13 @@ export const seenIn = (viewer: Viewer, module: ModuleKey, reader: Tx = db) =>
   idsIn(viewer, viewer.grants.see[module], reader);
 export const allowedFor = async (viewer: Viewer, permission: PermissionKey, reader: Tx = db): Promise<Ids> =>
   viewer.grants.can[permission] ? idsIn(viewer, viewer.grants.can[permission], reader) : new Set<number>();
+
+/**
+ * Whom someone may give a task to. People split into branches stay with their own branches and whoever
+ * their role reaches; without branches it is anyone, as it always was.
+ */
+export async function assignableTo(viewer: Viewer, reader: Tx = db): Promise<Ids> {
+  if (viewer.role === "manager" || !viewer.branchIds.length) return null;
+  const [near, reached] = [await idsIn(viewer, "branch", reader), await seenIn(viewer, "tasks", reader)];
+  return near && reached && new Set([...near, ...reached]);
+}

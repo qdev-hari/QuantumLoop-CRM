@@ -25,6 +25,7 @@ import { badRequest, found, notFound } from "../../lib/errors";
 import { sameText } from "../../lib/sqlx";
 import { transaction } from "../../lib/tx";
 import { cleanBuiltIn, cleanCustom, leadConfig } from "../customize/service";
+import { tieFiles } from "../files/service";
 import { visibleLeads } from "./policy";
 
 export async function getVisibleLead(tx: Tx, user: CurrentUser, id: number) {
@@ -96,11 +97,12 @@ export async function cleanLeadFields(
   config: RecordConfig,
   f: LeadFields,
   existing?: typeof leads.$inferSelect,
+  me?: Pick<CurrentUser, "id">,
 ) {
   if (f.followUpDate && !isIsoDate(f.followUpDate)) throw badRequest("Enter a valid follow-up date.");
   const { custom, ...builtIns } = f;
   const set = cleanBuiltIn("lead", config, builtIns, existing) as Omit<LeadFields, "custom">;
-  const customValues = await cleanCustom(tx, config, custom, existing?.custom);
+  const customValues = await cleanCustom(tx, config, custom, existing?.custom, me && { me, type: "lead" });
   return { ...set, followUpDate: set.followUpDate || null, custom: customValues };
 }
 
@@ -141,7 +143,7 @@ export async function addLead(user: CurrentUser, input: AddLeadInput) {
     const config = await leadConfig(tx);
     const { companyId: _c, companyName: _n, contactId: _i, contactName: _t, ...rest } = input;
     const { phone: givenPhone, email: givenEmail, source, gbpLink, ...editable } = rest;
-    const fields = await cleanLeadFields(tx, config, editable);
+    const fields = await cleanLeadFields(tx, config, editable, undefined, user);
     const extra = cleanBuiltIn(
       "lead",
       config,
@@ -298,6 +300,7 @@ export async function addLead(user: CurrentUser, input: AddLeadInput) {
         })
         .returning({ id: leads.id })
     )[0]!;
+    await tieFiles(tx, "lead", lead.id, config, fields.custom);
     await logLeadEvent(tx, user, lead.id, "Lead Created");
     await logActivity(tx, user, "Lead Created", "lead", lead.id, contactName, `Company: ${company.name}`);
     return { id: lead.id, reused: false, message: `${config.names.one} for '${contactName}' added.` };
@@ -319,12 +322,13 @@ export async function updateLead(
     if (problem) throw badRequest(problem, { stage: problem });
     const lostReason = lostReasonFor(config, stage, input.lostReason, lead.lostReason);
     const { stage: _s, lostReason: _r, ...editable } = input;
-    const fields = await cleanLeadFields(tx, config, editable, lead);
+    const fields = await cleanLeadFields(tx, config, editable, lead, user);
     assertRequired(config, fields, false);
     await tx
       .update(leads)
       .set({ ...fields, stage, lostReason, updatedAt: new Date() })
       .where(eq(leads.id, id));
+    await tieFiles(tx, "lead", id, config, fields.custom);
     if (stage !== lead.stage) {
       const why = lostReason ? ` (${optionLabel(config.lists.lostReasons, lostReason)})` : "";
       const detail = `${stageLabel(config, lead.stage)} → ${stageLabel(config, stage)}${why}`;
@@ -388,7 +392,8 @@ export async function importLeads(user: CurrentUser, rows: Array<Record<string, 
     let imported = 0;
     const config = await leadConfig(tx);
     const shown = config.fields.filter((f) => !f.hidden);
-    const own = shown.filter((f) => !f.builtIn);
+    // A file cannot travel in a spreadsheet cell.
+    const own = shown.filter((f) => !f.builtIn && f.type !== "file");
     // A colleague is written by name or email in a spreadsheet.
     const people = own.some((f) => f.type === "person")
       ? await tx

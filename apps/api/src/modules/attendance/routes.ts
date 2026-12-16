@@ -1,14 +1,26 @@
 // Attendance API (mounted at /api/attendance, behind the Attendance module).
 import { ATTENDANCE_MODES, LEAVE_TYPES, WFH_DECISIONS } from "@crm/shared/attendance";
 import { todayIst } from "@crm/shared/time";
+import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { managerOnly, overseesIn, requirePermission } from "../../auth/middleware";
 import { db } from "../../db/client";
 import { logActivity } from "../../lib/audit";
 import { router } from "../../lib/context";
-import { forbidden } from "../../lib/errors";
+import { AppError, badRequest, forbidden } from "../../lib/errors";
 import { allowedFor, both, seenIn, within } from "../../lib/scope";
+import { storage } from "../../lib/storage";
 import { idParam, v } from "../../lib/validate";
+import {
+  PHOTO_MAX_BYTES,
+  punch,
+  punchesOn,
+  punchesToReview,
+  punchPhoto,
+  punchPhotoKey,
+  refuseWithoutEvidence,
+  reviewPunch,
+} from "./evidence";
 import { registerWorkbook } from "./export";
 import {
   cancelRequest,
@@ -55,10 +67,66 @@ const decides = requirePermission("attendance.approve");
 export const attendanceRoutes = router()
   // ---- everyone: their own attendance ----
   .get("/today", async (c) => c.json(await myToday(c.get("user").id)))
-  .post("/punch-in", v("json", mode), async (c) =>
-    c.json(await punchIn(c.get("user"), c.req.valid("json").mode)),
+  .post("/punch-in", v("json", mode), async (c) => {
+    await refuseWithoutEvidence("in");
+    return c.json(await punchIn(c.get("user"), c.req.valid("json").mode));
+  })
+  .post("/punch-out", async (c) => {
+    await refuseWithoutEvidence("out");
+    return c.json(await punchOut(c.get("user")));
+  })
+  // With a selfie and location, as a form: kind, mode, photo, lat, lng, accuracy, note.
+  .post(
+    "/punch",
+    bodyLimit({
+      maxSize: PHOTO_MAX_BYTES + 64 * 1024,
+      onError: () => {
+        throw new AppError(413, "That photo is too large.");
+      },
+    }),
+    async (c) => {
+      const form = await c.req.formData();
+      const text = (k: string) => String(form.get(k) ?? "");
+      const fields = z
+        .object({ kind: z.enum(["in", "out"]), mode: z.enum(ATTENDANCE_MODES) })
+        .safeParse({ kind: text("kind"), mode: text("mode") || "office" });
+      if (!fields.success) throw badRequest("Try punching again.");
+      const photo = form.get("photo");
+      return c.json(
+        await punch(c.get("user"), {
+          ...fields.data,
+          photo: photo instanceof File && photo.size ? new Uint8Array(await photo.arrayBuffer()) : null,
+          fix: text("lat")
+            ? { lat: Number(text("lat")), lng: Number(text("lng")), accuracy: Number(text("accuracy")) }
+            : null,
+          note: text("note"),
+        }),
+      );
+    },
   )
-  .post("/punch-out", async (c) => c.json(await punchOut(c.get("user"))))
+  .get(
+    "/punches",
+    v("query", z.object({ day: z.string().max(10), userId: z.coerce.number().int().positive().optional() })),
+    async (c) => {
+      const me = c.get("user");
+      const q = c.req.valid("query");
+      const userId = q.userId ?? me.id;
+      if (userId !== me.id && !within(await seenIn(me, "attendance"), userId))
+        throw forbidden("Only their managers can see other people's attendance.");
+      return c.json({ punches: await punchesOn(userId, q.day) });
+    },
+  )
+  .get("/punches/:id/photo", v("param", idParam), async (c) => {
+    const me = c.get("user");
+    const file = await punchPhoto(c.req.valid("param").id, me.id, await seenIn(me, "attendance"));
+    return new Response(storage.file(punchPhotoKey(file)), {
+      headers: {
+        "Content-Type": file.endsWith(".webp") ? "image/webp" : "image/jpeg",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
+      },
+    });
+  })
   .post("/mode", v("json", mode), async (c) =>
     c.json(await switchMode(c.get("user"), c.req.valid("json").mode)),
   )
@@ -125,7 +193,11 @@ export const attendanceRoutes = router()
   )
   .get("/approvals", decides, async (c) => {
     const only = await allowedFor(c.get("user"), "attendance.approve");
-    return c.json({ items: await pendingApprovals(only), requests: await pendingRequests(only) });
+    return c.json({
+      items: await pendingApprovals(only),
+      requests: await pendingRequests(only),
+      punches: await punchesToReview(only),
+    });
   })
   .get("/summary", sees, async (c) => {
     const me = c.get("user");
@@ -223,6 +295,23 @@ export const attendanceRoutes = router()
       return c.json({ ok: true, message: "Times corrected." });
     },
   )
+  .post(
+    "/punches/:id/review",
+    decides,
+    v("param", idParam),
+    v("json", z.object({ note: z.string().max(500).default("") })),
+    async (c) => {
+      const me = c.get("user");
+      await reviewPunch(
+        me,
+        c.req.valid("param").id,
+        c.req.valid("json").note,
+        await allowedFor(me, "attendance.approve"),
+      );
+      return c.json({ ok: true, message: "Marked as looked at." });
+    },
+  )
+
   // ---- the whole company: managers ----
   .post("/holidays", managerOnly, v("json", holiday), async (c) =>
     c.json({ holiday: await addHoliday(c.get("user"), c.req.valid("json")), message: "Holiday added." }),
@@ -240,7 +329,18 @@ export const attendanceRoutes = router()
   .put(
     "/settings",
     managerOnly,
-    v("json", z.object({ workingDays: z.array(z.number().int().min(0).max(6)).max(7) })),
+    v(
+      "json",
+      z.object({
+        workingDays: z.array(z.number().int().min(0).max(6)).max(7),
+        evidence: z
+          .object({ selfieIn: z.boolean(), selfieOut: z.boolean(), location: z.boolean() })
+          .optional(),
+      }),
+    ),
     async (c) =>
-      c.json({ ...(await saveSettings(c.get("user"), c.req.valid("json").workingDays)), message: "Saved." }),
+      c.json({
+        ...(await saveSettings(c.get("user"), c.req.valid("json").workingDays, c.req.valid("json").evidence)),
+        message: "Saved.",
+      }),
   );

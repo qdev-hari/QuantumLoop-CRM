@@ -9,6 +9,7 @@ import {
   FIELD_TYPES,
   type FieldDef,
   type FieldType,
+  type FileValue,
   hasOptions,
   isBlank,
   MAX_HIGHLIGHTS,
@@ -24,7 +25,7 @@ import {
 import { eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, type Tx } from "../../db/client";
-import { leads, recordSettings, users } from "../../db/schema";
+import { cases, leads, recordSettings, users } from "../../db/schema";
 import { changesIn, logActivity } from "../../lib/audit";
 import type { CurrentUser } from "../../lib/context";
 import { badRequest, conflict } from "../../lib/errors";
@@ -32,9 +33,10 @@ import { broadcast } from "../../lib/realtime";
 import { countInt } from "../../lib/sqlx";
 import { afterCommit, transaction } from "../../lib/tx";
 import { currentTenant } from "../../tenancy/context";
+import { fileValue } from "../files/service";
 
 /** The table each kind of record lives in. */
-const TABLES = { lead: leads } as const;
+const TABLES = { lead: leads, case: cases } as const;
 
 export async function loadConfig(type: RecordType, reader: Tx = db) {
   const agency = currentTenant().isPrimary;
@@ -44,6 +46,7 @@ export async function loadConfig(type: RecordType, reader: Tx = db) {
     : { version: 0, config: defaultConfig(type, agency) };
 }
 export const leadConfig = async (reader: Tx = db) => (await loadConfig("lead", reader)).config;
+export const caseConfig = async (reader: Tx = db) => (await loadConfig("case", reader)).config;
 
 // ---------- saving ----------
 
@@ -90,7 +93,12 @@ export const configInput = z.object({
     .min(1, "Keep at least one stage.")
     .max(40, "Use at most 40 stages."),
   followUpStage: key.nullable(),
-  lists: z.object({ lostReasons: optionList, callOutcomes: optionList }),
+  lists: z.object({
+    lostReasons: optionList.default([]),
+    callOutcomes: optionList.default([]),
+    visitOutcomes: optionList.default([]),
+    failReasons: optionList.default([]),
+  }),
 });
 export type ConfigInput = z.infer<typeof configInput>;
 
@@ -221,6 +229,8 @@ export function applyInput(type: RecordType, old: RecordConfig, input: ConfigInp
     lists: {
       lostReasons: mergeOptions(old.lists.lostReasons, input.lists.lostReasons, "lost reasons"),
       callOutcomes: mergeOptions(old.lists.callOutcomes, input.lists.callOutcomes, "call outcomes"),
+      visitOutcomes: mergeOptions(old.lists.visitOutcomes, input.lists.visitOutcomes, "visit outcomes"),
+      failReasons: mergeOptions(old.lists.failReasons, input.lists.failReasons, "reasons a visit failed"),
     },
   };
   return {
@@ -250,6 +260,8 @@ function describe(old: RecordConfig, now: RecordConfig) {
       .join(", "),
     lostReasons: names(c.lists.lostReasons),
     callOutcomes: names(c.lists.callOutcomes),
+    visitOutcomes: names(c.lists.visitOutcomes),
+    failReasons: names(c.lists.failReasons),
     ...Object.fromEntries(c.fields.map((f) => [`Field ${f.key}`, field(f)])),
   });
   return changesIn(flat(old), {
@@ -327,7 +339,9 @@ export async function saveConfig(
       ];
       await logActivity(tx, me, "Setup Changed", type, null, config.names.many, notes.join("; "), changes);
     }
-    afterCommit(() => broadcast({ type: "invalidate", keys: ["customize", "leads", "lead", "dashboard"] }));
+    afterCommit(() =>
+      broadcast({ type: "invalidate", keys: ["customize", "leads", "lead", "cases", "dashboard"] }),
+    );
     return { version: version + 1, config };
   });
 }
@@ -343,6 +357,8 @@ export async function cleanCustom(
   config: RecordConfig,
   input: Record<string, unknown> | undefined,
   existing: CustomValues = {},
+  /** Who is saving, for files they have just uploaded. Spreadsheets have none. */
+  files?: { me: Pick<CurrentUser, "id">; type: RecordType },
 ): Promise<CustomValues> {
   const out = { ...existing };
   if (!input) return out;
@@ -363,7 +379,14 @@ export async function cleanCustom(
           throw badRequest(message, { [f.key]: message });
         }
       }
-      out[f.key] = r.value;
+      if (f.type === "file" && (r.value as FileValue).id !== (had as FileValue | null)?.id) {
+        const file = files && (await fileValue(tx, files.me, files.type, (r.value as FileValue).id));
+        if (!file) {
+          const message = `${f.label}: upload the file again.`;
+          throw badRequest(message, { [f.key]: message });
+        }
+        out[f.key] = file;
+      } else out[f.key] = f.type === "file" ? had : r.value;
     }
   }
   return out;
@@ -387,6 +410,12 @@ export function cleanBuiltIn(
     }
     if (!applies(type, f, (k) => values[k])) {
       out[f.key] = blank;
+      continue;
+    }
+    if (f.type === "money" || f.type === "number") {
+      const r = cleanValue(f, values[f.key]);
+      if ("problem" in r) throw badRequest(r.problem, { [f.key]: r.problem });
+      out[f.key] = r.value;
       continue;
     }
     if (hasOptions(f.type) && !isBlank(values[f.key])) {

@@ -15,6 +15,23 @@ function Root() {
   useEffect(() => {
     if (company && !company.logo) document.title = company.name;
   }, [company]);
+  const icon = company?.iconUrl;
+  useEffect(() => {
+    if (!icon) return;
+    const link = Object.assign(document.createElement("link"), {
+      rel: "icon",
+      type: "image/png",
+      href: icon,
+    });
+    // Browsers choose among several, so the app's own step aside while the company's is there.
+    const own = [...document.head.querySelectorAll('link[rel="icon"]')];
+    for (const el of own) el.remove();
+    document.head.append(link);
+    return () => {
+      link.remove();
+      document.head.append(...own);
+    };
+  }, [icon]);
   return (
     <TipProvider>
       <Outlet />

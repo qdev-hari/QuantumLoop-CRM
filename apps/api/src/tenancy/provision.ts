@@ -53,6 +53,8 @@ export async function prepareControl() {
       dbName: primaryDbName(),
       domain,
       modules: [...MODULE_KEYS],
+      // Not something it does; a manager can switch it on under Customise.
+      modulesOff: ["cases"],
     });
   else if (primary.domain !== domain)
     await control.update(tenants).set({ domain, updatedAt: new Date() }).where(eq(tenants.id, primary.id));

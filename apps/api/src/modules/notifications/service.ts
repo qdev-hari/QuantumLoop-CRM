@@ -29,6 +29,7 @@ export async function liveCounts(
     tasks: number;
     leads: number;
     renewals: number;
+    cases: number;
     chat_cursor: number;
     note_cursor: number;
     reminders: number;
@@ -41,7 +42,8 @@ export async function liveCounts(
         + (SELECT count(*)::int FROM ${chatGroupMembers} gm JOIN ${chatMessages} m ON m.group_id = gm.group_id
             WHERE gm.user_id = ${userId} AND m.id > gm.last_read_id AND m.sender_id <> ${userId}) AS chat,
       (SELECT count(*)::int FROM ${notifications} WHERE user_id = ${userId} AND read_at IS NULL AND lead_id IS NULL AND renewal_id IS NULL
-         AND kind NOT LIKE 'attendance%') AS tasks,
+         AND kind NOT LIKE 'attendance%' AND case_id IS NULL) AS tasks,
+      (SELECT count(*)::int FROM ${notifications} WHERE user_id = ${userId} AND read_at IS NULL AND case_id IS NOT NULL) AS cases,
       (SELECT count(*)::int FROM ${notifications} WHERE user_id = ${userId} AND read_at IS NULL AND renewal_id IS NOT NULL) AS renewals,
       (SELECT count(*)::int FROM ${notifications} WHERE user_id = ${userId} AND read_at IS NULL AND lead_id IS NOT NULL) AS leads,
       (SELECT coalesce(max(id), 0)::int FROM ${chatMessages} WHERE recipient_id = ${userId}
@@ -70,9 +72,10 @@ export async function liveCounts(
     tasks: r.tasks,
     leads: r.leads,
     renewals: r.renewals,
+    cases: r.cases,
     // "all" deliberately leaves out lead notifications, as in Flask (SPEC 13.3). Attendance items
     // waiting for a manager sit in Workspace, so they count.
-    all: r.chat + r.tasks + r.renewals + attendance,
+    all: r.chat + r.tasks + r.renewals + r.cases + attendance,
     remindersDue: r.reminders,
     attendance,
     remindersUrl: r.reminders && first ? `/reminders?day=${first}` : null,
@@ -125,6 +128,7 @@ export async function liveState(userId: number, chatAfter: number, noteAfter: nu
             id: notifications.id,
             task: notifications.taskId,
             lead: notifications.leadId,
+            case: notifications.caseId,
             title: notifications.title,
             body: notifications.body,
           })
@@ -153,6 +157,7 @@ export async function notify(
     taskId?: number | null;
     leadId?: number | null;
     renewalId?: number | null;
+    caseId?: number | null;
     actorId?: number | null;
     dueOn?: string | null;
   },
@@ -173,6 +178,7 @@ export async function notify(
           task: row.taskId,
           lead: row.leadId,
           renewal: row.renewalId,
+          case: row.caseId,
           title: row.title,
           body: row.body,
         },
@@ -230,11 +236,17 @@ export async function notifyTaskComment(
   }
 }
 
-/** Mark a user's unread notifications about a task or lead as read. */
-export async function markRead(tx: Tx, userId: number, target: { taskId?: number; leadId?: number }) {
+/** Mark a user's unread notifications about a task, lead or case as read. */
+export async function markRead(
+  tx: Tx,
+  userId: number,
+  target: { taskId?: number; leadId?: number; caseId?: number },
+) {
   const cond = target.taskId
     ? eq(notifications.taskId, target.taskId)
-    : eq(notifications.leadId, target.leadId!);
+    : target.caseId
+      ? eq(notifications.caseId, target.caseId)
+      : eq(notifications.leadId, target.leadId!);
   const rows = await tx
     .update(notifications)
     .set({ readAt: new Date() })
@@ -305,6 +317,7 @@ export async function recentNotifications(userId: number) {
       taskId: notifications.taskId,
       leadId: notifications.leadId,
       renewalId: notifications.renewalId,
+      caseId: notifications.caseId,
       createdAt: notifications.createdAt,
       readAt: notifications.readAt,
     })

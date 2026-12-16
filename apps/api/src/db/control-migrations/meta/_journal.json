@@ -15,6 +15,20 @@
       "when": 1797419909176,
       "tag": "0001_company_choices",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797421049113,
+      "tag": "0002_cases_off",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797421440470,
+      "tag": "0003_company_icon",
+      "breakpoints": true
     }
   ]
 }

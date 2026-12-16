@@ -30,5 +30,9 @@ const { prepareControl, migrateAll } = await import("../tenancy/provision");
 const { setTestTenant } = await import("../tenancy/context");
 const failed = await migrateAll(() => {});
 if (failed.length) throw new Error(`Migrations failed for ${failed.join(", ")}`);
+const { control } = await import("../tenancy/registry");
+const { tenants } = await import("../tenancy/schema");
+const { eq } = await import("drizzle-orm");
+await control.update(tenants).set({ modulesOff: [] }).where(eq(tenants.isPrimary, true));
 // Tests that query the database directly do it as the first company, at http://localhost.
 setTestTenant((await prepareControl()).find((t) => t.isPrimary)!);

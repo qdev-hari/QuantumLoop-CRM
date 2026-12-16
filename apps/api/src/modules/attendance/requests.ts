@@ -9,7 +9,7 @@ import {
 import { addDays, daysBetween, todayIst } from "@crm/shared/time";
 import { and, asc, desc, sql as dsql, eq, gte, inArray, lte } from "drizzle-orm";
 import { db, type Tx } from "../../db/client";
-import { attendanceDays, attendanceRequests, users } from "../../db/schema";
+import { attendanceDays, attendancePunches, attendanceRequests, users } from "../../db/schema";
 import { logActivity } from "../../lib/audit";
 import { badRequest, forbidden, notFound } from "../../lib/errors";
 import { type Ids, within } from "../../lib/scope";
@@ -316,6 +316,7 @@ export async function pendingCount(only: Ids = null, reader: Tx = db) {
       WHERE d.mode = 'wfh' AND d.decision IS NULL
         AND NOT EXISTS (SELECT 1 FROM attendance_holidays h WHERE h.day = d.day)
     UNION ALL SELECT user_id FROM ${attendanceRequests} WHERE status = 'pending'
+    UNION ALL SELECT user_id FROM ${attendancePunches} WHERE needs_review
   `);
   return rows.filter((r) => within(only, r.user_id)).length;
 }

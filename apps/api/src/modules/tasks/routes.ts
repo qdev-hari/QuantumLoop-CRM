@@ -25,6 +25,7 @@ import {
 import { logActivity, logTaskEvent } from "../../lib/audit";
 import { router } from "../../lib/context";
 import { AppError, badRequest, forbidden, notFound } from "../../lib/errors";
+import { assignableTo, within } from "../../lib/scope";
 import { istDate } from "../../lib/sqlx";
 import { storage } from "../../lib/storage";
 import { transaction } from "../../lib/tx";
@@ -627,7 +628,12 @@ export const tasksRoutes = router()
               .where(eq(workTaskAssignees.taskId, id))
           ).map((r) => r.userId),
         );
-        for (const uid of [...wanted].filter((x) => !current.has(x)).sort((a, b) => a - b)) {
+        const added = [...wanted].filter((x) => !current.has(x));
+        const reachable = await assignableTo(user, tx);
+        const far = added.filter((x) => !within(reachable, x)).map((x) => names.get(x));
+        if (far.length)
+          throw badRequest(`${far.join(", ")} is in another branch. Choose someone from yours.`);
+        for (const uid of added.sort((a, b) => a - b)) {
           await tx.insert(workTaskAssignees).values({ taskId: id, userId: uid });
           await log(`assigned this task to ${names.get(uid)}`);
           await notifyTaskAssigned(tx, user, uid, id, title);

@@ -1,14 +1,15 @@
-// How a company sets up its own CRM: record names, fields, lists and stages, and its name, logo and
-// modules. Everyone signed in reads the setup (the screens are drawn from it); managers change it.
+// How a company sets up its own CRM: record names, fields, lists and stages, and its name, logo,
+// icon and modules. Everyone signed in reads the setup (the screens are drawn from it); managers change it.
 import { MODULES, type ModuleKey, withRequiredModules } from "@crm/shared/access";
 import { RECORD_TYPES } from "@crm/shared/records";
 import { eq } from "drizzle-orm";
+import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { managerOnly } from "../../auth/middleware";
 import { db } from "../../db/client";
 import { changesIn, logActivity } from "../../lib/audit";
-import { router } from "../../lib/context";
+import { type AppEnv, router } from "../../lib/context";
 import { AppError, badRequest } from "../../lib/errors";
 import { broadcast } from "../../lib/realtime";
 import { storage } from "../../lib/storage";
@@ -20,6 +21,7 @@ import { configInput, loadConfig, saveConfig } from "./service";
 
 const LOGO_MAX = 512 * 1024;
 export const logoKey = (file: string) => `branding/${file}`;
+export const pictureUrl = (file: string | null) => file && `/api/auth/logo/${file}`;
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const typeParam = z.object({ type: z.enum(RECORD_TYPES) });
 
@@ -33,10 +35,50 @@ async function updateCompany(set: Partial<typeof tenants.$inferInsert>) {
   broadcast({ type: "invalidate", keys: ["me", "customize"] });
 }
 
+// ---- the logo and the icon ----
+const PICTURES = { logo: "Logo", icon: "Icon" } as const;
+type Picture = keyof typeof PICTURES;
+
+const pictureLimit = bodyLimit({
+  maxSize: LOGO_MAX + 16 * 1024,
+  onError: () => {
+    throw new AppError(413, "That picture is too large.");
+  },
+});
+
+async function logPicture(c: Context<AppEnv>, which: Picture, what: "changed" | "removed") {
+  const label = PICTURES[which];
+  const message = `${label} ${what}`;
+  await logActivity(db, c.get("user"), "Company Settings Changed", "company_settings", null, label, message);
+  return c.json({ ok: true, message: `${message}.` });
+}
+
+/** The browser turns any picture into a small PNG; anything else is refused. */
+async function savePicture(c: Context<AppEnv>, which: Picture) {
+  const file = (await c.req.formData()).get(which);
+  if (!(file instanceof File) || !file.size || file.size > LOGO_MAX) throw badRequest("Choose a picture.");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (!PNG.every((b, i) => bytes[i] === b)) throw badRequest("That file is not a picture this app can use.");
+  const old = currentTenant()[which];
+  const name = `${crypto.randomUUID()}.png`;
+  await storage.put(logoKey(name), bytes);
+  await updateCompany({ [which]: name });
+  if (old) await storage.delete(logoKey(old));
+  return logPicture(c, which, "changed");
+}
+
+async function removePicture(c: Context<AppEnv>, which: Picture) {
+  const old = currentTenant()[which];
+  if (!old) return c.json({ ok: true, message: `${PICTURES[which]} removed.` });
+  await updateCompany({ [which]: null });
+  await storage.delete(logoKey(old));
+  return logPicture(c, which, "removed");
+}
+
 export const customizeRoutes = router()
   .get("/", async (c) => {
     c.header("Cache-Control", "no-store");
-    return c.json({ lead: await loadConfig("lead") });
+    return c.json({ lead: await loadConfig("lead"), case: await loadConfig("case") });
   })
   .put(
     "/records/:type",
@@ -64,7 +106,8 @@ export const customizeRoutes = router()
     const t = currentTenant();
     return c.json({
       name: t.name,
-      logoUrl: t.logo && `/api/auth/logo/${t.logo}`,
+      logoUrl: pictureUrl(t.logo),
+      iconUrl: pictureUrl(t.icon),
       // What the plan allows, and whether the company uses it.
       modules: MODULES.filter((m) => t.planModules.includes(m.key)).map((m) => ({
         key: m.key,
@@ -109,53 +152,7 @@ export const customizeRoutes = router()
       return c.json({ ok: true, message: "Saved." });
     },
   )
-  // The browser turns any picture into a small PNG; anything else is refused.
-  .post(
-    "/logo",
-    managerOnly,
-    bodyLimit({
-      maxSize: LOGO_MAX + 16 * 1024,
-      onError: () => {
-        throw new AppError(413, "That logo is too large.");
-      },
-    }),
-    async (c) => {
-      const file = (await c.req.formData()).get("logo");
-      if (!(file instanceof File) || !file.size || file.size > LOGO_MAX) throw badRequest("Choose a logo.");
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      if (!PNG.every((b, i) => bytes[i] === b))
-        throw badRequest("That file is not a picture this app can use.");
-      const old = currentTenant().logo;
-      const name = `${crypto.randomUUID()}.png`;
-      await storage.put(logoKey(name), bytes);
-      await updateCompany({ logo: name });
-      if (old) await storage.delete(logoKey(old));
-      await logActivity(
-        db,
-        c.get("user"),
-        "Company Settings Changed",
-        "company_settings",
-        null,
-        "Logo",
-        "Logo changed",
-      );
-      return c.json({ ok: true, message: "Logo changed." });
-    },
-  )
-  .delete("/logo", managerOnly, async (c) => {
-    const old = currentTenant().logo;
-    if (old) {
-      await updateCompany({ logo: null });
-      await storage.delete(logoKey(old));
-      await logActivity(
-        db,
-        c.get("user"),
-        "Company Settings Changed",
-        "company_settings",
-        null,
-        "Logo",
-        "Logo removed",
-      );
-    }
-    return c.json({ ok: true, message: "Logo removed." });
-  });
+  .post("/logo", managerOnly, pictureLimit, (c) => savePicture(c, "logo"))
+  .delete("/logo", managerOnly, (c) => removePicture(c, "logo"))
+  .post("/icon", managerOnly, pictureLimit, (c) => savePicture(c, "icon"))
+  .delete("/icon", managerOnly, (c) => removePicture(c, "icon"));

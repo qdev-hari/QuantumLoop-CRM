@@ -3,7 +3,7 @@
 // follow PLAN section 5.2.
 import { REACHES } from "@crm/shared/access";
 import { PROJECT_STATUSES, ROLES, TASK_STATUSES, VISIT_STATUSES } from "@crm/shared/enums";
-import type { CustomValues, RecordConfig } from "@crm/shared/records";
+import type { CustomValues, RecordConfig, VisitRules } from "@crm/shared/records";
 import { type SQL, sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -954,6 +954,7 @@ export const notifications = pgTable(
     taskId: integer("task_id").references(() => workTasks.id, { onDelete: "cascade" }),
     leadId: integer("lead_id").references(() => leads.id, { onDelete: "cascade" }),
     renewalId: integer("renewal_id").references(() => renewalServices.id, { onDelete: "cascade" }),
+    caseId: integer("case_id").references((): AnyPgColumn => cases.id, { onDelete: "cascade" }),
     actorId: integer("actor_id").references(() => users.id, { onDelete: "set null" }),
     title: text("title").notNull(),
     body: text("body"),
@@ -965,6 +966,7 @@ export const notifications = pgTable(
     index("notifications_unread").on(t.userId, t.readAt, t.id),
     index("notifications_task").on(t.taskId),
     index("notifications_lead").on(t.leadId),
+    index("notifications_case").on(t.caseId),
     uniqueIndex("notifications_due_once")
       .on(t.userId, t.kind, t.taskId, t.dueOn)
       .where(sql`${t.dueOn} IS NOT NULL`),
@@ -1020,6 +1022,10 @@ export const attendanceHolidays = pgTable("attendance_holidays", {
 export const attendanceSettings = pgTable("attendance_settings", {
   id: integer("id").primaryKey().default(1),
   workingDays: integer("working_days").array().notNull().default(sql`'{0,1,2,3,4,5}'::integer[]`),
+  // What people must give when punching. All off: a tap is enough, as it always was.
+  selfieIn: boolean("selfie_in").notNull().default(false),
+  selfieOut: boolean("selfie_out").notNull().default(false),
+  location: boolean("location").notNull().default(false),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
 
@@ -1132,4 +1138,272 @@ export const workReports = pgTable(
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t) => [unique("work_reports_user_day").on(t.userId, t.day), index("work_reports_day").on(t.day)],
+);
+
+/**
+ * Each punch made while the company asks for a selfie or location, with what was given. Kept as it
+ * happened; attendance_days holds the day's times.
+ */
+export const attendancePunches = pgTable(
+  "attendance_punches",
+  {
+    id: id(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    day: day("day").notNull(),
+    kind: text("kind").notNull(), // in | out
+    at: ts("at").notNull(),
+    lat: doublePrecision("lat"),
+    lng: doublePrecision("lng"),
+    accuracy: doublePrecision("accuracy"),
+    photo: text("photo"),
+    // Why the photo or location is missing. Such a punch waits for someone to look at it.
+    note: text("note"),
+    needsReview: boolean("needs_review").notNull().default(false),
+    reviewedBy: integer("reviewed_by").references(() => users.id, { onDelete: "set null" }),
+    reviewedAt: ts("reviewed_at"),
+  },
+  (t) => [
+    index("attendance_punches_user_day").on(t.userId, t.day),
+    index("attendance_punches_review").on(t.needsReview).where(sql`${t.needsReview}`),
+  ],
+);
+
+// ---------- Recovery cases ----------
+
+/** Banks and other institutions whose cases are worked. */
+export const lenders = pgTable(
+  "lenders",
+  {
+    id: id(),
+    name: text("name").notNull(),
+    closedAt: ts("closed_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("lenders_name_lower").on(sql`lower(${t.name})`)],
+);
+
+export const borrowers = pgTable(
+  "borrowers",
+  {
+    id: id(),
+    name: text("name").notNull(),
+    phone: text("phone"),
+    alternatePhone: text("alternate_phone"),
+    address: text("address"),
+    area: text("area"),
+    alternateAddress: text("alternate_address"),
+    guarantorName: text("guarantor_name"),
+    guarantorPhone: text("guarantor_phone"),
+    // Where the address is, once someone confirmed it: visits are compared with it.
+    lat: doublePrecision("lat"),
+    lng: doublePrecision("lng"),
+    pinnedBy: integer("pinned_by").references(() => users.id, { onDelete: "set null" }),
+    pinnedAt: ts("pinned_at"),
+    // Not to be visited until then: a bereavement, a wedding, an emergency.
+    noVisitUntil: day("no_visit_until"),
+    noVisitReason: text("no_visit_reason"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("borrowers_name_lower").on(sql`lower(${t.name})`)],
+);
+
+export const cases = pgTable(
+  "cases",
+  {
+    id: id(),
+    lenderId: integer("lender_id")
+      .notNull()
+      .references(() => lenders.id),
+    borrowerId: integer("borrower_id")
+      .notNull()
+      .references(() => borrowers.id),
+    // The branch that works it: managers see the cases of their branches.
+    branchId: integer("branch_id").references(() => branches.id, { onDelete: "set null" }),
+    managerId: integer("manager_id").references(() => users.id, { onDelete: "set null" }),
+    assigneeId: integer("assignee_id").references(() => users.id, { onDelete: "set null" }),
+    stage: text("stage").notNull(), // a stage's key (record_settings)
+    reference: text("reference"),
+    loanAccount: text("loan_account"),
+    loanCategory: text("loan_category"),
+    priority: text("priority"),
+    amountDue: money("amount_due"),
+    bankBranch: text("bank_branch"),
+    mandateRef: text("mandate_ref"),
+    instructions: text("instructions"),
+    // When the borrower was told that this agency will visit for the bank.
+    noticeOn: day("notice_on"),
+    custom: jsonb("custom").$type<CustomValues>().notNull().default({}),
+    closedAt: ts("closed_at"),
+    closeReason: text("close_reason"),
+    closeNote: text("close_note"),
+    createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("cases_assignee").on(t.assigneeId),
+    index("cases_manager").on(t.managerId),
+    index("cases_branch").on(t.branchId),
+    index("cases_stage").on(t.stage),
+    index("cases_borrower").on(t.borrowerId),
+    uniqueIndex("cases_lender_reference")
+      .on(t.lenderId, sql`lower(${t.reference})`)
+      .where(sql`${t.reference} IS NOT NULL AND ${t.reference} <> ''`),
+  ],
+);
+
+export const caseVisits = pgTable(
+  "case_visits",
+  {
+    id: id(),
+    caseId: integer("case_id")
+      .notNull()
+      .references(() => cases.id, { onDelete: "cascade" }),
+    assigneeId: integer("assignee_id").references(() => users.id, { onDelete: "set null" }),
+    day: day("day").notNull(),
+    timeFrom: text("time_from"),
+    timeTo: text("time_to"),
+    priority: text("priority"),
+    address: text("address").notNull(),
+    instructions: text("instructions"),
+    // Why it was planned outside the hours borrowers may be contacted.
+    windowReason: text("window_reason"),
+    status: text("status").notNull().default("scheduled"),
+    startedAt: ts("started_at"),
+    startLat: doublePrecision("start_lat"),
+    startLng: doublePrecision("start_lng"),
+    startAccuracy: doublePrecision("start_accuracy"),
+    startCheck: text("start_check"),
+    startMetres: integer("start_metres"),
+    startReason: text("start_reason"),
+    endedAt: ts("ended_at"),
+    endLat: doublePrecision("end_lat"),
+    endLng: doublePrecision("end_lng"),
+    endAccuracy: doublePrecision("end_accuracy"),
+    endCheck: text("end_check"),
+    endMetres: integer("end_metres"),
+    outcome: text("outcome"),
+    remark: text("remark"),
+    failReason: text("fail_reason"),
+    cancelReason: text("cancel_reason"),
+    // Made by the phone when the form is sent, so a repeat after a lost connection is not a second one.
+    clientId: text("client_id"),
+    correctedAt: ts("corrected_at"),
+    correctedBy: integer("corrected_by").references(() => users.id, { onDelete: "set null" }),
+    createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("case_visits_case").on(t.caseId),
+    index("case_visits_assignee_day").on(t.assigneeId, t.day),
+    check(
+      "case_visits_status_check",
+      sql`${t.status} IN ('scheduled', 'started', 'completed', 'unsuccessful', 'cancelled')`,
+    ),
+    check("case_visits_from_check", hhmm(t.timeFrom)),
+    check("case_visits_to_check", hhmm(t.timeTo)),
+  ],
+);
+
+/** What a borrower promised or says they paid. Information only: no money passes through the app. */
+export const casePayments = pgTable(
+  "case_payments",
+  {
+    id: id(),
+    caseId: integer("case_id")
+      .notNull()
+      .references(() => cases.id, { onDelete: "cascade" }),
+    visitId: integer("visit_id").references(() => caseVisits.id, { onDelete: "set null" }),
+    kind: text("kind").notNull(), // promise | reported
+    amount: money("amount").notNull(),
+    day: day("day").notNull(),
+    channel: text("channel"),
+    reference: text("reference"),
+    note: text("note"),
+    // promise: open | kept | broken. reported: unverified | verified | rejected.
+    status: text("status").notNull(),
+    decidedBy: integer("decided_by").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: ts("decided_at"),
+    decisionNote: text("decision_note"),
+    createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("case_payments_case").on(t.caseId),
+    check("case_payments_amount_check", sql`${t.amount} > 0`),
+    check(
+      "case_payments_status_check",
+      sql`(${t.kind} = 'promise' AND ${t.status} IN ('open', 'kept', 'broken')) OR (${t.kind} = 'reported' AND ${t.status} IN ('unverified', 'verified', 'rejected'))`,
+    ),
+  ],
+);
+
+export const caseFollowups = pgTable(
+  "case_followups",
+  {
+    id: id(),
+    caseId: integer("case_id")
+      .notNull()
+      .references(() => cases.id, { onDelete: "cascade" }),
+    visitId: integer("visit_id").references(() => caseVisits.id, { onDelete: "set null" }),
+    ownerId: integer("owner_id").references(() => users.id, { onDelete: "set null" }),
+    day: day("day").notNull(),
+    priority: text("priority"),
+    reason: text("reason").notNull(),
+    status: text("status").notNull().default("open"),
+    result: text("result"),
+    doneAt: ts("done_at"),
+    doneBy: integer("done_by").references(() => users.id, { onDelete: "set null" }),
+    createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("case_followups_case").on(t.caseId),
+    index("case_followups_owner_day").on(t.ownerId, t.day).where(sql`${t.status} = 'open'`),
+    check("case_followups_status_check", sql`${t.status} IN ('open', 'done', 'cancelled')`),
+  ],
+);
+
+/** A case's history. The database refuses to change or delete entries (migration 0014). */
+export const caseEvents = pgTable(
+  "case_events",
+  {
+    id: id(),
+    caseId: integer("case_id")
+      .notNull()
+      .references(() => cases.id),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    userName: text("user_name").notNull(),
+    event: text("event").notNull(),
+    detail: text("detail").notNull().default(""),
+    createdAt: createdAt(),
+  },
+  (t) => [index("case_events_case").on(t.caseId, t.id)],
+);
+
+export const caseSettings = pgTable("case_settings", {
+  id: integer("id").primaryKey().default(1),
+  rules: jsonb("rules").$type<VisitRules>().notNull(),
+});
+
+/**
+ * Files on leads and cases: a field of type File, or an attachment (no field). Uploaded first and tied
+ * to the record when it is saved; ones never tied are cleared away after a day.
+ */
+export const recordFiles = pgTable(
+  "record_files",
+  {
+    id: id(),
+    type: text("type").notNull(),
+    recordId: integer("record_id"),
+    field: text("field"),
+    storedName: text("stored_name").notNull(),
+    name: text("name").notNull(),
+    size: integer("size").notNull(),
+    uploadedBy: integer("uploaded_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("record_files_record").on(t.type, t.recordId)],
 );

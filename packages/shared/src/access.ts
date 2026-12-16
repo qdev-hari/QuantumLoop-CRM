@@ -15,6 +15,7 @@ export const MODULES = [
   { key: "leads", label: "Leads", group: "Sales" },
   { key: "companies", label: "Companies", group: "Sales" },
   { key: "field_visits", label: "Field Sales", group: "Sales" },
+  { key: "cases", label: "Recovery Cases", group: "Recovery" },
   { key: "invoices", label: "Invoices", group: "Billing" },
   { key: "invoice_settings", label: "Invoice Settings", group: "Billing" },
   { key: "renewals", label: "Renewals", group: "Billing" },
@@ -174,6 +175,7 @@ export const MODULE_PATHS: Array<[prefix: string, module: ModuleKey]> = [
   ["/leads", "leads"],
   ["/contacts", "companies"],
   ["/field-visits", "field_visits"],
+  ["/cases", "cases"],
   ["/invoices", "invoices"],
   ["/settings/company", "invoice_settings"],
   ["/renewals", "renewals"],
@@ -218,6 +220,18 @@ export const PERMISSIONS = [
     label: "Decide attendance",
     hint: "Approve leave, work from home and corrections, and correct times.",
     module: "attendance",
+  },
+  {
+    key: "cases.manage",
+    label: "Create and assign cases",
+    hint: "Add and edit cases, assign people, and schedule visits.",
+    module: "cases",
+  },
+  {
+    key: "cases.close",
+    label: "Close cases and verify payments",
+    hint: "Also reopen cases, and correct a visit after it was submitted.",
+    module: "cases",
   },
   {
     key: "reports.export",
@@ -284,7 +298,7 @@ export type RoleTemplate = {
   permissions: PermissionKey[];
   modules: ModuleKey[];
 };
-const EVERYDAY: ModuleKey[] = ["dashboard", "chat", "tasks", "projects", "reminders", "attendance"];
+const EVERYDAY: ModuleKey[] = ["dashboard", "chat", "tasks", "projects", "reminders", "attendance", "cases"];
 /** Starting points for a company with branches. Modules the company lacks are left out. */
 export const ROLE_TEMPLATES: RoleTemplate[] = [
   {
@@ -305,7 +319,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     name: "Supervisor",
     description: "Follows the people who report to them.",
     reach: "team",
-    permissions: ["attendance.approve"],
+    permissions: ["attendance.approve", "cases.manage"],
     modules: [...EVERYDAY, "team_work"],
   },
   {
@@ -320,6 +334,6 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     description: "Looks at everyone's attendance, work and history. Changes nothing.",
     reach: "all",
     permissions: [],
-    modules: ["attendance", "team_work", "activity_logs"],
+    modules: ["attendance", "team_work", "cases", "activity_logs"],
   },
 ];

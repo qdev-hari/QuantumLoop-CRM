@@ -548,9 +548,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 }
 
 /** Standard page heading, as in Flask: 28px title at weight 630, subtitle, actions on the right. */
-/** The top of the rail: the QuantumLoop mark on its own site, another company's first letter on theirs. */
+/** The top of the rail: the company's icon, else the QuantumLoop mark on its own site, else its logo or
+    first letter. */
 function CompanyMark() {
   const company = useCompany();
+  if (company.iconUrl)
+    return <CompanyLogo src={company.iconUrl} name={company.name} className="max-h-10 max-w-10" />;
   if (company.logo) return <RailMark />;
   if (company.logoUrl)
     return <CompanyLogo src={company.logoUrl} name={company.name} className="max-h-10 max-w-12" />;
