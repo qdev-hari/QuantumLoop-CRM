@@ -1,491 +1,771 @@
-import type { ModuleKey } from "@crm/shared/access";
-import { isClosed } from "@crm/shared/records";
-import { dueView, shortDate } from "@crm/shared/time";
-import { useSuspenseQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { ArrowUpRight, CalendarCheck, Phone, TrendingUp } from "lucide-react";
-import { motion } from "motion/react";
+// The dashboard: numbers and panels in the order, width and height someone chose. Managers also arrange
+// the dashboard each role starts with. What can be shown comes from shared/dashboard.ts.
+
+import {
+  type DashboardViewer,
+  defaultSize,
+  findWidget,
+  HEIGHTS,
+  type LayoutItem,
+  MAX_WIDGETS,
+  WIDTHS,
+  type WidgetDef,
+  widgetsFor,
+} from "@crm/shared/dashboard";
+import {
+  DndContext,
+  type DragEndEvent,
+  DragOverlay,
+  KeyboardSensor,
+  PointerSensor,
+  pointerWithin,
+  TouchSensor,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import {
+  ArrowLeft,
+  ArrowRight,
+  GripVertical,
+  LayoutDashboard,
+  Plus,
+  RotateCcw,
+  Search,
+  X,
+} from "lucide-react";
 import { useState } from "react";
+import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/app-shell";
-import { navFor } from "@/components/layout/nav";
-import { NavIcon } from "@/components/layout/nav-icons";
-import { CountUp, quick, Stagger, StaggerItem, useReducedMotion } from "@/components/motion";
+import { CountUp, motion, quick } from "@/components/motion";
 import { Button } from "@/components/ui/button";
-import { Badge, EmptyState, Panel, PanelHeader, StageBadge } from "@/components/ui/display";
-import { Segmented } from "@/components/ui/segmented";
+import { confirmAction } from "@/components/ui/confirm";
+import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
+import { Badge, EmptyState, Panel, Skeleton } from "@/components/ui/display";
+import { Checkbox, Input, Select } from "@/components/ui/field";
 import { AttendanceToday } from "@/features/attendance/dashboard-card";
+import { TodayCard } from "@/features/attendance/my-attendance-page";
 import { Celebrations } from "@/features/profile/celebrations";
 import { RenewalsAttention } from "@/features/renewals/extras";
 import { TeamWorkToday } from "@/features/teamwork/dashboard-card";
-import { useCompany, useMe } from "@/lib/auth";
-import { useLeadNames, useLeadSetup, useNames } from "@/lib/setup";
-import { cn, formatTime, plural } from "@/lib/utils";
-import { type Dashboard, dashboardQuery } from "./queries";
+import { api, call, errorMessage } from "@/lib/api";
+import { can, oversees, useCompany, useMe } from "@/lib/auth";
+import { useLeadNames, useNames } from "@/lib/setup";
+import { cn } from "@/lib/utils";
+import { DayInput, FilterBar } from "./filter-bar";
+import { MyTasksWidget } from "./my-tasks-widget";
+import {
+  type DashboardFilters,
+  dashboardRolesQuery,
+  type Figure,
+  layoutQuery,
+  numbersQuery,
+  roleLayoutQuery,
+} from "./queries";
+import {
+  CaseFollowUpsWidget,
+  CaseStagesWidget,
+  CaseTeamWidget,
+  CaseTrendWidget,
+  PriorityCasesWidget,
+  VisitsWidget,
+} from "./recovery-widgets";
+import {
+  FieldSalesWidget,
+  LeadFollowUpsWidget,
+  LeadMonthWidget,
+  LeadTeamWidget,
+  LeadTrendWidget,
+  PipelineWidget,
+  Shortcuts,
+} from "./sales-widgets";
 
-function Stat({
+/** One component for each panel in the catalogue (checked in a test). */
+export const PANELS: Record<string, React.ComponentType<{ filters: DashboardFilters }>> = {
+  case_visits_list: VisitsWidget,
+  case_followups_list: CaseFollowUpsWidget,
+  case_stages: CaseStagesWidget,
+  case_team: CaseTeamWidget,
+  case_trend: CaseTrendWidget,
+  case_priority_list: PriorityCasesWidget,
+  leads_trend: LeadTrendWidget,
+  leads_pipeline: PipelineWidget,
+  leads_followups: LeadFollowUpsWidget,
+  leads_team: LeadTeamWidget,
+  leads_month: LeadMonthWidget,
+  field_sales: FieldSalesWidget,
+  my_attendance: TodayCard,
+  attendance_today: AttendanceToday,
+  my_tasks: MyTasksWidget,
+  team_work: TeamWorkToday,
+  renewals_list: RenewalsAttention,
+  shortcuts: Shortcuts,
+  celebrations: Celebrations,
+};
+
+/** Widget names in the company's own words: "Open leads" may be "Open enquiries". */
+function useWidgetLabel() {
+  const leads = useLeadNames();
+  const cases = useNames("case");
+  return (w: WidgetDef) => {
+    const n = w.module === "leads" ? leads : w.module === "cases" ? cases : null;
+    if (!n) return w.label;
+    return w.label
+      .replace(/\b(Leads|Cases)\b/, n.Many)
+      .replace(/\b(leads|cases)\b/, n.many)
+      .replace(/\b(Lead|Case)\b/, n.One);
+  };
+}
+
+const format = (f: Figure) => (n: number) =>
+  f.format === "money"
+    ? `₹${compact(n)}`
+    : f.format === "percent"
+      ? `${n.toFixed(1)}%`
+      : Math.round(n).toLocaleString("en-IN");
+/** 1,25,00,000 as "1.25 Cr": a number on a small card has to fit. */
+const compact = (n: number) =>
+  n >= 1e7
+    ? `${(n / 1e7).toFixed(2)} Cr`
+    : n >= 1e5
+      ? `${(n / 1e5).toFixed(2)} L`
+      : Math.round(n).toLocaleString("en-IN");
+
+function NumberCard({
+  def,
   label,
-  value,
-  hint,
-  suffix,
+  figure,
+  filters,
 }: {
+  def: WidgetDef;
   label: string;
-  value: number;
-  hint?: React.ReactNode;
-  suffix?: string;
+  figure?: Figure;
+  filters: DashboardFilters;
 }) {
-  return (
-    <Panel className="p-4 sm:p-5">
-      <p className="text-[13px] font-semibold text-soft">{label}</p>
-      <p className="tabular mt-1 text-[30px] font-bold leading-none tracking-tight sm:text-[34px]">
-        <CountUp
-          value={value}
-          format={(n) => (suffix ? `${n.toFixed(1)}${suffix}` : Math.round(n).toLocaleString("en-IN"))}
-        />
-      </p>
-      {hint && <p className="mt-1.5 text-[12.5px] text-faint">{hint}</p>}
-    </Panel>
-  );
-}
-
-function TrendChart({ trend }: { trend: Dashboard["trend"] }) {
-  const reduce = useReducedMotion();
-  const names = useLeadNames();
-  const max = Math.max(0, ...trend.map((t) => t.count));
-  const total = trend.reduce((a, t) => a + t.count, 0);
-  const [hover, setHover] = useState<number | null>(null);
-  // Coordinates in a 1000 × 240 box with 12 units of headroom, as in Flask (app.py L1245).
-  const pts = trend.map((t, i) => ({ x: (i * 1000) / 29, y: max ? 240 - (t.count / max) * 228 : 240 }));
-  const line = pts.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
-  const area = `${line} L1000,240 L0,240 Z`;
-  const h = hover !== null ? trend[hover] : null;
-  return (
-    <Panel>
-      <PanelHeader
-        title={`${names.Many} added`}
-        description={`${plural(total, names.one, names.many)} in the last 30 days`}
-        actions={
-          h ? (
-            <span className="tabular text-[13px] font-semibold text-soft">
-              {shortDate(h.day)}: {h.count}
-            </span>
-          ) : null
-        }
-      />
-      <div className="px-2 pb-2 pt-4 sm:px-4">
-        <svg
-          viewBox="0 0 1000 250"
-          className="h-44 w-full overflow-visible sm:h-52"
-          preserveAspectRatio="none"
-          role="img"
-          aria-label={`${names.Many} added per day over the last 30 days, ${total} in total`}
-          onPointerLeave={() => setHover(null)}
-          onPointerMove={(e) => {
-            const r = e.currentTarget.getBoundingClientRect();
-            setHover(Math.max(0, Math.min(29, Math.round(((e.clientX - r.left) / r.width) * 29))));
-          }}
-        >
-          <defs>
-            <linearGradient id="trend-fill" x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.22" />
-              <stop offset="100%" stopColor="var(--accent)" stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          {[60, 120, 180].map((y) => (
-            <line
-              key={y}
-              x1="0"
-              x2="1000"
-              y1={y}
-              y2={y}
-              stroke="var(--line)"
-              strokeDasharray="4 6"
-              vectorEffect="non-scaling-stroke"
-            />
-          ))}
-          <motion.path
-            d={area}
-            fill="url(#trend-fill)"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.6 }}
-          />
-          <motion.path
-            d={line}
-            fill="none"
-            stroke="var(--accent)"
-            strokeWidth={2.25}
-            vectorEffect="non-scaling-stroke"
-            strokeLinejoin="round"
-            initial={reduce ? false : { pathLength: 0 }}
-            animate={{ pathLength: 1 }}
-            transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
-          />
-          {hover !== null && (
-            <>
-              <line
-                x1={pts[hover]!.x}
-                x2={pts[hover]!.x}
-                y1={0}
-                y2={240}
-                stroke="var(--line-strong)"
-                vectorEffect="non-scaling-stroke"
-              />
-              <circle
-                cx={pts[hover]!.x}
-                cy={pts[hover]!.y}
-                r={5}
-                fill="var(--panel)"
-                stroke="var(--accent)"
-                strokeWidth={2}
-                vectorEffect="non-scaling-stroke"
-              />
-            </>
-          )}
-        </svg>
-        <div className="flex justify-between px-1 text-[11.5px] text-faint">
-          <span>{shortDate(trend[0]?.day)}</span>
-          <span>{shortDate(trend[14]?.day)}</span>
-          <span>Today</span>
-        </div>
+  const tone = figure?.value
+    ? figure.tone === "bad"
+      ? "text-danger"
+      : figure.tone === "good"
+        ? "text-success"
+        : ""
+    : "";
+  const hint = figure?.hint ?? def.hint;
+  const body = (
+    <>
+      <p className="truncate text-[13px] font-semibold text-soft">{label}</p>
+      <div
+        className={cn(
+          "tabular mt-1 truncate text-[26px] font-bold leading-tight tracking-tight sm:text-[30px]",
+          tone,
+        )}
+        title={figure?.format === "money" ? `₹${figure.value.toLocaleString("en-IN")}` : undefined}
+      >
+        {figure ? (
+          <CountUp value={figure.value} format={format(figure)} />
+        ) : (
+          <Skeleton className="h-8 w-16" />
+        )}
       </div>
-    </Panel>
+      {hint && <p className="mt-0.5 truncate text-[12px] text-faint">{hint}</p>}
+    </>
   );
-}
-
-function Pipeline({ data }: { data: Dashboard }) {
-  const { stages } = useLeadSetup();
-  const names = useLeadNames();
-  const max = Math.max(1, ...stages.map((s) => data.stageCounts[s.key] ?? 0));
-  return (
-    <Panel>
-      <PanelHeader
-        title="Pipeline"
-        description={`${plural(data.open, `open ${names.one}`, `open ${names.many}`)} of ${data.total}`}
-        actions={
-          <Button asChild variant="ghost" size="sm">
-            <Link to="/leads/kanban">
-              Board <ArrowUpRight />
-            </Link>
-          </Button>
+  const className =
+    "block h-full rounded-panel border border-line bg-panel px-4 py-3 shadow-card transition-colors";
+  if (!def.to) return <div className={className}>{body}</div>;
+  // The list it opens is filtered the same way, as far as that list can be.
+  const carry =
+    def.to === "/cases" && def.search?.tab === "cases"
+      ? {
+          lender: filters.lender,
+          priority: filters.priority,
+          ...(filters.place?.startsWith("b:") ? { branch: Number(filters.place.slice(2)) } : {}),
+          ...(/^\d+$/.test(filters.person ?? "") && !def.search.assignee ? { assignee: filters.person } : {}),
         }
-      />
-      <Stagger as="ul" className="grid gap-2 p-4">
-        {stages.map(({ key: s, label }) => {
-          const n = data.stageCounts[s] ?? 0;
-          const share = data.total ? Math.round((n / data.total) * 100) : 0;
-          return (
-            <StaggerItem as="li" key={s}>
-              <Link
-                to="/leads"
-                search={{ stage: s }}
-                className="group grid grid-cols-[minmax(0,7.5rem)_minmax(0,1fr)_3.5rem] items-center gap-3 rounded-md px-1 py-0.5 transition-colors hover:bg-panel-tint"
-              >
-                <span className="truncate text-[13px] font-semibold text-soft group-hover:text-ink">
-                  {label}
-                </span>
-                <span className="h-2 overflow-hidden rounded-full bg-panel-tint">
-                  <motion.span
-                    className="block h-full origin-left rounded-full bg-accent"
-                    initial={{ scaleX: 0 }}
-                    animate={{ scaleX: n / max }}
-                    transition={{ ...quick, duration: 0.6 }}
-                    style={{ width: "100%" }}
-                  />
-                </span>
-                <span className="tabular text-right text-[13px] font-bold">
-                  {n} <span className="font-medium text-faint">{share}%</span>
-                </span>
-              </Link>
-            </StaggerItem>
-          );
-        })}
-      </Stagger>
-    </Panel>
+      : {};
+  return (
+    <Link
+      to={def.to as "/cases"}
+      search={{ ...def.search, ...carry } as never}
+      className={cn(className, "hover:bg-panel-tint")}
+    >
+      {body}
+    </Link>
   );
 }
 
-function FollowUps({ data }: { data: Dashboard }) {
-  const config = useLeadSetup();
-  const [tab, setTab] = useState<"today" | "overdue">(
-    data.followupsToday.length || !data.followupsOverdue.length ? "today" : "overdue",
+const tileClass = (def: WidgetDef) =>
+  cn(
+    "min-w-0 lg:[grid-column:span_var(--w)] lg:[grid-row:span_var(--h)]",
+    def.kind === "panel" && "col-span-2",
   );
-  const rows = tab === "today" ? data.followupsToday : data.followupsOverdue;
-  return (
-    <Panel>
-      <PanelHeader
-        title="Follow-ups"
-        description={`${data.followupsToday.length + data.followupsOverdue.length} due`}
-        actions={
-          <Segmented
-            label="Follow-ups"
-            size="sm"
-            value={tab}
-            onChange={setTab}
-            options={[
-              { value: "today", label: "Today", count: data.followupsToday.length },
-              { value: "overdue", label: "Overdue", count: data.followupsOverdue.length },
-            ]}
-          />
-        }
-      />
-      {rows.length === 0 ? (
-        <EmptyState
-          icon={<CalendarCheck />}
-          title={tab === "today" ? "Nothing due today" : "Nothing overdue"}
-          className="py-10"
-        >
-          Follow-up dates you set on {config.names.many.toLowerCase()} appear here.
-        </EmptyState>
-      ) : (
-        <ul className="divide-y divide-line">
-          {rows.map((l) => {
-            const due = dueView(l.followUpDate, isClosed(config, l.stage));
-            return (
-              <li key={l.id}>
-                <Link
-                  to="/leads/$id"
-                  params={{ id: String(l.id) }}
-                  className="flex min-w-0 items-center gap-3 px-4 py-3 transition-colors hover:bg-panel-tint"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold">{l.name}</p>
-                    <p className="truncate text-[12.5px] text-soft">{l.companyName ?? "No company"}</p>
-                  </div>
-                  <StageBadge stage={l.stage} className="hidden sm:inline-flex" />
-                  <Badge tone={due?.overdue ? "danger" : "warning"}>{due?.label}</Badge>
-                  <a
-                    href={`tel:${l.phone}`}
-                    onClick={(e) => e.stopPropagation()}
-                    className="grid size-8 shrink-0 place-items-center rounded-full text-soft hover:bg-accent-soft hover:text-accent"
-                    aria-label={`Call ${l.name}`}
-                  >
-                    <Phone className="size-4" />
-                  </a>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </Panel>
-  );
+/** A panel fills its place and scrolls inside it; on phones it is as tall as it needs. */
+const FILL = "lg:[&>*]:h-full lg:[&>*]:overflow-y-auto lg:[&>*]:overscroll-contain";
+const tileStyle = (i: LayoutItem) => ({ "--w": i.w, "--h": i.h }) as React.CSSProperties;
+const GRID =
+  "grid grid-cols-[repeat(2,minmax(0,1fr))] gap-3 lg:auto-rows-[6.75rem] lg:grid-cols-[repeat(12,minmax(0,1fr))] lg:gap-4 lg:[grid-auto-flow:row_dense]";
+
+function useFigures(items: LayoutItem[], filters: DashboardFilters) {
+  const keys = items.filter((i) => findWidget(i.key)?.kind === "number").map((i) => i.key);
+  return useQuery({ ...numbersQuery(keys, filters), enabled: keys.length > 0 }).data?.figures;
 }
 
-function ManagerBlocks({ m, highlights }: { m: NonNullable<Dashboard["manager"]>; highlights: string[] }) {
-  const names = useLeadNames();
-  const { modules } = useMe();
-  const has = (m: ModuleKey) => modules.includes(m);
-  if (!has("leads") && !has("field_visits")) return null;
-  return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[repeat(2,minmax(0,1fr))] 2xl:grid-cols-[repeat(3,minmax(0,1fr))]">
-      {has("leads") && (
-        <>
-          <Panel>
-            <PanelHeader
-              title="Telecaller team"
-              description={`Today's calls and the ${names.many} each person owns`}
-            />
-            {m.team.length === 0 ? (
-              <EmptyState title="No telecallers yet" className="py-8" />
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[460px] text-[13.5px]">
-                  <thead>
-                    <tr className="text-left text-[12px] font-semibold text-faint">
-                      <th className="px-4 py-2">Name</th>
-                      <th className="px-2 py-2 text-right">Calls today</th>
-                      <th className="px-2 py-2 text-right">{names.Many} owned</th>
-                      {highlights.map((h) => (
-                        <th key={h} className="px-2 py-2 text-right last:pr-4">
-                          {h}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line">
-                    {m.team.map((t) => (
-                      <tr key={t.id} className="tabular">
-                        <td className="px-4 py-2.5 font-semibold">{t.name}</td>
-                        <td className="px-2 py-2.5 text-right">{t.callsToday}</td>
-                        <td className="px-2 py-2.5 text-right">{t.leadsOwned}</td>
-                        {t.counts.map((n, i) => (
-                          <td key={highlights[i]} className="px-2 py-2.5 text-right last:pr-4">
-                            {n}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Panel>
-          <Panel>
-            <PanelHeader title="This month" description={`All ${names.many} created since the 1st`} />
-            <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-px bg-line">
-              {[[names.Many, m.month.total, ""], ...m.month.shares.map((x) => [x.label, x.pct, "%"])].map(
-                ([label, value, suffix]) => (
-                  <div key={label as string} className="bg-panel p-4">
-                    <p className="text-[12.5px] font-semibold text-soft">{label}</p>
-                    <p className="tabular mt-0.5 text-[24px] font-bold">
-                      <CountUp
-                        value={value as number}
-                        format={(n) => (suffix ? `${n.toFixed(1)}%` : Math.round(n).toString())}
-                      />
-                    </p>
-                  </div>
-                ),
-              )}
-            </div>
-          </Panel>
-        </>
-      )}
-      {has("field_visits") && (
-        <Panel>
-          <PanelHeader
-            title="Field sales today"
-            actions={
-              <Button asChild variant="ghost" size="sm">
-                <Link to="/field-visits">
-                  Open <ArrowUpRight />
-                </Link>
-              </Button>
-            }
-          />
-          <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-px border-b border-line bg-line">
-            {[
-              ["Scheduled today", m.visits.scheduledToday],
-              ["Completed today", m.visits.completedToday],
-              ["Awaiting review", m.visits.reviewPending],
-              ["Follow-ups due", m.visits.followupsDue],
-            ].map(([label, value]) => (
-              <div key={label as string} className="bg-panel p-4">
-                <p className="text-[12.5px] font-semibold text-soft">{label}</p>
-                <p className="tabular mt-0.5 text-[24px] font-bold">
-                  <CountUp value={value as number} />
-                </p>
-              </div>
-            ))}
-          </div>
-          {m.sessions.length > 0 && (
-            <ul className="divide-y divide-line">
-              {m.sessions.map((s) => (
-                <li key={s.id} className="flex items-center gap-3 px-4 py-2.5 text-[13.5px]">
-                  <span
-                    className={cn(
-                      "size-2 rounded-full",
-                      s.status === "active" ? "bg-success" : "bg-line-strong",
-                    )}
-                    aria-hidden
-                  />
-                  <span className="min-w-0 flex-1 truncate font-semibold">
-                    {s.executiveName ?? "Former user"}
-                  </span>
-                  <span className="tabular text-soft">
-                    {formatTime(s.startedAt)}–{s.endedAt ? formatTime(s.endedAt) : "now"}
-                  </span>
-                  <Badge>{plural(s.visitCount, "visit")}</Badge>
-                </li>
-              ))}
-            </ul>
-          )}
-          {m.outcomes.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 border-t border-line px-4 py-3">
-              {m.outcomes.map((o) => (
-                <Badge key={o.outcome ?? ""} tone="accent">
-                  {o.outcome} · {o.count}
-                </Badge>
-              ))}
-            </div>
-          )}
-        </Panel>
-      )}
-    </div>
-  );
-}
-
-/** For people without Leads: where they can go, instead of an empty pipeline. */
-function Shortcuts() {
-  const items = navFor(useMe(), { leads: useLeadNames(), cases: useNames("case") })
-    .flatMap((s) => s.items)
-    .filter((i) => i.to !== "/");
-  return (
-    <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-3 sm:gap-4 lg:grid-cols-[repeat(4,minmax(0,1fr))]">
-      {items.map((i) => (
-        <Link
-          key={i.to}
-          to={i.to as "/"}
-          className="flex min-w-0 items-center gap-3 rounded-panel border border-line bg-panel p-4 font-semibold shadow-card transition-colors hover:bg-panel-tint"
-        >
-          <NavIcon name={i.glyph} />
-          <span className="min-w-0 truncate">{i.label}</span>
-        </Link>
-      ))}
-    </div>
-  );
+function WidgetBody({
+  def,
+  label,
+  figure,
+  filters,
+}: {
+  def: WidgetDef;
+  label: string;
+  figure?: Figure;
+  filters: DashboardFilters;
+}) {
+  const View = PANELS[def.key];
+  return def.kind === "number" ? (
+    <NumberCard def={def} label={label} figure={figure} filters={filters} />
+  ) : View ? (
+    <View filters={filters} />
+  ) : null;
 }
 
 export function DashboardPage() {
-  const { data } = useSuspenseQuery(dashboardQuery);
+  const search = useSearch({ from: "/_app/" });
+  const { edit, ...filters } = search;
+  const navigate = useNavigate({ from: "/" });
+  const { data: layout } = useSuspenseQuery(layoutQuery);
   const me = useMe();
   const company = useCompany();
   const names = useLeadNames();
+  const caseNames = useNames("case");
+  const label = useWidgetLabel();
+  const figures = useFigures(layout.items, filters);
   const sales = me.modules.includes("leads");
-  const followFirst = me.role === "telecaller"; // telecallers see follow-ups above the chart (SPEC 4)
+  const filterable =
+    layout.items.some((i) => findWidget(i.key)?.filtered) &&
+    (["cases", "attendance", "tasks"] as const).some((m) => oversees(me, m));
 
+  if (edit) return <Editor onClose={() => navigate({ search: (s) => ({ ...s, edit: undefined }) })} />;
   return (
     <>
       <PageHeader
         title="Dashboard"
-        subtitle={sales ? "Here's where your pipeline stands today." : `Today at ${company.name}.`}
+        subtitle={`Today at ${company.name}.`}
         actions={
-          sales && (
-            <>
+          <>
+            <Button variant="secondary" onClick={() => navigate({ search: (s) => ({ ...s, edit: true }) })}>
+              <LayoutDashboard /> Edit dashboard
+            </Button>
+            {can(me, "cases.manage") && (
               <Button asChild>
-                <Link to="/leads/add">+ Add {names.one}</Link>
+                <Link to="/cases/add">
+                  <Plus /> Add {caseNames.one}
+                </Link>
               </Button>
-              <Button asChild variant="secondary">
-                <Link to="/leads">All {names.many}</Link>
+            )}
+            {sales && (
+              <Button asChild>
+                <Link to="/leads/add">
+                  <Plus /> Add {names.one}
+                </Link>
               </Button>
-            </>
-          )
+            )}
+          </>
         }
       />
-      <div className="grid gap-4">
-        {sales ? (
-          <>
-            <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-3 sm:gap-4 lg:grid-cols-[repeat(4,minmax(0,1fr))]">
-              <Stat label={`Open ${names.many}`} value={data.open} hint={`${data.total} in total`} />
-              <Stat label="Added today" value={data.addedToday} />
-              <Stat label="Last 7 days" value={data.addedWeek} hint={`${names.Many} added`} />
-              <Stat
-                label="Conversion"
-                value={data.conversionRate}
-                suffix="%"
-                hint={
-                  <span className="inline-flex items-center gap-1">
-                    <TrendingUp className="size-3.5" /> Won ÷ all {names.many}
-                  </span>
-                }
-              />
+      {filterable && (
+        <div className="mb-4">
+          <FilterBar
+            value={filters}
+            onChange={(patch) => navigate({ search: (s) => ({ ...s, ...patch }), replace: true })}
+          >
+            <DayInput
+              value={filters.day}
+              onChange={(day) => navigate({ search: (s) => ({ ...s, day }), replace: true })}
+            />
+          </FilterBar>
+        </div>
+      )}
+      <div className={GRID}>
+        {layout.items.map((i) => {
+          const def = findWidget(i.key)!;
+          return (
+            // A panel with nothing to say (no celebrations, say) gives up its place.
+            <div
+              key={i.key}
+              style={tileStyle(i)}
+              className={cn(tileClass(def), def.kind === "panel" && FILL, "empty:hidden")}
+            >
+              <WidgetBody def={def} label={label(def)} figure={figures?.[i.key]} filters={filters} />
             </div>
-            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-              <div className={cn("grid gap-4", followFirst && "order-2 lg:order-none")}>
-                {followFirst ? <FollowUps data={data} /> : <TrendChart trend={data.trend} />}
-                {followFirst ? <TrendChart trend={data.trend} /> : <FollowUps data={data} />}
-              </div>
-              <Pipeline data={data} />
-            </div>
-          </>
-        ) : (
-          <Shortcuts />
-        )}
-        <AttendanceToday />
-        <TeamWorkToday />
-        {data.manager && <ManagerBlocks m={data.manager} highlights={data.highlights} />}
-        <RenewalsAttention />
-        <Celebrations />
+          );
+        })}
       </div>
+      {!layout.items.length && (
+        <Panel>
+          <EmptyState icon={<LayoutDashboard />} title="Nothing on this dashboard">
+            Press Edit dashboard to choose what you want here.
+          </EmptyState>
+        </Panel>
+      )}
     </>
+  );
+}
+
+// ---------- arranging ----------
+
+const moved = <T,>(list: T[], from: number, to: number) => {
+  if (from < 0 || to < 0 || to >= list.length) return list;
+  const out = [...list];
+  out.splice(to, 0, ...out.splice(from, 1));
+  return out;
+};
+
+/** Loads what is being arranged, then starts a fresh draft of it. */
+function Editor({ onClose }: { onClose: () => void }) {
+  const me = useMe();
+  const [roleId, setRoleId] = useState<number | null>(null);
+  const { data: mine } = useSuspenseQuery(layoutQuery);
+  const { data: role } = useQuery({ ...roleLayoutQuery(roleId ?? 0), enabled: roleId !== null });
+  if (roleId === null)
+    return (
+      <Arrange
+        key="mine"
+        who={me}
+        saved={mine}
+        roleId={null}
+        roleName=""
+        onTarget={setRoleId}
+        onClose={onClose}
+      />
+    );
+  if (role?.id !== roleId) return <Skeleton className="h-96" />;
+  return (
+    <Arrange
+      key={roleId}
+      who={role.who}
+      saved={role}
+      roleId={roleId}
+      roleName={role.name}
+      onTarget={setRoleId}
+      onClose={onClose}
+    />
+  );
+}
+
+function Arrange({
+  who,
+  saved,
+  roleId,
+  roleName,
+  onTarget,
+  onClose,
+}: {
+  who: DashboardViewer;
+  saved: { items: LayoutItem[]; source: string };
+  roleId: number | null;
+  roleName: string;
+  onTarget: (id: number | null) => void;
+  onClose: () => void;
+}) {
+  const me = useMe();
+  const qc = useQueryClient();
+  const label = useWidgetLabel();
+  const manager = me.role === "manager";
+  const { data: roles } = useQuery({ ...dashboardRolesQuery, enabled: manager });
+  const [items, setItems] = useState<LayoutItem[]>(saved.items);
+  const [adding, setAdding] = useState(false);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const figures = useFigures(items, {});
+  const dirty = JSON.stringify(items) !== JSON.stringify(saved.items);
+  const arranged = roleId === null ? saved.source === "mine" : saved.source === "role";
+  const param = { id: String(roleId) };
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 6 } }),
+    useSensor(KeyboardSensor),
+  );
+
+  const leave = async () =>
+    !dirty ||
+    (await confirmAction({
+      title: "Leave without saving?",
+      description: "Your changes to this dashboard will be lost.",
+      confirmLabel: "Leave",
+      danger: true,
+    }));
+  const run = async (work: Promise<{ message: string }>) => {
+    setBusy(true);
+    try {
+      toast.success((await work).message);
+      await qc.invalidateQueries({ queryKey: ["dashboard"] });
+      return true;
+    } catch (err) {
+      toast.error(errorMessage(err));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = async () => {
+    const json = { items };
+    const ok = await run(
+      roleId === null
+        ? call(api.dashboard.layout.$put({ json }))
+        : call(api.dashboard.roles[":id"].$put({ param, json })),
+    );
+    if (ok) onClose();
+  };
+  const reset = async () => {
+    const ok = await confirmAction({
+      title: roleId === null ? "Go back to the standard dashboard?" : `Reset the ${roleName} dashboard?`,
+      description:
+        roleId === null
+          ? "You get the one for your role again. Your own arrangement is removed."
+          : "It goes back to what fits the role's access. People who arranged their own keep it.",
+      confirmLabel: "Reset",
+      danger: true,
+    });
+    if (!ok) return;
+    const done = await run(
+      roleId === null
+        ? call(api.dashboard.layout.$delete())
+        : call(api.dashboard.roles[":id"].$delete({ param })),
+    );
+    if (done) onClose();
+  };
+
+  const change = (key: string, patch: Partial<LayoutItem>) =>
+    setItems(items.map((i) => (i.key === key ? { ...i, ...patch } : i)));
+  const drop = (e: DragEndEvent) => {
+    setDragging(null);
+    if (!e.over || e.over.id === e.active.id) return;
+    const at = (id: unknown) => items.findIndex((i) => i.key === id);
+    setItems(moved(items, at(e.active.id), at(e.over.id)));
+  };
+
+  return (
+    <>
+      <PageHeader
+        title={roleId === null ? "Edit my dashboard" : `Edit the ${roleName} dashboard`}
+        subtitle="Drag a card onto the spot you want. Use its buttons to resize, move or remove it."
+      />
+      <div className="sticky top-0 z-30 mb-4 flex min-w-0 flex-wrap items-center gap-2 rounded-panel border border-line bg-raised p-2.5 shadow-card">
+        {manager && (
+          <Select
+            aria-label="Whose dashboard"
+            className="w-full sm:w-60"
+            value={roleId === null ? "" : String(roleId)}
+            onChange={async (e) => {
+              const next = Number(e.target.value) || null;
+              if (await leave()) onTarget(next);
+            }}
+            placeholder="My own dashboard"
+            options={(roles?.roles ?? []).map((r) => ({
+              value: String(r.id),
+              label: `Role: ${r.name}${r.arranged ? " (arranged)" : ""}`,
+            }))}
+          />
+        )}
+        <Button variant="secondary" onClick={() => setAdding(true)}>
+          <Plus /> Add or remove
+        </Button>
+        {arranged && (
+          <Button variant="ghost" onClick={reset} disabled={busy}>
+            <RotateCcw /> Reset
+          </Button>
+        )}
+        <span className="flex-1" />
+        <Button variant="secondary" disabled={busy} onClick={async () => (await leave()) && onClose()}>
+          Cancel
+        </Button>
+        <Button loading={busy} disabled={!dirty || !items.length} onClick={save}>
+          Save
+        </Button>
+      </div>
+      {roleId !== null && (
+        <p className="mb-3 text-[13px] text-soft">
+          Everyone with this role gets it, unless they arranged their own. Only what the role can open is
+          offered. The figures you see here are yours, not theirs.
+        </p>
+      )}
+      <DndContext
+        sensors={sensors}
+        collisionDetection={pointerWithin}
+        onDragStart={(e) => setDragging(String(e.active.id))}
+        onDragCancel={() => setDragging(null)}
+        onDragEnd={drop}
+      >
+        <div className={GRID}>
+          {items.map((i, index) => {
+            const def = findWidget(i.key)!;
+            return (
+              <EditTile
+                key={i.key}
+                item={i}
+                def={def}
+                label={label(def)}
+                index={index}
+                last={items.length - 1}
+                onMove={(to) => setItems(moved(items, index, to))}
+                onSize={(patch) => change(i.key, patch)}
+                onRemove={() => setItems(items.filter((x) => x.key !== i.key))}
+              >
+                <WidgetBody def={def} label={label(def)} figure={figures?.[i.key]} filters={{}} />
+              </EditTile>
+            );
+          })}
+        </div>
+        <DragOverlay dropAnimation={null}>
+          {dragging && (
+            <div className="inline-flex items-center gap-2 rounded-panel border border-primary bg-raised px-4 py-3 font-semibold shadow-pop">
+              <GripVertical className="size-4 text-soft" /> {label(findWidget(dragging)!)}
+            </div>
+          )}
+        </DragOverlay>
+      </DndContext>
+      {!items.length && (
+        <Panel>
+          <EmptyState
+            icon={<LayoutDashboard />}
+            title="Nothing here yet"
+            action={<Button onClick={() => setAdding(true)}>Choose what to show</Button>}
+          />
+        </Panel>
+      )}
+      {adding && (
+        <Catalogue
+          widgets={widgetsFor(who)}
+          label={label}
+          items={items}
+          onChange={setItems}
+          onClose={() => setAdding(false)}
+        />
+      )}
+    </>
+  );
+}
+
+const step = (list: ReadonlyArray<{ value: number }>, now: number, by: 1 | -1) =>
+  list[list.findIndex((x) => x.value === now) + by]?.value;
+
+function EditTile({
+  item,
+  def,
+  label,
+  index,
+  last,
+  onMove,
+  onSize,
+  onRemove,
+  children,
+}: {
+  item: LayoutItem;
+  def: WidgetDef;
+  label: string;
+  index: number;
+  last: number;
+  onMove: (to: number) => void;
+  onSize: (patch: Partial<LayoutItem>) => void;
+  onRemove: () => void;
+  children: React.ReactNode;
+}) {
+  const drag = useDraggable({ id: item.key });
+  const target = useDroppable({ id: item.key });
+  const heights = HEIGHTS.filter((h) => h.value > 1);
+  const button =
+    "grid size-7 shrink-0 place-items-center rounded text-soft hover:bg-panel-tint hover:text-ink";
+  return (
+    <motion.div
+      layout="position"
+      transition={quick}
+      ref={target.setNodeRef}
+      style={tileStyle(item)}
+      className={cn(
+        tileClass(def),
+        "relative overflow-hidden rounded-panel ring-1 ring-line-strong",
+        def.kind === "number" && "min-h-[6.75rem]",
+        def.kind === "panel" && "max-lg:max-h-64",
+        target.isOver && !drag.isDragging && "ring-3 ring-primary",
+        drag.isDragging && "opacity-40",
+      )}
+    >
+      <div inert className={cn("h-full select-none", FILL)}>
+        {children || null}
+      </div>
+      {/* The whole card is the handle; the buttons sit above it. */}
+      <button
+        type="button"
+        ref={drag.setNodeRef}
+        {...drag.listeners}
+        {...drag.attributes}
+        aria-label={`Move ${label}`}
+        className="absolute inset-0 cursor-grab touch-manipulation active:cursor-grabbing"
+      />
+      <div className="absolute inset-x-1 bottom-1 flex items-center gap-0.5 overflow-hidden rounded-control border border-line bg-raised px-1 py-0.5 shadow-card">
+        {/* A number card already shows its name. */}
+        <span className="min-w-0 flex-1 truncate pl-1 text-[12px] font-semibold">
+          {def.kind === "panel" && label}
+        </span>
+        <button
+          type="button"
+          className={cn(button, "disabled:opacity-30")}
+          disabled={index === 0}
+          aria-label={`Move ${label} earlier`}
+          title="Move earlier"
+          onClick={() => onMove(index - 1)}
+        >
+          <ArrowLeft className="size-3.5" />
+        </button>
+        <button
+          type="button"
+          className={cn(button, "disabled:opacity-30")}
+          disabled={index === last}
+          aria-label={`Move ${label} later`}
+          title="Move later"
+          onClick={() => onMove(index + 1)}
+        >
+          <ArrowRight className="size-3.5" />
+        </button>
+        <SizeButton
+          what="width"
+          name={label}
+          text="W"
+          now={WIDTHS.find((w) => w.value === item.w)?.label ?? ""}
+          onClick={() => onSize({ w: step(WIDTHS, item.w, 1) ?? WIDTHS[0].value })}
+        />
+        {def.kind === "panel" && (
+          <SizeButton
+            what="height"
+            name={label}
+            text="H"
+            now={heights.find((h) => h.value === item.h)?.label ?? ""}
+            onClick={() => onSize({ h: step(heights, item.h, 1) ?? heights[0]!.value })}
+          />
+        )}
+        <button
+          type="button"
+          className={button}
+          aria-label={`Remove ${label}`}
+          title="Remove"
+          onClick={onRemove}
+        >
+          <X className="size-3.5" />
+        </button>
+      </div>
+    </motion.div>
+  );
+}
+
+/** Each press goes to the next size, then back to the smallest. Phones keep their own sizes. */
+function SizeButton({
+  what,
+  name,
+  text,
+  now,
+  onClick,
+}: {
+  what: string;
+  name: string;
+  text: string;
+  now: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={`Change the ${what} of ${name}, now ${now}`}
+      title={`${what === "width" ? "Width" : "Height"}: ${now}. Press for the next size.`}
+      onClick={onClick}
+      className="hidden h-7 shrink-0 items-center rounded px-1.5 text-[11.5px] font-bold text-soft hover:bg-panel-tint hover:text-ink lg:inline-flex"
+    >
+      {text}
+    </button>
+  );
+}
+
+function Catalogue({
+  widgets,
+  label,
+  items,
+  onChange,
+  onClose,
+}: {
+  widgets: WidgetDef[];
+  label: (w: WidgetDef) => string;
+  items: LayoutItem[];
+  onChange: (items: LayoutItem[]) => void;
+  onClose: () => void;
+}) {
+  const [q, setQ] = useState("");
+  const found = widgets.filter((w) => `${label(w)} ${w.hint}`.toLowerCase().includes(q.trim().toLowerCase()));
+  const groups = [...new Set(found.map((w) => w.group))];
+  const full = items.length >= MAX_WIDGETS;
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent
+        title="What to show"
+        description="New ones go to the end: drag them where you want."
+        size="lg"
+      >
+        <label className="relative block">
+          <span className="sr-only">Find an item</span>
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint"
+            aria-hidden
+          />
+          <Input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Find, e.g. overdue"
+            className="pl-9"
+          />
+        </label>
+        <div className="mt-3 grid gap-4">
+          {groups.map((g) => (
+            <section key={g}>
+              <h3 className="text-[12px] font-bold uppercase tracking-wide text-faint">{g}</h3>
+              <div className="grid gap-x-4 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
+                {found
+                  .filter((w) => w.group === g)
+                  .map((w) => {
+                    const on = items.some((i) => i.key === w.key);
+                    return (
+                      <Checkbox
+                        key={w.key}
+                        checked={on}
+                        disabled={full && !on}
+                        onChange={() =>
+                          onChange(
+                            on
+                              ? items.filter((i) => i.key !== w.key)
+                              : [...items, { key: w.key, ...defaultSize(w) }],
+                          )
+                        }
+                        label={
+                          <span className="block py-1.5 leading-snug">
+                            <span className="font-semibold">{label(w)}</span>{" "}
+                            {w.kind === "panel" && <Badge className="h-5 px-1.5 text-[11px]">Panel</Badge>}
+                            {w.hint && <span className="block text-[12.5px] text-soft">{w.hint}</span>}
+                          </span>
+                        }
+                      />
+                    );
+                  })}
+              </div>
+            </section>
+          ))}
+          {!groups.length && <p className="py-6 text-center text-soft">Nothing matches.</p>}
+        </div>
+        <DialogFooter>
+          <Button size="lg" onClick={onClose}>
+            Done
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

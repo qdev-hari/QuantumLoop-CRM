@@ -56,7 +56,7 @@ export const ACCESS_LEVELS: Array<{ key: Role; label: string; description: strin
     description: "Sees the whole team's records, approves work, and manages users and roles.",
   },
 ];
-const LEVEL_RANK: Record<Role, number> = { telecaller: 0, field_sales: 1, manager: 2 };
+export const LEVEL_RANK: Record<Role, number> = { telecaller: 0, field_sales: 1, manager: 2 };
 
 /** The highest level among several roles. */
 export function highestLevel(levels: Role[]): Role {
@@ -334,6 +334,6 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     description: "Looks at everyone's attendance, work and history. Changes nothing.",
     reach: "all",
     permissions: [],
-    modules: ["attendance", "team_work", "cases", "activity_logs"],
+    modules: ["dashboard", "attendance", "team_work", "cases", "activity_logs"],
   },
 ];

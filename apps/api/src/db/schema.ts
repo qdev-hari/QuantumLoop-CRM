@@ -2,6 +2,7 @@
 // schema (app.py L184-653, L4128-4270, L5707-5724) so the import stays mechanical. Type changes
 // follow PLAN section 5.2.
 import { REACHES } from "@crm/shared/access";
+import type { LayoutItem } from "@crm/shared/dashboard";
 import { PROJECT_STATUSES, ROLES, TASK_STATUSES, VISIT_STATUSES } from "@crm/shared/enums";
 import type { CustomValues, RecordConfig, VisitRules } from "@crm/shared/records";
 import { type SQL, sql } from "drizzle-orm";
@@ -156,6 +157,24 @@ export const userRoles = pgTable(
       .references(() => roles.id, { onDelete: "cascade" }),
   },
   (t) => [primaryKey({ columns: [t.userId, t.roleId] }), index("user_roles_role").on(t.roleId)],
+);
+
+/** A saved dashboard: a role's, or one person's own. */
+export const dashboardLayouts = pgTable(
+  "dashboard_layouts",
+  {
+    id: id(),
+    userId: integer("user_id")
+      .unique("dashboard_layouts_user")
+      .references(() => users.id, { onDelete: "cascade" }),
+    roleId: integer("role_id")
+      .unique("dashboard_layouts_role")
+      .references(() => roles.id, { onDelete: "cascade" }),
+    items: jsonb("items").$type<LayoutItem[]>().notNull(),
+    updatedBy: integer("updated_by").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [check("dashboard_layouts_one_target", sql`(${t.userId} IS NULL) <> (${t.roleId} IS NULL)`)],
 );
 
 export const sessions = pgTable(

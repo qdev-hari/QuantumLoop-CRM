@@ -48,7 +48,8 @@ function useElapsed(since: string | null | undefined) {
   return since ? Math.max(0, Math.round((now - new Date(since).getTime()) / 60_000)) : 0;
 }
 
-function TodayCard() {
+/** Punching in and out. Also a dashboard panel. */
+export function TodayCard() {
   const me = useMe();
   const navigate = useNavigate();
   const { data } = useQuery(todayQuery);

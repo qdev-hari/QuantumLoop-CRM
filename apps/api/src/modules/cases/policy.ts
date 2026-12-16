@@ -36,6 +36,12 @@ const givenTo = (id: number) => sql`(${cases.assigneeId} = ${id} OR ${cases.mana
 export const visibleCases = (viewer: Viewer): SQL =>
   sql`(${givenTo(viewer.id)} OR ${casesIn(viewer, viewer.grants.see.cases)})`;
 
+/** Whose visits and follow-ups someone sees: their own, and those on cases their role reaches. */
+export const workOf = (
+  viewer: Viewer,
+  person: typeof caseVisits.assigneeId | typeof caseFollowups.ownerId,
+): SQL => sql`(${person} = ${viewer.id} OR ${casesIn(viewer, viewer.grants.see.cases)})`;
+
 export type CaseRow = typeof cases.$inferSelect;
 
 async function oneCase(tx: Tx, id: number, where: SQL, lock: boolean): Promise<CaseRow | undefined> {

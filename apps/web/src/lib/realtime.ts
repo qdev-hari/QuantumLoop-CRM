@@ -76,6 +76,9 @@ export function startRealtime(qc: QueryClient, uid: number) {
       // The Team Work board is built from task timers and attendance.
       if (msg.keys.some((k) => k === "tasks" || k === "attendance"))
         qc.invalidateQueries({ queryKey: ["team-work"] });
+      // The dashboard counts all of these.
+      if (msg.keys.some((k) => ["cases", "tasks", "attendance", "leads", "projects", "renewals"].includes(k)))
+        qc.invalidateQueries({ queryKey: ["dashboard"] });
     } else if (msg.type === "presence") {
       qc.setQueryData<Directory>(DIRECTORY_KEY, (old) =>
         old

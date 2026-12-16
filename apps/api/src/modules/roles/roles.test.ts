@@ -37,7 +37,7 @@ describe("presets and the original three roles", () => {
     expect((await me(t)).roleNames).toEqual(["Telecaller"]);
     expect((await me(t)).modules).toContain("leads");
     expect((await me(t)).modules).not.toContain("invoices");
-    for (const path of ["/api/leads", "/api/chat/contacts", "/api/dashboard"])
+    for (const path of ["/api/leads", "/api/chat/contacts", "/api/dashboard/layout"])
       expect((await client(t).get(path)).status).toBe(200);
     for (const path of ["/api/invoices", "/api/activity", "/api/field/visits", "/api/roles", "/api/users"])
       expect((await client(t).get(path)).status).toBe(403);

@@ -20,7 +20,7 @@ import {
   users,
 } from "../../db/schema";
 import { changesIn, logActivity } from "../../lib/audit";
-import { type CurrentUser, router } from "../../lib/context";
+import { router } from "../../lib/context";
 import { badRequest, conflict, forbidden, found } from "../../lib/errors";
 import { countInt, ilike, outer } from "../../lib/sqlx";
 import { transaction } from "../../lib/tx";
@@ -29,7 +29,7 @@ import { caseConfig } from "../customize/service";
 import { claimUpload, dropFile } from "../files/service";
 import { markRead } from "../notifications/service";
 import "./jobs";
-import { assignable, caseFor, casesIn, mayOnCase, mayWork, visibleCase, visibleCases } from "./policy";
+import { assignable, caseFor, mayOnCase, mayWork, visibleCase, visibleCases, workOf } from "./policy";
 import {
   assertOpen,
   assignCase,
@@ -131,10 +131,6 @@ function extraFilters(config: RecordConfig, given: string | undefined): SQL[] {
   }
   return out;
 }
-
-/** Whose visits and follow-ups a person sees: their own, and those on cases their role reaches. */
-const theirs = (me: CurrentUser, person: typeof caseVisits.assigneeId | typeof caseFollowups.ownerId) =>
-  sql`(${person} = ${me.id} OR ${casesIn(me, me.grants.see.cases)})`;
 
 export const casesRoutes = router()
   // ---- what to choose from ----
@@ -254,7 +250,7 @@ export const casesRoutes = router()
         .where(
           and(
             where,
-            theirs(me, caseVisits.assigneeId),
+            workOf(me, caseVisits.assigneeId),
             q.person ? eq(caseVisits.assigneeId, q.person) : undefined,
           ),
         )
@@ -425,7 +421,7 @@ export const casesRoutes = router()
         .where(
           and(
             where,
-            theirs(me, caseFollowups.ownerId),
+            workOf(me, caseFollowups.ownerId),
             q.person ? eq(caseFollowups.ownerId, q.person) : undefined,
           ),
         )

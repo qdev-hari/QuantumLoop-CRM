@@ -113,7 +113,7 @@ describe("counts per person and per record", () => {
       const { id } = await addLead(busy, { companyName: `C${i}`, contactName: `P${i}`, phone: `${i}` });
       await client(busy).json("POST", `/api/leads/${id}/calls`, { outcome: "Answered", note: "" });
     }
-    const { manager: m } = await client(manager).json("GET", "/api/dashboard");
+    const { manager: m } = await client(manager).json("GET", "/api/dashboard/sales");
     const of = (id: number) => m.team.find((t: { id: number }) => t.id === id);
     expect(of(busy.id)).toMatchObject({ callsToday: 3, leadsOwned: 3 });
     expect(of(idle.id)).toMatchObject({ callsToday: 0, leadsOwned: 0, counts: [0, 0, 0] });

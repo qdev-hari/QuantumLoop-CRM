@@ -1,19 +1,50 @@
-// Dashboard (SPEC 4, app.py L1198-1356). Scoped by lead visibility except the manager blocks.
+// Dashboards: saved layouts and what fills them. `/sales` is the original dashboard (SPEC 4, app.py
+// L1198-1356), scoped by lead visibility except the manager blocks.
+import { seesOthers } from "@crm/shared/access";
+import { findWidget, MAX_WIDGETS, mayUse } from "@crm/shared/dashboard";
 import { closedStages, stagesOf } from "@crm/shared/records";
 import { addDays, monthStartIst, todayIst } from "@crm/shared/time";
 import { and, asc, desc, eq, ne, notInArray, sql } from "drizzle-orm";
+import { z } from "zod";
+import { managerOnly, requireModule } from "../../auth/middleware";
 import { db } from "../../db/client";
-import { callLogs, companies, fieldVisits, fieldWorkSessions, leads, users } from "../../db/schema";
+import {
+  callLogs,
+  companies,
+  dashboardLayouts,
+  fieldVisits,
+  fieldWorkSessions,
+  leads,
+  roles,
+  users,
+} from "../../db/schema";
+import { logActivity } from "../../lib/audit";
 import { router } from "../../lib/context";
+import { forbidden } from "../../lib/errors";
+import { broadcast } from "../../lib/realtime";
 import { countInt, istDate, outer } from "../../lib/sqlx";
+import { idParam, v } from "../../lib/validate";
 import { leadConfig } from "../customize/service";
 import { reconcileFieldSessions } from "../field/sessions";
 import { visibleLeads } from "../leads/policy";
+import { day, filterFields, filterOptions, readFilters } from "../reports/filters";
+import { dropLayout, layoutFor, layoutOfRole, roleById, roleViewer, saveLayout } from "./layouts";
+import { readFigures } from "./numbers";
+import { recoveryPanels } from "./recovery";
 
 const pct = (n: number, d: number) => (d ? Math.round((n / d) * 1000) / 10 : 0);
 
-export const dashboardRoutes = router().get("/", async (c) => {
+const layoutBody = z.object({
+  items: z
+    .array(z.object({ key: z.string().max(60), w: z.number().int(), h: z.number().int() }))
+    .max(MAX_WIDGETS),
+});
+const numbersQuery = z.object({ ...filterFields, day, keys: z.string().max(3000).default("") });
+
+const salesData = router().get("/", async (c) => {
   const user = c.get("user");
+  if (!user.modules.includes("leads") && !user.modules.includes("field_visits"))
+    throw forbidden("Your role does not include sales.");
   const scope = visibleLeads(user);
   const config = await leadConfig();
   const closed = closedStages(config);
@@ -183,3 +214,78 @@ export const dashboardRoutes = router().get("/", async (c) => {
     },
   });
 });
+
+export const dashboardRoutes = router()
+  .route("/sales", salesData)
+  // ---- layouts ----
+  .get("/layout", async (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json(await layoutFor(c.get("user")));
+  })
+  .put("/layout", v("json", layoutBody), async (c) => {
+    const me = c.get("user");
+    await saveLayout(me, { userId: me.id }, me, c.req.valid("json").items);
+    return c.json({ ...(await layoutFor(me)), message: "Your dashboard is saved." });
+  })
+  .delete("/layout", async (c) => {
+    const me = c.get("user");
+    await dropLayout({ userId: me.id });
+    return c.json({ ...(await layoutFor(me)), message: "Back to the standard dashboard." });
+  })
+  .get("/roles", managerOnly, async (c) => {
+    const rows = await db
+      .select({ id: roles.id, name: roles.name, modules: roles.modules, saved: dashboardLayouts.id })
+      .from(roles)
+      .leftJoin(dashboardLayouts, eq(dashboardLayouts.roleId, roles.id))
+      .orderBy(asc(roles.isPreset), asc(roles.name));
+    return c.json({
+      roles: rows
+        .filter((r) => r.modules.includes("dashboard"))
+        .map((r) => ({ id: r.id, name: r.name, arranged: r.saved !== null })),
+    });
+  })
+  .get("/roles/:id", managerOnly, v("param", idParam), async (c) => {
+    const role = await roleById(c.req.valid("param").id);
+    return c.json({ ...(await layoutOfRole(role)), id: role.id, name: role.name, who: roleViewer(role) });
+  })
+  .put("/roles/:id", managerOnly, v("param", idParam), v("json", layoutBody), async (c) => {
+    const me = c.get("user");
+    const role = await roleById(c.req.valid("param").id);
+    await saveLayout(me, { roleId: role.id }, roleViewer(role), c.req.valid("json").items);
+    await logActivity(db, me, "Role Dashboard Changed", "role", role.id, role.name);
+    broadcast({ type: "invalidate", keys: ["dashboard"] });
+    return c.json({ ...(await layoutOfRole(role)), message: `The ${role.name} dashboard is saved.` });
+  })
+  .delete("/roles/:id", managerOnly, v("param", idParam), async (c) => {
+    const me = c.get("user");
+    const role = await roleById(c.req.valid("param").id);
+    await dropLayout({ roleId: role.id });
+    await logActivity(db, me, "Role Dashboard Changed", "role", role.id, role.name, "Back to standard");
+    broadcast({ type: "invalidate", keys: ["dashboard"] });
+    return c.json({
+      ...(await layoutOfRole(role)),
+      message: `The ${role.name} dashboard is standard again.`,
+    });
+  })
+  // ---- what fills them ----
+  .get("/numbers", v("query", numbersQuery), async (c) => {
+    const me = c.get("user");
+    const { keys, day: on, ...q } = c.req.valid("query");
+    // Asking by name gives nothing their roles don't already show them.
+    const allowed = keys.split(",").filter((k) => {
+      const w = findWidget(k);
+      return w?.kind === "number" && mayUse(w, me);
+    });
+    c.header("Cache-Control", "no-store");
+    return c.json({
+      figures: await readFigures(allowed, { me, day: on ?? todayIst(), f: await readFilters(q) }),
+    });
+  })
+  .get("/recovery", requireModule("cases"), v("query", z.object({ ...filterFields, day })), async (c) => {
+    const me = c.get("user");
+    const { day: on, ...q } = c.req.valid("query");
+    const data = await recoveryPanels(me, on ?? todayIst(), await readFilters(q));
+    c.header("Cache-Control", "no-store");
+    return c.json({ ...data, team: seesOthers(me.grants, "cases") ? data.team : [] });
+  })
+  .get("/filters", async (c) => c.json(await filterOptions(c.get("user"))));

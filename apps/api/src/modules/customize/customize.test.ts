@@ -236,13 +236,13 @@ describe("stages", () => {
       c.stages.find((s) => s.key === "Won")!.label = "Loan given";
       c.stages.find((s) => s.key === "New")!.label = "Fresh";
     });
-    const before = await client(boss).json("GET", "/api/dashboard");
+    const before = await client(boss).json("GET", "/api/dashboard/sales");
     expect(before.followupsOverdue).toHaveLength(1);
     expect((await move(id, "Won")).status).toBe(200);
     const detail = await client(boss).json("GET", `/api/leads/${id}`);
     expect(detail.timeline[0].detail).toBe("Fresh → Loan given");
     expect(detail.can.createProject).toBe(true);
-    const after = await client(boss).json("GET", "/api/dashboard");
+    const after = await client(boss).json("GET", "/api/dashboard/sales");
     expect(after).toMatchObject({ followupsOverdue: [], open: 0, conversionRate: 100 });
     expect(after.highlights).toEqual(["Interested", "Qualified", "Loan given"]);
     expect(after.manager.month.shares[2]).toEqual({ label: "Loan given", pct: 100 });
