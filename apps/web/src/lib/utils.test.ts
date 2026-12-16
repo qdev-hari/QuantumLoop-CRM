@@ -18,7 +18,7 @@ describe("navigation", () => {
       navFor("manager")
         .at(-1)
         ?.items.map((i) => i.to),
-    ).toEqual(["/profile", "/users", "/branches", "/roles", "/activity-logs"]);
+    ).toEqual(["/profile", "/users", "/branches", "/roles", "/customize", "/activity-logs"]);
     const fieldSales = navFor("field_sales").flatMap((s) => s.items.map((i) => i.to));
     expect(fieldSales).toContain("/field-visits");
     expect(navFor("telecaller").flatMap((s) => s.items.map((i) => i.to))).not.toContain("/field-visits");

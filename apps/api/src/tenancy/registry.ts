@@ -43,16 +43,19 @@ export function slugProblem(slug: string): string | null {
 }
 
 export function toTenant(row: typeof schema.tenants.$inferSelect): Tenant {
+  // The first company always has everything, including modules added in later releases.
+  const planModules = row.isPrimary ? [...MODULE_KEYS] : row.modules.filter(isModuleKey);
   return {
     id: row.id,
     slug: row.slug,
-    name: row.name,
+    name: row.displayName || row.name,
     status: row.status as TenantStatus,
     isPrimary: row.isPrimary,
     dbName: row.dbName,
     domain: row.domain,
-    // The first company always has everything, including modules added in later releases.
-    modules: row.isPrimary ? [...MODULE_KEYS] : row.modules.filter(isModuleKey),
+    modules: planModules.filter((m) => !row.modulesOff.includes(m)),
+    planModules,
+    logo: row.logo,
     maxUsers: row.maxUsers,
     emailDomain: row.isPrimary ? env.GOOGLE_ALLOWED_DOMAIN || null : row.emailDomain,
   };

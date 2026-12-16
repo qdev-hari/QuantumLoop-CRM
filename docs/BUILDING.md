@@ -46,8 +46,22 @@ seeing everyone's attendance never widens their view of leads.
 - Log changes with `logActivity(..., changesIn(old, set))` so the log keeps before and after, and a reason
   where one is asked for. The database refuses to change or delete log rows.
 - `modules/users/access.test.ts` has two regions, three branches and every template role. Add to it.
-- In raw SQL (the `sql` template), write `"users"."id"` in full. Drizzle shortens `${users.id}` to `"id"` in a
-  query on one table, which inside a subquery quietly means another table's id.
+- In a subquery inside a select list, write `outer(users.id)` from `lib/sqlx.ts`, never `users.id`. Drizzle
+  shortens the latter to `"id"` when the query reads one table, which inside the subquery quietly means
+  another table's id.
+
+## Each company's own setup
+
+A company can rename, require and hide built-in fields, add its own, and set its lists and stages
+(`packages/shared/src/records.ts`, saved in `record_settings`, read with `leadConfig()`). So for leads:
+
+- Never compare with a stage's name. Use its `kind`: `stagesOf(config, "won")`, `closedStages(config)`.
+- Never print a stored value. Use `stageLabel`, `optionLabel` or `showValue`: the key stays, the label changes.
+- Draw forms with `RecordSections` and details with `RecordDetails`; check them with `formProblems`.
+- Say what the company calls them: `useLeadNames()`.
+- A new built-in field goes in `LEAD_BUILT_INS`. Companies that already saved a setup get it hidden.
+- Another kind of record (Cases) joins by adding it to `RECORD_TYPES`, its built-ins and its table in
+  `modules/customize/service.ts`; it needs `stage` and `custom` columns.
 
 ## Ground rules
 

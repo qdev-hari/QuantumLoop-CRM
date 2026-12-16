@@ -1,5 +1,6 @@
 // Projects (SPEC 10, app.py L2296-2659). Visibility and management rules live in ./policy.
 import { PROJECT_TYPES, TASK_STATUSES } from "@crm/shared/enums";
+import { stagesOf } from "@crm/shared/records";
 import { todayIst } from "@crm/shared/time";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -22,8 +23,10 @@ import { logActivity, logProjectEvent } from "../../lib/audit";
 import { router } from "../../lib/context";
 import { badRequest, conflict, forbidden } from "../../lib/errors";
 import { attachment, renderPdf } from "../../lib/pdf";
+import { outer } from "../../lib/sqlx";
 import { transaction } from "../../lib/tx";
 import { idParam, v } from "../../lib/validate";
+import { leadConfig } from "../customize/service";
 import { refileProjectTaskFiles } from "../tasks/files";
 import { canManageProject, visibleProjects } from "./policy";
 import {
@@ -67,9 +70,9 @@ const createSchema = z.object({
 const editSchema = createSchema.omit({ leadId: true });
 
 const STATUS_ORDER = sql`CASE ${projects.status} WHEN 'In Progress' THEN 0 WHEN 'Planning' THEN 1 WHEN 'On Hold' THEN 2 ELSE 3 END`;
-const taskCount = sql<number>`(SELECT count(*)::int FROM ${workTasks} WHERE ${workTasks.projectId} = ${projects.id})`;
-const completedCount = sql<number>`(SELECT count(*)::int FROM ${workTasks} WHERE ${workTasks.projectId} = ${projects.id} AND ${workTasks.status} = 'Complete')`;
-const memberCount = sql<number>`(SELECT count(*)::int FROM ${projectMembers} WHERE ${projectMembers.projectId} = ${projects.id})`;
+const taskCount = sql<number>`(SELECT count(*)::int FROM ${workTasks} WHERE ${workTasks.projectId} = ${outer(projects.id)})`;
+const completedCount = sql<number>`(SELECT count(*)::int FROM ${workTasks} WHERE ${workTasks.projectId} = ${outer(projects.id)} AND ${workTasks.status} = 'Complete')`;
+const memberCount = sql<number>`(SELECT count(*)::int FROM ${projectMembers} WHERE ${projectMembers.projectId} = ${outer(projects.id)})`;
 
 async function allUserIds() {
   return new Set((await db.select({ id: users.id }).from(users)).map((u) => u.id));
@@ -187,6 +190,7 @@ export const projectsRoutes = router()
   // a non-manager project manager still needs people and companies to edit their project.
   .get("/form-options", async (c) => {
     const user = c.get("user");
+    const won = stagesOf(await leadConfig(), "won");
     const [people, companyList, wonLeads] = await Promise.all([
       db
         .select({ id: users.id, name: users.name, role: users.role })
@@ -206,7 +210,7 @@ export const projectsRoutes = router()
             })
             .from(leads)
             .leftJoin(companies, eq(companies.id, leads.companyId))
-            .where(eq(leads.stage, "Won"))
+            .where(inArray(leads.stage, won))
             .orderBy(sql`${companies.name} NULLS FIRST`, asc(leads.name), asc(leads.id))
         : Promise.resolve(
             [] as Array<{ id: number; name: string; companyId: number | null; companyName: string | null }>,
@@ -245,7 +249,8 @@ export const projectsRoutes = router()
               .where(eq(leads.id, leadId))
               .limit(1)
           )[0];
-      if (lead?.stage !== "Won") throw badRequest("Projects can only be linked to a won lead.");
+      if (!lead || !stagesOf(await leadConfig(), "won").includes(lead.stage))
+        throw badRequest("Projects can only be linked to a won lead.");
     }
     // A won lead decides the client; otherwise the manager picks one, or leaves it internal.
     let companyId = parseId(f.companyId);

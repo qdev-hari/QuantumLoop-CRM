@@ -20,6 +20,7 @@ import {
 import { registerJob } from "../../jobs";
 import { router } from "../../lib/context";
 import { AppError, badRequest, notFound } from "../../lib/errors";
+import { outer } from "../../lib/sqlx";
 import { storage } from "../../lib/storage";
 import { idParam, optId, str, v } from "../../lib/validate";
 import { visibleLeads } from "../leads/policy";
@@ -48,7 +49,7 @@ registerJob({
 
 const executive = alias(users, "executive");
 
-const photoCount = sql<number>`(SELECT count(*)::int FROM ${fieldVisitPhotos} WHERE ${fieldVisitPhotos.visitId} = ${fieldVisits.id})`;
+const photoCount = sql<number>`(SELECT count(*)::int FROM ${fieldVisitPhotos} WHERE ${fieldVisitPhotos.visitId} = ${outer(fieldVisits.id)})`;
 
 const listQuery = z.object({
   status: z.string().optional(),
@@ -171,7 +172,7 @@ export const fieldRoutes = router()
           endSource: fieldWorkSessions.endSource,
           status: fieldWorkSessions.status,
           executiveName: executive.name,
-          visitCount: sql<number>`(SELECT count(*)::int FROM ${fieldVisits} WHERE ${fieldVisits.sessionId} = ${fieldWorkSessions.id})`,
+          visitCount: sql<number>`(SELECT count(*)::int FROM ${fieldVisits} WHERE ${fieldVisits.sessionId} = ${outer(fieldWorkSessions.id)})`,
         })
         .from(fieldWorkSessions)
         .leftJoin(executive, eq(executive.id, fieldWorkSessions.userId))

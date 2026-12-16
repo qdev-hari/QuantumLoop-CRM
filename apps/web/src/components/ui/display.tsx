@@ -1,5 +1,6 @@
 import { initials } from "@crm/shared/time";
 import { avatarUrl, usePerson } from "@/lib/people";
+import { useStage } from "@/lib/setup";
 import { cn, tagTone, toneOf } from "@/lib/utils";
 
 export function Panel({
@@ -73,27 +74,14 @@ export function Badge({
   );
 }
 
-/** Stage colours follow the Flask stage palette (static/style.css L1644-1655). */
-export const STAGE_TONES: Record<string, Tone> = {
-  New: "neutral",
-  Attempted: "neutral",
-  Contacted: "blue",
-  "Follow Up": "warning",
-  Interested: "danger",
-  Qualified: "danger",
-  "Proposal Sent": "violet",
-  Negotiation: "orange",
-  Won: "success",
-  Lost: "neutral",
-};
-
 export function StageBadge({ stage, className }: { stage: string; className?: string }) {
+  const def = useStage(stage);
   return (
     <Badge
-      tone={STAGE_TONES[stage] ?? "neutral"}
-      className={cn(stage === "Lost" && "line-through decoration-1", className)}
+      tone={def?.tone ?? "neutral"}
+      className={cn(def?.kind === "lost" && "line-through decoration-1", className)}
     >
-      {stage}
+      {def?.label ?? stage}
     </Badge>
   );
 }

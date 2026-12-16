@@ -1,6 +1,8 @@
+import { findField, isClosed, optionLabel } from "@crm/shared/records";
 import { dueView } from "@crm/shared/time";
 import { CalendarClock } from "lucide-react";
 import { Avatar, Badge, INTEREST_TONES } from "@/components/ui/display";
+import { useLeadSetup } from "@/lib/setup";
 import { cn } from "@/lib/utils";
 
 export function OwnerLabel({
@@ -33,7 +35,7 @@ export function DueLabel({
   stage: string;
   className?: string;
 }) {
-  const due = dueView(date, stage);
+  const due = dueView(date, isClosed(useLeadSetup(), stage));
   if (!due) return <span className={cn("text-faint", className)}>—</span>;
   return (
     <span
@@ -79,10 +81,11 @@ export function InterestBadge({
   level: string | null | undefined;
   className?: string;
 }) {
+  const config = useLeadSetup();
   if (!level) return <span className={cn("text-faint", className)}>—</span>;
   return (
     <Badge tone={INTEREST_TONES[level] ?? "neutral"} className={className}>
-      {level}
+      {optionLabel(findField(config, "interestLevel")?.options ?? [], level)}
     </Badge>
   );
 }

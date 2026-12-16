@@ -26,6 +26,7 @@ import { CompanyRenewals } from "@/features/renewals/company-renewals";
 import { api, call } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { useOptimistic } from "@/lib/query";
+import { useLeadNames } from "@/lib/setup";
 import { formatMoney } from "@/lib/utils";
 import { CompanyInitials } from "./companies-page";
 import { CompanyFormDialog } from "./company-form";
@@ -43,6 +44,7 @@ export function CompanyDetailPage() {
   const [addingContact, setAddingContact] = useState(false);
   const { company } = data;
   const status = company.status || "Prospect";
+  const names = useLeadNames();
   const manager = me.role === "manager";
 
   const remove = useOptimistic({
@@ -123,7 +125,7 @@ export function CompanyDetailPage() {
       <FadeIn>
         <Panel className="mb-4 grid grid-cols-[repeat(2,minmax(0,1fr))] gap-px overflow-hidden bg-line sm:grid-cols-[repeat(3,minmax(0,1fr))] xl:grid-cols-[repeat(6,minmax(0,1fr))]">
           <Fact label="Contacts">{data.contacts.length}</Fact>
-          <Fact label="Leads">{data.leads.length}</Fact>
+          <Fact label={names.Many}>{data.leads.length}</Fact>
           {manager ? (
             <Fact label="Invoices">{data.invoices.length}</Fact>
           ) : (
@@ -171,7 +173,7 @@ export function CompanyDetailPage() {
           </Panel>
 
           <Panel>
-            <PanelHeader title="Leads" actions={<Badge>{data.leads.length}</Badge>} />
+            <PanelHeader title={names.Many} actions={<Badge>{data.leads.length}</Badge>} />
             {data.leads.length === 0 ? (
               <EmptyState icon={<UserRound />} title="No leads yet for this company" className="py-8" />
             ) : (

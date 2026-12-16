@@ -8,7 +8,9 @@ import { env, googleConfigured } from "../env";
 import { logActivity } from "../lib/audit";
 import type { AppEnv } from "../lib/context";
 import { AppError, badRequest, notFound } from "../lib/errors";
+import { storage } from "../lib/storage";
 import { isEmail, v } from "../lib/validate";
+import { logoKey } from "../modules/customize/routes";
 import { findByLogin, TEMPORARY_DAYS } from "../modules/users/manage";
 import { currentTenant } from "../tenancy/context";
 import { finishGoogle, startGoogle } from "./google";
@@ -52,11 +54,11 @@ const ownServer = () => currentTenant().isPrimary;
 export const authRoutes = new Hono<AppEnv>()
   .get("/me", async (c) => {
     const session = await loadSession(getCookie(c, SESSION_COOKIE) ?? "");
-    const { name, modules } = currentTenant();
+    const { name, modules, logo } = currentTenant();
     return c.json({
       user: session?.user ?? null,
       // logo: the logo files shipped with the app are the first company's.
-      company: { name, modules, logo: ownServer() },
+      company: { name, modules, logo: ownServer() && !logo, logoUrl: logo && `/api/auth/logo/${logo}` },
       // Shown on the sign-in page. The first company has only ever used Google, until someone there
       // is given a password.
       passwordEnabled: !ownServer() || (await anyPassword()),
@@ -64,6 +66,19 @@ export const authRoutes = new Hono<AppEnv>()
       googleEnabled: googleConfigured,
       recoveryEnabled: env.MANUAL_ADMIN_LOGIN_ENABLED && ownServer(),
       devLogin: env.DEV_LOGIN,
+    });
+  })
+
+  // On the sign-in page too, so it needs no session. The name changes with every upload.
+  .get("/logo/:file", async (c) => {
+    const { logo } = currentTenant();
+    if (!logo || c.req.param("file") !== logo || !storage.exists(logoKey(logo))) throw notFound();
+    return new Response(storage.file(logoKey(logo)), {
+      headers: {
+        "Content-Type": "image/png",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "public, max-age=31536000, immutable",
+      },
     });
   })
 

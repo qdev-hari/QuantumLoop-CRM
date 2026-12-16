@@ -23,6 +23,7 @@ function ChoosePassword() {
       title="Choose a password"
       subtitle="The one you were given was temporary. Choose one only you know."
       brand={data.company.logo ? undefined : data.company.name}
+      logoUrl={data.company.logoUrl}
     >
       <PasswordForm
         currentLabel="Temporary password"

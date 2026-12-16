@@ -173,7 +173,7 @@ export function DueLabel({
   done?: boolean;
   className?: string;
 }) {
-  const view = dueView(date, done ? "Won" : null);
+  const view = dueView(date, done);
   if (!view) return <span className={cn("text-[12.5px] text-faint", className)}>—</span>;
   return (
     <span

@@ -17,8 +17,12 @@ export type Tenant = {
   dbName: string;
   /** A full address of its own, used instead of the slug address. */
   domain: string | null;
-  /** Modules this company may use. Roles can only switch on modules from this list. */
+  /** Modules in use. Roles can only switch on modules from this list. */
   modules: ModuleKey[];
+  /** Modules the plan allows; the company may have switched some off. */
+  planModules: ModuleKey[];
+  /** Its own logo: a file in its branding folder. */
+  logo: string | null;
   maxUsers: number | null;
   /** When set, only Google accounts on this email domain can sign in. */
   emailDomain: string | null;

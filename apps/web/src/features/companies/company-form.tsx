@@ -5,11 +5,24 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Field, FormGrid, Input, Select, Textarea } from "@/components/ui/field";
-import { Section, withCurrent } from "@/features/leads/lead-fields";
 import { ApiError, api, call } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { useOptimistic } from "@/lib/query";
 import { type Company, type CompanyDetail, directoryQuery } from "./queries";
+
+/** Options for a select: the list, plus a stored value that is no longer listed (SPEC 1.3). */
+function withCurrent(list: readonly string[], current: string | null | undefined) {
+  return current && !list.includes(current) ? [...list, current] : [...list];
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <fieldset className="min-w-0">
+      <legend className="mb-3 text-[12px] font-bold uppercase tracking-wide text-faint">{title}</legend>
+      {children}
+    </fieldset>
+  );
+}
 
 type Form = {
   name: string;

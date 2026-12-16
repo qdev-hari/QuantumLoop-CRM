@@ -334,6 +334,91 @@ describe("the plan", () => {
   });
 });
 
+describe("each company's own setup", () => {
+  const setupOf = async (t: Tenant, cookie: string) =>
+    (await (await ask(origin(t), "/api/customize", { cookie })).json()).lead;
+
+  test("one company's fields and stages do not touch another's", async () => {
+    const [acme, zenith] = [companies.acme!, companies.zenith!];
+    const cookies = { acme: await signInAs(acme), zenith: await signInAs(zenith) };
+    const { version, config } = await setupOf(acme, cookies.acme);
+    // A new company starts without the web-agency fields.
+    const hidden = (key: string) => config.fields.find((f: { key: string }) => f.key === key).hidden;
+    expect([hidden("websiteQuality"), hidden("priority")]).toEqual([true, false]);
+    config.names = { one: "Enquiry", many: "Enquiries" };
+    config.stages[0].label = "Walked in";
+    const res = await ask(origin(acme), "/api/customize/records/lead", {
+      cookie: cookies.acme,
+      method: "PUT",
+      body: { version, config },
+    });
+    expect(res.status).toBe(200);
+    expect((await setupOf(acme, cookies.acme)).config.names.many).toBe("Enquiries");
+    const other = await setupOf(zenith, cookies.zenith);
+    expect(other).toMatchObject({ version: 0, config: { names: { many: "Leads" } } });
+    expect(other.config.stages[0].label).toBe("New");
+  });
+
+  test("a manager names the company and switches modules off, within the plan", async () => {
+    const t = companies.acme!;
+    const cookie = await signInAs(t);
+    const save = (name: string, modules: string[]) =>
+      ask(origin(t), "/api/customize/company", { cookie, method: "PUT", body: { name, modules } });
+    const company = async () => (await (await ask(origin(t), "/api/auth/me", { cookie })).json()).company;
+    const on = newCompany("acme").modules as string[];
+    // Renewals is not in the plan, so asking for it gives nothing.
+    expect((await save("Acme Finance", [...on.filter((m) => m !== "leads"), "renewals"])).status).toBe(200);
+    expect(await company()).toMatchObject({ name: "Acme Finance", logo: false, logoUrl: null });
+    expect((await company()).modules).not.toContain("renewals");
+    expect((await ask(origin(t), "/api/leads", { cookie })).status).toBe(403);
+    // Tasks needs Projects.
+    expect(
+      (
+        await save(
+          "Acme Finance",
+          on.filter((m) => m !== "projects"),
+        )
+      ).status,
+    ).toBe(400);
+    // The super admin still sees the whole plan, and the other company is untouched.
+    const { tenants: list } = await (await platform("/tenants")).json();
+    expect(list.find((x: { slug: string }) => x.slug === "acme").modules).toContain("leads");
+    expect((await (await ask(origin(companies.zenith!), "/api/auth/me")).json()).company.name).toBe("Zenith");
+    expect((await save("Acme", on)).status).toBe(200);
+    expect((await ask(origin(t), "/api/leads", { cookie })).status).toBe(200);
+  });
+
+  test("a logo is a real picture and belongs to one company", async () => {
+    const t = companies.acme!;
+    const cookie = await signInAs(t);
+    const png = Uint8Array.from(
+      atob(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      ),
+      (ch) => ch.charCodeAt(0),
+    );
+    const send = (bytes: Uint8Array<ArrayBuffer>) => {
+      const form = new FormData();
+      form.set("logo", new File([bytes], "logo.png"));
+      const base = origin(t);
+      return server.request(`${base}/api/customize/logo`, {
+        method: "POST",
+        headers: { host: new URL(base).host, origin: base, cookie },
+        body: form,
+      });
+    };
+    expect((await send(new TextEncoder().encode("<svg onload=alert(1)>"))).status).toBe(400);
+    expect((await send(png)).status).toBe(200);
+    const { company } = await (await ask(origin(t), "/api/auth/me")).json();
+    const logo = await ask(origin(t), company.logoUrl); // no sign-in needed
+    expect(logo.headers.get("content-type")).toBe("image/png");
+    expect((await ask(origin(companies.zenith!), company.logoUrl)).status).toBe(404);
+    expect((await ask(origin(t), "/api/auth/logo/..%2F..%2Favatars%2F1.webp")).status).toBe(404);
+    expect((await ask(origin(t), "/api/customize/logo", { cookie, method: "DELETE" })).status).toBe(200);
+    expect((await ask(origin(t), company.logoUrl)).status).toBe(404);
+  });
+});
+
 describe("Google sign-in", () => {
   test("the shared callback passes the visit to the company that started it", async () => {
     const back = await ask(origin(primary), "/api/auth/google/callback?code=abc&state=rnd.acme", {

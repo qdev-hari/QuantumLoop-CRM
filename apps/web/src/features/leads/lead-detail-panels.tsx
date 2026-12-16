@@ -1,5 +1,5 @@
 // Panels and dialogs of the lead detail page.
-import { CALL_OUTCOMES, LOST_REASONS, STAGES } from "@crm/shared/enums";
+import { findStage, movesFrom, offered, stageLabel } from "@crm/shared/records";
 import { timeAgo, todayIst } from "@crm/shared/time";
 import { Building2, History, PhoneCall, Send, ShieldCheck, UserPlus, X } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -9,21 +9,12 @@ import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Avatar, Badge, EmptyState, Panel, PanelHeader } from "@/components/ui/display";
 import { Field, FormGrid, Input, Select, Textarea } from "@/components/ui/field";
 import { CompanyCombobox } from "@/features/companies/company-suggest";
+import { focusFirstProblem, formProblems, RecordSections } from "@/features/customize/record-fields";
 import { ApiError, api, call } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { useOptimistic } from "@/lib/query";
+import { useLeadNames, useLeadSetup, useMover } from "@/lib/setup";
 import { formatDateTime, plural } from "@/lib/utils";
-import {
-  CommercialFields,
-  ContactExtraFields,
-  NotesFields,
-  OnlinePresenceFields,
-  QualificationFields,
-  Section,
-  ServicesFields,
-  type SetField,
-  withCurrent,
-} from "./lead-fields";
 import { type LeadDetail, leadFields, leadKeys, patchListRows, setKanbanStage } from "./queries";
 
 type Timeline = LeadDetail["timeline"][number];
@@ -86,14 +77,19 @@ export function EditLeadDialog({
   const { lead } = data;
   const init = () => ({ ...leadFields(lead), stage: lead.stage, lostReason: lead.lostReason ?? "" });
   const [form, setForm] = useState(init);
-  const [lostError, setLostError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const config = useLeadSetup();
+  const names = useLeadNames();
+  const mover = useMover();
+  const asksReason =
+    findStage(config, form.stage)?.kind === "lost" &&
+    offered(config.lists.lostReasons, lead.lostReason).length > 0;
   useEffect(() => {
     if (open) {
       setForm(init());
-      setLostError(null);
+      setErrors({});
     }
   }, [open]);
-  const set: SetField = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
   const save = useOptimistic({
     mutationFn: (f: typeof form) =>
@@ -107,7 +103,8 @@ export function EditLeadDialog({
             ...old.lead,
             ...f,
             followUpDate: f.followUpDate || null,
-            lostReason: f.stage === "Lost" ? f.lostReason : "",
+            custom: f.custom as LeadDetail["lead"]["custom"],
+            lostReason: asksReason ? f.lostReason : "",
           },
         }),
       ],
@@ -123,73 +120,62 @@ export function EditLeadDialog({
     ],
     invalidate: [...leadKeys(lead.id)],
     success: (r) => r.message,
+    // It stays open until it is saved, so nothing typed is lost when the server refuses.
+    onSuccess: () => onOpenChange(false),
   });
-  const serverLost = save.error instanceof ApiError ? save.error.fields?.lostReason : undefined;
+  const shown = { ...(save.error instanceof ApiError ? save.error.fields : {}), ...errors };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title="Edit lead" description={lead.name} size="xl">
+      <DialogContent title={`Edit ${names.one}`} description={lead.name} size="xl">
         <form
           className="grid gap-6"
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
-            if (form.stage === "Lost" && !form.lostReason) {
-              setLostError("Choose a Lost reason.");
-              return;
-            }
+            const found = formProblems("lead", config, form, false);
+            if (asksReason && !form.lostReason) found.lostReason = "Choose a reason.";
+            setErrors(found);
+            if (Object.keys(found).length) return focusFirstProblem();
             save.mutate(form);
-            onOpenChange(false);
           }}
         >
-          <Section title="Pipeline">
-            <FormGrid cols={3}>
-              <Field label="Stage">
+          <FormGrid cols={3} className="items-start">
+            <Field label="Stage" error={shown.stage}>
+              {(p) => (
+                <Select
+                  {...p}
+                  value={form.stage}
+                  onChange={(e) => setForm((f) => ({ ...f, stage: e.target.value }))}
+                  options={movesFrom(config, lead.stage, mover).map((x) => ({
+                    value: x.key,
+                    label: x.label,
+                  }))}
+                />
+              )}
+            </Field>
+            {asksReason && (
+              <Field label={`Reason for ${stageLabel(config, form.stage)}`} required error={shown.lostReason}>
                 {(p) => (
                   <Select
                     {...p}
-                    value={form.stage}
-                    onChange={(e) => setForm((f) => ({ ...f, stage: e.target.value }))}
-                    options={STAGES}
+                    value={form.lostReason}
+                    onChange={(e) => setForm((f) => ({ ...f, lostReason: e.target.value }))}
+                    placeholder="—"
+                    options={offered(config.lists.lostReasons, form.lostReason)}
                   />
                 )}
               </Field>
-              {form.stage === "Lost" && (
-                <Field label="Lost reason" required error={lostError ?? serverLost ?? null}>
-                  {(p) => (
-                    <Select
-                      {...p}
-                      value={form.lostReason}
-                      onChange={(e) => {
-                        setForm((f) => ({ ...f, lostReason: e.target.value }));
-                        setLostError(null);
-                      }}
-                      placeholder="—"
-                      options={withCurrent(LOST_REASONS, form.lostReason)}
-                    />
-                  )}
-                </Field>
-              )}
-            </FormGrid>
-          </Section>
-          <Section title="Qualification">
-            <div className="grid gap-4">
-              <QualificationFields value={form} set={set} />
-              <CommercialFields value={form} set={set} />
-            </div>
-          </Section>
-          <Section title="Follow-up and contact">
-            <ContactExtraFields value={form} set={set} />
-          </Section>
-          <Section title="Online presence">
-            <OnlinePresenceFields value={form} set={set} />
-          </Section>
-          <Section title="Services required">
-            <ServicesFields value={form} set={set} />
-          </Section>
-          <Section title="Notes">
-            <NotesFields value={form} set={set} />
-          </Section>
+            )}
+          </FormGrid>
+          <RecordSections
+            type="lead"
+            config={config}
+            values={form}
+            onChange={setForm}
+            errors={shown}
+            adding={false}
+          />
           <DialogFooter>
             <Button variant="secondary" onClick={() => onOpenChange(false)}>
               Cancel
@@ -209,7 +195,8 @@ export function EditLeadDialog({
 export function CallPanels({ data }: { data: LeadDetail }) {
   const me = useMe();
   const id = data.lead.id;
-  const [outcome, setOutcome] = useState<string>(CALL_OUTCOMES[0]);
+  const outcomes = offered(useLeadSetup().lists.callOutcomes, null);
+  const [outcome, setOutcome] = useState<string>(outcomes[0]?.label ?? "");
   const [note, setNote] = useState("");
   const log = useOptimistic({
     mutationFn: (v: { outcome: string; note: string }) =>
@@ -258,7 +245,7 @@ export function CallPanels({ data }: { data: LeadDetail }) {
                 {...p}
                 value={outcome}
                 onChange={(e) => setOutcome(e.target.value)}
-                options={CALL_OUTCOMES}
+                options={outcomes.map((o) => o.label)}
               />
             )}
           </Field>

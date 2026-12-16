@@ -4,6 +4,7 @@
 // created by them with nobody assigned, their reminders, and follow-ups on leads they own), compares
 // each with the hash of what was last sent, and sends only the differences. Nothing in the task, reminder or lead code has to remember
 // to call it, and a missed run (Google down, server restart) is caught up by the next one.
+import { closedStages, stageLabel } from "@crm/shared/records";
 import { addDays, todayIst } from "@crm/shared/time";
 import { and, eq, gte, inArray, isNotNull, isNull, ne, notInArray, or, type SQL, sql } from "drizzle-orm";
 import type { MiddlewareHandler } from "hono";
@@ -22,6 +23,7 @@ import {
 import { env } from "../../env";
 import type { AppEnv } from "../../lib/context";
 import { perTenant } from "../../tenancy/context";
+import { leadConfig } from "../customize/service";
 import { toWall } from "../reminders/recurrence";
 import { contentHash, eventId, type Kind, leadEvent, reminderEvent, type TaskRow, taskEvent } from "./events";
 import { accessToken, calendarApi, forgetAccessToken, GoogleError, type GoogleEvent } from "./google";
@@ -31,8 +33,6 @@ import { unseal } from "./secrets";
 const LOOKBACK_DAYS = 30;
 /** Google calls per person per run; a first sync of a long list finishes over a few minutes. */
 const MAX_CALLS = 120;
-
-const CLOSED_STAGES = ["Won", "Lost"];
 
 type Wanted = Map<string, { kind: Kind; itemId: number; event: GoogleEvent }>;
 const keyOf = (kind: Kind, itemId: number) => `${kind}:${itemId}`;
@@ -101,10 +101,11 @@ async function wantedEvents(
   }
 
   if (!ids || ids.lead.length) {
+    const config = await leadConfig();
     const leadScope: SQL[] = [
       eq(leads.ownerId, userId),
       isNotNull(leads.followUpDate),
-      notInArray(leads.stage, CLOSED_STAGES),
+      notInArray(leads.stage, closedStages(config)),
     ];
     if (since) leadScope.push(gte(leads.followUpDate, since));
     if (ids) leadScope.push(inArray(leads.id, ids.lead));
@@ -122,7 +123,10 @@ async function wantedEvents(
       .leftJoin(companies, eq(companies.id, leads.companyId))
       .where(and(...leadScope));
     for (const l of rows) {
-      const event = leadEvent({ ...l, followUpDate: l.followUpDate! }, userId);
+      const event = leadEvent(
+        { ...l, stage: stageLabel(config, l.stage), followUpDate: l.followUpDate! },
+        userId,
+      );
       wanted.set(keyOf("lead", l.id), { kind: "lead", itemId: l.id, event });
     }
   }

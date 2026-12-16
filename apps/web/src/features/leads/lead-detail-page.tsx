@@ -1,10 +1,17 @@
-import { STAGES } from "@crm/shared/enums";
+import {
+  findField,
+  findStage,
+  isShown,
+  movesFrom,
+  offered,
+  optionLabel,
+  stageLabel,
+} from "@crm/shared/records";
 import { longDate } from "@crm/shared/time";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import {
   ChevronLeft,
-  ExternalLink,
   FolderPlus,
   Mail,
   MapPin,
@@ -20,14 +27,16 @@ import { PageHeader } from "@/components/layout/app-shell";
 import { FadeIn } from "@/components/motion";
 import { Button } from "@/components/ui/button";
 import { confirmAction } from "@/components/ui/confirm";
-import { Badge, Facts, Panel, PanelHeader, Skeleton, Tag } from "@/components/ui/display";
+import { Facts, Panel, PanelHeader, Skeleton } from "@/components/ui/display";
 import { Select } from "@/components/ui/field";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { ContactDialog } from "@/features/companies/contact-dialog";
 import { ContactsList } from "@/features/companies/contacts-list";
+import { RecordDetails } from "@/features/customize/record-fields";
 import { api, call } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { useOptimistic } from "@/lib/query";
+import { useLeadNames, useLeadSetup, useMover } from "@/lib/setup";
 import { DueLabel, InterestBadge, OwnerLabel } from "./lead-bits";
 import {
   AccessPanel,
@@ -38,8 +47,7 @@ import {
   TimelinePanel,
   tempEvent,
 } from "./lead-detail-panels";
-import { splitTags } from "./lib";
-import { LostDialog } from "./lost-dialog";
+import { LostDialog, type LostMove } from "./lost-dialog";
 import {
   type KanbanData,
   type LeadDetail,
@@ -50,6 +58,17 @@ import {
   setKanbanStage,
 } from "./queries";
 
+/** Already shown in the strip at the top or as buttons under it. */
+const ABOVE = [
+  "interestLevel",
+  "priority",
+  "budgetRange",
+  "followUpDate",
+  "phone",
+  "email",
+  "alternatePhone",
+];
+
 export function LeadDetailPage() {
   const { id } = useParams({ from: "/_app/leads/$id" });
   const leadId = Number(id);
@@ -58,7 +77,10 @@ export function LeadDetailPage() {
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
   const [addingContact, setAddingContact] = useState(false);
-  const [lost, setLost] = useState<{ id: number; name: string } | null>(null);
+  const config = useLeadSetup();
+  const names = useLeadNames();
+  const mover = useMover();
+  const [lost, setLost] = useState<LostMove | null>(null);
   const { lead, company, can } = data;
   // Mark this lead's notifications read only when the page is actually shown (not on hover preload).
   useEffect(() => {
@@ -74,15 +96,22 @@ export function LeadDetailPage() {
         (old: LeadDetail) => ({
           ...old,
           lead: { ...old.lead, stage: s },
-          can: { ...old.can, createProject: me.role === "manager" && s === "Won" },
-          timeline: [tempEvent("Stage Changed", `${old.lead.stage} → ${s}`, me.name), ...old.timeline],
+          can: { ...old.can, createProject: me.role === "manager" && findStage(config, s)?.kind === "won" },
+          timeline: [
+            tempEvent(
+              "Stage Changed",
+              `${stageLabel(config, old.lead.stage)} → ${stageLabel(config, s)}`,
+              me.name,
+            ),
+            ...old.timeline,
+          ],
         }),
       ],
       [["leads", "kanban"], setKanbanStage(leadId, s)],
       [["leads", "list"], patchListRows(leadId, { stage: s })],
     ],
     invalidate: [...leadKeys(leadId)],
-    success: (_r, s) => `Moved to ${s}.`,
+    success: (_r, s) => `Moved to ${stageLabel(config, s)}.`,
   });
 
   const remove = useOptimistic({
@@ -107,7 +136,8 @@ export function LeadDetailPage() {
 
   const onStage = (s: string) => {
     if (s === lead.stage) return;
-    if (s === "Lost") setLost({ id: leadId, name: lead.name });
+    if (findStage(config, s)?.kind === "lost" && offered(config.lists.lostReasons, null).length)
+      setLost({ id: leadId, name: lead.name, stage: s });
     else stage.mutate(s);
   };
 
@@ -123,14 +153,23 @@ export function LeadDetailPage() {
     const ok = await confirmAction({
       title: `Delete ${lead.name}?`,
       description:
-        "This removes the lead, its calls, timeline and shares. Visits and projects keep existing. This cannot be undone.",
-      confirmLabel: "Delete lead",
+        "This removes it, with its calls, timeline and shares. Visits and projects keep existing. This cannot be undone.",
+      confirmLabel: `Delete ${names.one}`,
       danger: true,
     });
     if (ok) remove.mutate();
   };
 
-  const tags = splitTags(lead.tags);
+  /** A dropdown in the strip at the top, when the company uses it. */
+  const top = (key: "priority" | "budgetRange") => {
+    const f = findField(config, key);
+    if (!f || f.hidden) return null;
+    return (
+      <Fact label={f.label}>
+        {optionLabel(f.options, lead[key]) || <span className="text-faint">—</span>}
+      </Fact>
+    );
+  };
 
   return (
     <>
@@ -140,7 +179,7 @@ export function LeadDetailPage() {
             to="/leads"
             className="inline-flex items-center gap-1 text-[13px] font-semibold text-soft hover:text-ink"
           >
-            <ChevronLeft className="size-4" /> Leads
+            <ChevronLeft className="size-4" /> {names.Many}
           </Link>
         }
         title={lead.name}
@@ -193,7 +232,7 @@ export function LeadDetailPage() {
                 </MenuTrigger>
                 <MenuContent>
                   <MenuItem danger onSelect={deleteLead}>
-                    <Trash2 /> Delete lead
+                    <Trash2 /> Delete {names.one}
                   </MenuItem>
                 </MenuContent>
               </Menu>
@@ -203,7 +242,7 @@ export function LeadDetailPage() {
       />
 
       <FadeIn>
-        <Panel className="mb-4 grid grid-cols-[repeat(2,minmax(0,1fr))] gap-px overflow-hidden bg-line sm:grid-cols-[repeat(3,minmax(0,1fr))] xl:grid-cols-[repeat(6,minmax(0,1fr))]">
+        <Panel className="mb-4 flex flex-wrap gap-px overflow-hidden bg-line">
           <Fact label="Stage">
             <div className="flex min-w-0 flex-col items-start gap-1">
               <label className="sr-only" htmlFor="quick-stage">
@@ -213,18 +252,22 @@ export function LeadDetailPage() {
                 id="quick-stage"
                 value={lead.stage}
                 onChange={(e) => onStage(e.target.value)}
-                options={STAGES}
+                options={movesFrom(config, lead.stage, mover).map((x) => ({ value: x.key, label: x.label }))}
                 className="w-full max-w-44 [&_select]:h-8 [&_select]:text-[13px]"
               />
-              {lead.stage === "Lost" && lead.lostReason && (
-                <span className="text-[12px] text-soft">{lead.lostReason}</span>
+              {lead.lostReason && (
+                <span className="text-[12px] text-soft">
+                  {optionLabel(config.lists.lostReasons, lead.lostReason)}
+                </span>
               )}
             </div>
           </Fact>
-          <Fact label="Interest">
-            <InterestBadge level={lead.interestLevel} />
-          </Fact>
-          <Fact label="Priority">{lead.priority || <span className="text-faint">—</span>}</Fact>
+          {isShown(config, "interestLevel") && (
+            <Fact label={findField(config, "interestLevel")!.label}>
+              <InterestBadge level={lead.interestLevel} />
+            </Fact>
+          )}
+          {top("priority")}
           <Fact label="Follow-up">
             {lead.followUpDate ? (
               <span className="grid">
@@ -235,7 +278,7 @@ export function LeadDetailPage() {
               <span className="text-faint">None set</span>
             )}
           </Fact>
-          <Fact label="Budget">{lead.budgetRange || <span className="text-faint">—</span>}</Fact>
+          {top("budgetRange")}
           <Fact label="Owner">
             <OwnerLabel ownerId={lead.ownerId} ownerName={lead.ownerName} meId={me.id} />
           </Fact>
@@ -266,7 +309,7 @@ export function LeadDetailPage() {
         <div className="grid content-start gap-4">
           <Panel>
             <PanelHeader
-              title="Lead details"
+              title={`${names.One} details`}
               actions={
                 <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
                   <Pencil /> Edit
@@ -291,95 +334,17 @@ export function LeadDetailPage() {
                       ""
                     ),
                   ],
-                  ["Industry", lead.industry],
-                  ["Source", lead.source],
-                  ["Decision maker", lead.decisionMaker],
-                  ["Estimated value", lead.estimatedProjectValue],
-                  ["Expected timeline", lead.expectedTimeline],
                   ["Added", longDate(lead.createdAt.slice(0, 10))],
-                  [
-                    "Tags",
-                    tags.length ? (
-                      <span key="tags" className="flex flex-wrap gap-1">
-                        {tags.map((t) => (
-                          <Tag key={t} tag={t} />
-                        ))}
-                      </span>
-                    ) : (
-                      ""
-                    ),
-                  ],
-                  [
-                    "Google Business Profile",
-                    company?.gbpLink ? (
-                      <a
-                        key="gbp"
-                        href={company.gbpLink}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-link hover:underline"
-                      >
-                        Open profile <ExternalLink className="size-3.5" aria-hidden />
-                      </a>
-                    ) : (
-                      ""
-                    ),
-                  ],
                 ]}
               />
-              <SubSection title="Online presence">
-                <Facts
-                  items={[
-                    [
-                      "Website",
-                      lead.websiteUrl
-                        ? `${lead.websiteUrl}${lead.websiteStatus ? ` · ${lead.websiteStatus}` : ""}`
-                        : lead.websiteStatus,
-                    ],
-                    ["Website quality", lead.websiteQuality],
-                    ["Google presence", lead.googlePresence],
-                    ["Social presence", lead.socialPresence],
-                  ]}
+              <div className="grid gap-5 border-t border-line pt-4">
+                <RecordDetails
+                  type="lead"
+                  config={config}
+                  record={{ ...lead, gbpLink: company?.gbpLink ?? null }}
+                  skip={ABOVE}
                 />
-              </SubSection>
-              <SubSection title="Services required">
-                {lead.servicesRequired.length ? (
-                  <div className="grid gap-2">
-                    <div className="flex flex-wrap gap-1.5">
-                      {lead.servicesRequired.map((s) => (
-                        <Badge key={s} tone="accent">
-                          {s}
-                        </Badge>
-                      ))}
-                    </div>
-                    {lead.otherServiceDescription && (
-                      <p className="text-[13.5px] text-soft">{lead.otherServiceDescription}</p>
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-[13.5px] text-faint">None selected yet.</p>
-                )}
-              </SubSection>
-              {(lead.qualificationNotes || lead.requirementNotes || lead.internalNotes) && (
-                <SubSection title="Notes">
-                  <div className="grid gap-3 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
-                    {(
-                      [
-                        ["Qualification", lead.qualificationNotes],
-                        ["Requirement", lead.requirementNotes],
-                        ["Internal", lead.internalNotes],
-                      ] as const
-                    )
-                      .filter(([, v]) => v)
-                      .map(([k, v]) => (
-                        <div key={k} className="min-w-0 rounded-lg bg-panel-tint p-3">
-                          <p className="text-[12px] font-semibold text-faint">{k}</p>
-                          <p className="mt-0.5 whitespace-pre-wrap break-words text-[13.5px]">{v}</p>
-                        </div>
-                      ))}
-                  </div>
-                </SubSection>
-              )}
+              </div>
             </div>
           </Panel>
 
@@ -434,19 +399,11 @@ export function LeadDetailPage() {
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="min-w-0 bg-panel px-4 py-3">
+    // Cells grow to fill the row, however many the company keeps.
+    <div className="min-w-0 flex-1 basis-40 bg-panel px-4 py-3">
       <p className="text-[12px] font-semibold text-faint">{label}</p>
       <div className="mt-1 min-w-0 text-[14px]">{children}</div>
     </div>
-  );
-}
-
-function SubSection({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="grid gap-2.5 border-t border-line pt-4">
-      <h3 className="text-[12px] font-bold uppercase tracking-wide text-faint">{title}</h3>
-      {children}
-    </section>
   );
 }
 

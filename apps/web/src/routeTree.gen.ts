@@ -18,6 +18,7 @@ import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppActivityLogsRouteImport } from './routes/_app/activity-logs'
 import { Route as AppBranchesRouteImport } from './routes/_app/branches'
 import { Route as AppChatRouteRouteImport } from './routes/_app/chat/route'
+import { Route as AppCustomizeRouteImport } from './routes/_app/customize'
 import { Route as AppMyTasksRouteImport } from './routes/_app/my-tasks'
 import { Route as AppPlannerRouteImport } from './routes/_app/planner'
 import { Route as AppRemindersRouteImport } from './routes/_app/reminders'
@@ -102,6 +103,11 @@ const AppBranchesRoute = AppBranchesRouteImport.update({
 const AppChatRouteRoute = AppChatRouteRouteImport.update({
   id: '/chat',
   path: '/chat',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCustomizeRoute = AppCustomizeRouteImport.update({
+  id: '/customize',
+  path: '/customize',
   getParentRoute: () => AppRoute,
 } as any)
 const AppMyTasksRoute = AppMyTasksRouteImport.update({
@@ -320,6 +326,7 @@ export interface FileRoutesByFullPath {
   '/tasks': typeof AppTasksRouteRouteWithChildren
   '/activity-logs': typeof AppActivityLogsRoute
   '/branches': typeof AppBranchesRoute
+  '/customize': typeof AppCustomizeRoute
   '/my-tasks': typeof AppMyTasksRoute
   '/planner': typeof AppPlannerRoute
   '/reminders': typeof AppRemindersRoute
@@ -368,6 +375,7 @@ export interface FileRoutesByTo {
   '/setup': typeof SetupRoute
   '/activity-logs': typeof AppActivityLogsRoute
   '/branches': typeof AppBranchesRoute
+  '/customize': typeof AppCustomizeRoute
   '/my-tasks': typeof AppMyTasksRoute
   '/planner': typeof AppPlannerRoute
   '/reminders': typeof AppRemindersRoute
@@ -421,6 +429,7 @@ export interface FileRoutesById {
   '/_app/tasks': typeof AppTasksRouteRouteWithChildren
   '/_app/activity-logs': typeof AppActivityLogsRoute
   '/_app/branches': typeof AppBranchesRoute
+  '/_app/customize': typeof AppCustomizeRoute
   '/_app/my-tasks': typeof AppMyTasksRoute
   '/_app/planner': typeof AppPlannerRoute
   '/_app/reminders': typeof AppRemindersRoute
@@ -475,6 +484,7 @@ export interface FileRouteTypes {
     | '/tasks'
     | '/activity-logs'
     | '/branches'
+    | '/customize'
     | '/my-tasks'
     | '/planner'
     | '/reminders'
@@ -523,6 +533,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/activity-logs'
     | '/branches'
+    | '/customize'
     | '/my-tasks'
     | '/planner'
     | '/reminders'
@@ -575,6 +586,7 @@ export interface FileRouteTypes {
     | '/_app/tasks'
     | '/_app/activity-logs'
     | '/_app/branches'
+    | '/_app/customize'
     | '/_app/my-tasks'
     | '/_app/planner'
     | '/_app/reminders'
@@ -689,6 +701,13 @@ declare module '@tanstack/react-router' {
       path: '/chat'
       fullPath: '/chat'
       preLoaderRoute: typeof AppChatRouteRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/customize': {
+      id: '/_app/customize'
+      path: '/customize'
+      fullPath: '/customize'
+      preLoaderRoute: typeof AppCustomizeRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/my-tasks': {
@@ -1024,6 +1043,7 @@ interface AppRouteChildren {
   AppTasksRouteRoute: typeof AppTasksRouteRouteWithChildren
   AppActivityLogsRoute: typeof AppActivityLogsRoute
   AppBranchesRoute: typeof AppBranchesRoute
+  AppCustomizeRoute: typeof AppCustomizeRoute
   AppMyTasksRoute: typeof AppMyTasksRoute
   AppPlannerRoute: typeof AppPlannerRoute
   AppRemindersRoute: typeof AppRemindersRoute
@@ -1063,6 +1083,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppTasksRouteRoute: AppTasksRouteRouteWithChildren,
   AppActivityLogsRoute: AppActivityLogsRoute,
   AppBranchesRoute: AppBranchesRoute,
+  AppCustomizeRoute: AppCustomizeRoute,
   AppMyTasksRoute: AppMyTasksRoute,
   AppPlannerRoute: AppPlannerRoute,
   AppRemindersRoute: AppRemindersRoute,

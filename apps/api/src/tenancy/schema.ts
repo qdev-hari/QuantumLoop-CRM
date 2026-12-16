@@ -28,6 +28,10 @@ export const tenants = pgTable(
     dbName: text("db_name").notNull(),
     domain: text("domain"),
     modules: text("modules").array().notNull(),
+    // The company's own choices, within what its plan allows (modules/customize).
+    displayName: text("display_name"),
+    logo: text("logo"),
+    modulesOff: text("modules_off").array().notNull().default(sql`'{}'::text[]`),
     maxUsers: integer("max_users"),
     emailDomain: text("email_domain"),
     // The first manager, created with the company.

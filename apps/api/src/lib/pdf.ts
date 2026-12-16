@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { env } from "../env";
 import { currentTenant } from "../tenancy/context";
 import { AppError } from "./errors";
+import { storage } from "./storage";
 
 const MAX_CONCURRENT = 2;
 let running = 0;
@@ -37,7 +38,12 @@ function release() {
 
 export type PdfKind = "invoice" | "project-report";
 
-/** The logo file shipped with the app is the first company's, so only its PDFs carry it. */
+/** true: the logo shipped with the app, which is the first company's. Otherwise its own, or none. */
+function logoFor() {
+  const { logo, isPrimary } = currentTenant();
+  return logo && storage.exists(`branding/${logo}`) ? storage.pathFor(`branding/${logo}`) : isPrimary;
+}
+
 export async function renderPdf(kind: PdfKind, payload: Record<string, unknown>): Promise<Uint8Array> {
   const dir = pythonDir();
   await slot();
@@ -49,7 +55,7 @@ export async function renderPdf(kind: PdfKind, payload: Record<string, unknown>)
       stderr: "pipe",
     });
     const timer = setTimeout(() => proc.kill(), 20_000);
-    proc.stdin.write(JSON.stringify({ ...payload, logo: currentTenant().isPrimary }));
+    proc.stdin.write(JSON.stringify({ ...payload, logo: logoFor() }));
     await proc.stdin.end();
     const [out, err, code] = await Promise.all([
       new Response(proc.stdout).arrayBuffer(),

@@ -223,7 +223,11 @@ def build_project_report_pdf(company, project, tasks, today=None, logo_path=None
     mark = Paragraph(f"<b>{text(company.get('name'))}</b>", body)
     if logo_path and os.path.isfile(logo_path):
         try:
-            mark = Image(logo_path, width=42 * mm, height=42 * mm * 329 / 2048, hAlign="LEFT")
+            from reportlab.lib.utils import ImageReader
+
+            wide, high = ImageReader(logo_path).getSize()
+            scale = min(42 * mm / wide, 18 * mm / high)
+            mark = Image(logo_path, width=wide * scale, height=high * scale, hAlign="LEFT")
         except Exception:
             pass
     header = Table([[mark, Paragraph(f"Project report<br/>Prepared {_nice(today)}", right)]], colWidths=[WIDTH * .6, WIDTH * .4])

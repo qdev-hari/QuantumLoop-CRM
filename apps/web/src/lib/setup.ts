@@ -1,0 +1,35 @@
+// How this company has set up its records. Loaded with the app shell, so screens can read it at once.
+import { seesOthers } from "@crm/shared/access";
+import { findStage, type RecordConfig, type StageDef } from "@crm/shared/records";
+import { queryOptions, useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { api, call } from "./api";
+import { type Me, meQuery } from "./auth";
+
+const fetchSetup = () => call(api.customize.$get());
+export const setupQuery = queryOptions({
+  queryKey: ["customize"],
+  queryFn: fetchSetup,
+  staleTime: 5 * 60_000,
+});
+
+export function useLeadSetup(): RecordConfig {
+  return useSuspenseQuery(setupQuery).data.lead.config;
+}
+
+/** What the company calls its leads, in the cases sentences need. */
+export function useLeadNames() {
+  const { one, many } = useLeadSetup().names;
+  return { One: one, Many: many, one: one.toLowerCase(), many: many.toLowerCase() };
+}
+
+/** For small parts that may be drawn before the setup is there (badges): never starts a request. */
+export function useStage(key: string): StageDef | undefined {
+  const { data } = useQuery({ ...setupQuery, enabled: false });
+  return data && findStage(data.lead.config, key);
+}
+
+/** The signed-in person, for the rules about moving a record between stages. */
+export function useMover() {
+  const me = useSuspenseQuery(meQuery).data.user as Me;
+  return { manager: me.role === "manager", oversees: seesOthers(me.grants, "leads") };
+}

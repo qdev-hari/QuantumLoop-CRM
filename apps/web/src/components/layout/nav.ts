@@ -114,6 +114,7 @@ export const NAV: NavSection[] = [
       { to: "/users", label: "Users", glyph: "users", permission: "people.manage" },
       { to: "/branches", label: "Branches", glyph: "pin", managerOnly: true },
       { to: "/roles", label: "Roles", glyph: "admin", managerOnly: true },
+      { to: "/customize", label: "Customise", glyph: "settings", managerOnly: true },
       { to: "/activity-logs", label: "Activity Logs", glyph: "logs", module: "activity_logs" },
     ],
   },
@@ -123,7 +124,7 @@ export const NAV: NavSection[] = [
 export type Viewer = { role: Role; modules: readonly ModuleKey[]; grants: Grants };
 
 /** The menu for a person. Given just one of the original roles, that role's preset is used. */
-export function navFor(who: Viewer | Role): NavSection[] {
+export function navFor(who: Viewer | Role, leads?: { Many: string }): NavSection[] {
   const viewer: Viewer =
     typeof who === "string"
       ? { role: who, modules: presetFor(who).modules, grants: grantsOf([presetFor(who)]) }
@@ -133,7 +134,10 @@ export function navFor(who: Viewer | Role): NavSection[] {
     (!i.permission || Boolean(viewer.grants.can[i.permission])) &&
     (!i.others || !i.module || seesOthers(viewer.grants, i.module)) &&
     (!i.module || viewer.modules.includes(i.module));
-  return NAV.map((s) => ({ ...s, items: s.items.filter(allowed) })).filter((s) => s.items.length);
+  // Leads go by the name the company gave them.
+  const named = (i: NavItem) =>
+    leads && i.module === "leads" ? { ...i, label: i.label.replace("Leads", leads.Many) } : i;
+  return NAV.map((s) => ({ ...s, items: s.items.filter(allowed).map(named) })).filter((s) => s.items.length);
 }
 
 export function isActive(item: NavItem, pathname: string) {

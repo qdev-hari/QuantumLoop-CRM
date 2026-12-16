@@ -13,10 +13,12 @@ import { type Me, useCompany, useMe } from "@/lib/auth";
 import type { Ink } from "@/lib/backgrounds";
 import { directoryQuery } from "@/lib/people";
 import { COUNTS_KEY, type Counts } from "@/lib/realtime";
+import { useLeadNames } from "@/lib/setup";
 import { useBackground, useSidebarGradient } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { BackgroundCanvas } from "./background-canvas";
 import { CommandPalette, openCommandPalette } from "./command-palette";
+import { CompanyLogo } from "./company-logo";
 import { currentSection, isActive, type NavItem, type NavSection, navFor } from "./nav";
 import { NavIcon, RailMark } from "./nav-icons";
 import { NotificationsMenu } from "./notifications-menu";
@@ -184,7 +186,9 @@ function Panel({
       className="relative flex w-[216px] min-w-0 flex-1 flex-col border-r border-line bg-panel"
     >
       <div className="flex h-[62px] shrink-0 items-center justify-between gap-2 border-b border-line-strong pl-4 pr-3">
-        {company.logo ? (
+        {company.logoUrl ? (
+          <CompanyLogo src={company.logoUrl} name={company.name} className="max-h-9 max-w-[150px]" />
+        ) : company.logo ? (
           <>
             <img
               src="/logo.svg"
@@ -344,6 +348,7 @@ function MobileTopBar({
 }) {
   const company = useCompany();
   const leads = useMe().modules.includes("leads");
+  const names = useLeadNames();
   return (
     <div className="vt-topbar sticky top-0 z-30 flex items-center gap-3 border-b border-white/80 bg-rail px-3.5 py-3 shadow-[0_8px_24px_rgb(25_30_40/0.08)] nav:hidden dark:border-[#2c3240] dark:bg-[radial-gradient(circle_at_90%_-30%,rgb(227_30_36/0.18),transparent_48%),linear-gradient(90deg,#141820,#0e1117)] dark:shadow-[0_8px_24px_rgb(0_0_0/0.22)]">
       <button
@@ -367,7 +372,7 @@ function MobileTopBar({
       {leads && (
         <Link
           to="/leads/add"
-          aria-label="Add lead"
+          aria-label={`Add ${names.one}`}
           className="grid size-10 place-items-center rounded-control bg-brand text-white transition-transform active:scale-95 dark:bg-primary"
         >
           <Plus className="size-[22px]" strokeWidth={2} />
@@ -383,7 +388,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   // Names, pictures and who is online, for every avatar on every screen.
   useQuery(directoryQuery);
-  const sections = navFor(me);
+  const sections = navFor(me, useLeadNames());
   const current = currentSection(sections, pathname);
   const [collapsed, toggleCollapsed] = useCollapsed();
   const [drawer, setDrawer] = useState(false);
@@ -547,6 +552,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 function CompanyMark() {
   const company = useCompany();
   if (company.logo) return <RailMark />;
+  if (company.logoUrl)
+    return <CompanyLogo src={company.logoUrl} name={company.name} className="max-h-10 max-w-12" />;
   return (
     <span
       aria-hidden

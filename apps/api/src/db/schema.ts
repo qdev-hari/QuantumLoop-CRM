@@ -2,7 +2,8 @@
 // schema (app.py L184-653, L4128-4270, L5707-5724) so the import stays mechanical. Type changes
 // follow PLAN section 5.2.
 import { REACHES } from "@crm/shared/access";
-import { PROJECT_STATUSES, ROLES, STAGES, TASK_STATUSES, VISIT_STATUSES } from "@crm/shared/enums";
+import { PROJECT_STATUSES, ROLES, TASK_STATUSES, VISIT_STATUSES } from "@crm/shared/enums";
+import type { CustomValues, RecordConfig } from "@crm/shared/records";
 import { type SQL, sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -281,6 +282,8 @@ export const leads = pgTable(
     }),
     followupNote: text("followup_note"),
     followupRequestedAt: ts("followup_requested_at"),
+    // Fields the company added, by field key (record_settings).
+    custom: jsonb("custom").$type<CustomValues>().notNull().default({}),
     createdAt: createdAt(),
     updatedAt: ts("updated_at"),
   },
@@ -292,9 +295,21 @@ export const leads = pgTable(
     index("leads_created").on(t.createdAt),
     index("leads_follow_up").on(t.followUpDate),
     index("leads_followup_manager").on(t.followupManagerId),
-    check("leads_stage_check", inList(t.stage, STAGES)),
   ],
 );
+
+/**
+ * How the company set up a kind of record: names, fields, lists and stages. No row means it has changed
+ * nothing. leads.stage holds a stage's key, so the stages here are the only check on it.
+ */
+export const recordSettings = pgTable("record_settings", {
+  type: text("type").primaryKey(),
+  config: jsonb("config").$type<RecordConfig>().notNull(),
+  // Goes up with each save, so two people editing at once cannot undo each other.
+  version: integer("version").notNull(),
+  updatedAt: ts("updated_at").notNull(),
+  updatedBy: integer("updated_by").references(() => users.id, { onDelete: "set null" }),
+});
 
 export const callLogs = pgTable(
   "call_logs",

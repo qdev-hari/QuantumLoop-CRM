@@ -8,7 +8,7 @@ import { activityLogs, companies, contacts, invoices, leads, projects, users } f
 import { logActivity } from "../../lib/audit";
 import { router } from "../../lib/context";
 import { badRequest, found } from "../../lib/errors";
-import { countInt, ilike } from "../../lib/sqlx";
+import { countInt, ilike, outer } from "../../lib/sqlx";
 import { transaction } from "../../lib/tx";
 import { idParam, optId, str, v } from "../../lib/validate";
 import { visibleLeads } from "../leads/policy";
@@ -124,8 +124,8 @@ export const companiesRoutes = router()
           status: statusExpr,
           ownerId: companies.accountOwnerId,
           ownerName: users.name,
-          contactCount: sql<number>`(SELECT count(*)::int FROM ${contacts} WHERE ${contacts.companyId} = ${companies.id})`,
-          leadCount: sql<number>`(SELECT count(*)::int FROM ${leads} WHERE ${leads.companyId} = ${companies.id} AND ${visibleLeads(user)})`,
+          contactCount: sql<number>`(SELECT count(*)::int FROM ${contacts} WHERE ${contacts.companyId} = ${outer(companies.id)})`,
+          leadCount: sql<number>`(SELECT count(*)::int FROM ${leads} WHERE ${leads.companyId} = ${outer(companies.id)} AND ${visibleLeads(user)})`,
         })
         .from(companies)
         .leftJoin(users, eq(users.id, companies.accountOwnerId))

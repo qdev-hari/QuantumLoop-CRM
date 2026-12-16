@@ -6,6 +6,7 @@ import { Dialog as D } from "radix-ui";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { call } from "@/lib/api";
 import { useMe } from "@/lib/auth";
+import { useLeadNames } from "@/lib/setup";
 import { navFor } from "./nav";
 import { NavIcon } from "./nav-icons";
 
@@ -67,6 +68,7 @@ export function CommandPalette() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const names = useLeadNames();
   const { data, isFetching } = useQuery({
     queryKey: ["search", term],
     queryFn: () => call(fetch(`/api/search?q=${encodeURIComponent(term)}`)) as Promise<Results>,
@@ -79,7 +81,7 @@ export function CommandPalette() {
     setQ("");
     navigate({ to, viewTransition: true });
   };
-  const pages = navFor(me).flatMap((s) => s.items);
+  const pages = navFor(me, names).flatMap((s) => s.items);
 
   return (
     <D.Root open={isOpen} onOpenChange={setOpen}>
@@ -112,7 +114,7 @@ export function CommandPalette() {
                   </Command.Empty>
                   {data.leads.length > 0 && (
                     <Command.Group
-                      heading="Leads"
+                      heading={names.Many}
                       className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11.5px] [&_[cmdk-group-heading]]:font-bold [&_[cmdk-group-heading]]:text-faint"
                     >
                       {data.leads.map((l) => (

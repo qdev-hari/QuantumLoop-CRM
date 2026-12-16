@@ -92,6 +92,13 @@
       "when": 1797418151021,
       "tag": "0012_people_and_access",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797419908616,
+      "tag": "0013_record_settings",
+      "breakpoints": true
     }
   ]
 }

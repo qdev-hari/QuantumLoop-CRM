@@ -1,4 +1,4 @@
-import { INTEREST_LEVELS, STAGES } from "@crm/shared/enums";
+import { findField, hasOptions, isShown, offered } from "@crm/shared/records";
 import { shortDate } from "@crm/shared/time";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
@@ -10,7 +10,9 @@ import { Button } from "@/components/ui/button";
 import { Avatar, EmptyState, Panel, Skeleton, StageBadge } from "@/components/ui/display";
 import { Input, Select } from "@/components/ui/field";
 import { useMe } from "@/lib/auth";
+import { useLeadNames, useLeadSetup } from "@/lib/setup";
 import { cn, plural } from "@/lib/utils";
+import { ExtraValues } from "./extra-values";
 import { ImportDialog } from "./import-dialog";
 import { DueLabel, HandoffChip, InterestBadge, OwnerLabel } from "./lead-bits";
 import { orUndef, useDebounced, useSentinel } from "./lib";
@@ -24,6 +26,7 @@ export function LeadListPage() {
   const search = useSearch({ from: "/_app/leads/" });
   const navigate = useNavigate({ from: "/leads/" });
   const me = useMe();
+  const names = useLeadNames();
   const [importing, setImporting] = useState(false);
 
   const filters: LeadFilters = {
@@ -32,6 +35,7 @@ export function LeadListPage() {
     tag: search.tag,
     interest: search.interest,
     mine: !!search.mine,
+    where: search.where,
   };
   const query = useInfiniteQuery({ ...leadsListQuery(filters), placeholderData: keepPreviousData });
   const first = query.data?.pages[0];
@@ -40,17 +44,26 @@ export function LeadListPage() {
     if (query.hasNextPage && !query.isFetchingNextPage) query.fetchNextPage();
   }, !!query.hasNextPage);
 
-  const filtered = !!(search.q || search.stage || search.tag || search.interest || search.mine);
+  const config = useLeadSetup();
+  const interest = isShown(config, "interestLevel") ? findField(config, "interestLevel") : undefined;
+  const filtered = !!(
+    search.q ||
+    search.stage ||
+    search.tag ||
+    search.interest ||
+    search.mine ||
+    search.where
+  );
   const clear = () => navigate({ search: {} });
 
   return (
     <>
       <PageHeader
-        title="Leads"
+        title={names.Many}
         subtitle={
           first
-            ? `${plural(first.total, "lead")}${filtered ? " with filters applied" : ""}.`
-            : "Loading your leads…"
+            ? `${plural(first.total, names.one, names.many)}${filtered ? " with filters applied" : ""}.`
+            : "Loading…"
         }
         actions={
           <>
@@ -69,7 +82,7 @@ export function LeadListPage() {
             </Button>
             <Button asChild size="sm">
               <Link to="/leads/add">
-                <Plus /> Add lead
+                <Plus /> Add {names.one}
               </Link>
             </Button>
           </>
@@ -92,10 +105,10 @@ export function LeadListPage() {
           )}
           aria-hidden
         >
-          <span>Lead</span>
+          <span>{names.One}</span>
           <span>Phone</span>
           <span>Stage</span>
-          <span>Interest</span>
+          <span>{interest?.label}</span>
           <span>Follow-up</span>
           <span>Owner</span>
           <span className="hidden xl:block">Added</span>
@@ -105,7 +118,7 @@ export function LeadListPage() {
           <ListSkeleton />
         ) : query.isError && !rows.length ? (
           <EmptyState
-            title="Couldn't load leads"
+            title={`Couldn't load ${names.many}`}
             action={
               <Button variant="secondary" onClick={() => query.refetch()}>
                 Try again
@@ -118,24 +131,24 @@ export function LeadListPage() {
           filtered ? (
             <EmptyState
               icon={<Search />}
-              title="No leads match these filters"
+              title={`No ${names.many} match these filters`}
               action={
                 <Button variant="secondary" onClick={clear}>
                   Clear filters
                 </Button>
               }
             >
-              Try a different stage, or clear the filters to see every lead.
+              Try a different stage, or clear the filters to see them all.
             </EmptyState>
           ) : (
             <EmptyState
               icon={<UserRound />}
-              title="No leads yet"
+              title={`No ${names.many} yet`}
               action={
                 <div className="flex flex-wrap justify-center gap-2">
                   <Button asChild>
                     <Link to="/leads/add">
-                      <Plus /> Add lead
+                      <Plus /> Add {names.one}
                     </Link>
                   </Button>
                   <Button variant="secondary" onClick={() => setImporting(true)}>
@@ -144,7 +157,7 @@ export function LeadListPage() {
                 </div>
               }
             >
-              Add your first lead, or import a list from a spreadsheet.
+              Add your first {names.one}, or import a list from a spreadsheet.
             </EmptyState>
           )
         ) : (
@@ -162,12 +175,12 @@ export function LeadListPage() {
             <div ref={sentinel} aria-hidden />
             {query.isFetchingNextPage && (
               <div className="flex items-center justify-center gap-2 border-t border-line py-4 text-[13px] text-soft">
-                <Loader2 className="size-4 animate-spin" /> Loading more leads…
+                <Loader2 className="size-4 animate-spin" /> Loading more…
               </div>
             )}
             {!query.hasNextPage && rows.length > 20 && (
               <p className="border-t border-line py-3 text-center text-[12.5px] text-faint">
-                That's every lead.
+                That's all of them.
               </p>
             )}
           </div>
@@ -180,6 +193,7 @@ export function LeadListPage() {
 }
 
 function LeadRowView({ lead: l, meId }: { lead: LeadRow; meId: number }) {
+  const showInterest = isShown(useLeadSetup(), "interestLevel");
   const link = (
     <Link
       to="/leads/$id"
@@ -212,15 +226,14 @@ function LeadRowView({ lead: l, meId }: { lead: LeadRow; meId: number }) {
           <div className="min-w-0">
             <div className="flex min-w-0">{link}</div>
             <p className="truncate text-[12.5px] text-soft">{l.companyName ?? "No company"}</p>
+            <ExtraValues extra={l.extra} className="mt-0.5 text-[12.5px]" />
           </div>
         </div>
         <div className="min-w-0 truncate">{phone}</div>
         <div className="min-w-0">
           <StageBadge stage={l.stage} />
         </div>
-        <div className="min-w-0">
-          <InterestBadge level={l.interestLevel} />
-        </div>
+        <div className="min-w-0">{showInterest && <InterestBadge level={l.interestLevel} />}</div>
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <DueLabel date={l.followUpDate} stage={l.stage} className="text-[13px]" />
           <HandoffChip managerId={l.followupManagerId} managerName={l.followupManagerName} meId={meId} />
@@ -244,10 +257,13 @@ function LeadRowView({ lead: l, meId }: { lead: LeadRow; meId: number }) {
           </div>
           <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px]">
             {l.phone && phone}
-            {l.interestLevel && <InterestBadge level={l.interestLevel} className="h-5 text-[11px]" />}
+            {showInterest && l.interestLevel && (
+              <InterestBadge level={l.interestLevel} className="h-5 text-[11px]" />
+            )}
             {l.followUpDate && <DueLabel date={l.followUpDate} stage={l.stage} />}
             <HandoffChip managerId={l.followupManagerId} managerName={l.followupManagerName} meId={meId} />
           </div>
+          <ExtraValues extra={l.extra} className="mt-1 text-[12.5px]" />
           <div className="mt-1 flex min-w-0 items-center justify-between gap-2 text-[12px] text-faint">
             <OwnerLabel ownerId={l.ownerId} ownerName={l.ownerName} meId={meId} />
             <span className="tabular shrink-0">{shortDate(l.createdAt.slice(0, 10))}</span>
@@ -258,7 +274,14 @@ function LeadRowView({ lead: l, meId }: { lead: LeadRow; meId: number }) {
   );
 }
 
-type PillSearch = { stage?: string; q?: string; tag?: string; interest?: string; mine?: boolean };
+type PillSearch = {
+  stage?: string;
+  q?: string;
+  tag?: string;
+  interest?: string;
+  mine?: boolean;
+  where?: Record<string, string>;
+};
 
 function StagePills({
   search,
@@ -271,7 +294,8 @@ function StagePills({
   totalAll?: number;
   handedToMe: number;
 }) {
-  const keep = { q: search.q, tag: search.tag, interest: search.interest };
+  const { stages } = useLeadSetup();
+  const keep = { q: search.q, tag: search.tag, interest: search.interest, where: search.where };
   const pills: Array<{
     key: string;
     label: string;
@@ -290,13 +314,13 @@ function StagePills({
       active: !!search.mine,
       mine: true,
     });
-  for (const s of STAGES)
+  for (const s of stages)
     pills.push({
-      key: s,
-      label: s,
-      count: counts?.[s],
-      search: { ...keep, stage: s },
-      active: search.stage === s,
+      key: `stage-${s.key}`,
+      label: s.label,
+      count: counts?.[s.key],
+      search: { ...keep, stage: s.key },
+      active: search.stage === s.key,
     });
 
   return (
@@ -346,6 +370,21 @@ function Filters({
   onClear: () => void;
 }) {
   const navigate = useNavigate({ from: "/leads/" });
+  const config = useLeadSetup();
+  const names = useLeadNames();
+  const interest = isShown(config, "interestLevel") ? findField(config, "interestLevel") : undefined;
+  // Dropdowns the company shows in the list can also narrow it down.
+  const more = config.fields.filter(
+    (f) => f.inList && !f.hidden && f.key !== "interestLevel" && (hasOptions(f.type) || f.type === "yes_no"),
+  );
+  const setWhere = (key: string, value: string) => {
+    const { [key]: _, ...rest } = search.where ?? {};
+    const where = value ? { ...rest, [key]: value } : rest;
+    navigate({
+      search: (prev) => ({ ...prev, where: Object.keys(where).length ? where : undefined, mine: undefined }),
+      replace: true,
+    });
+  };
   const [q, setQ] = useState(search.q ?? "");
   const [tag, setTag] = useState(search.tag ?? "");
   const dq = useDebounced(q, 300);
@@ -366,7 +405,7 @@ function Filters({
   return (
     <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,11rem)_minmax(0,10rem)_auto] sm:items-center">
       <label className="relative min-w-0">
-        <span className="sr-only">Search leads by company, contact, phone or email</span>
+        <span className="sr-only">Search {names.many} by company, contact, phone or email</span>
         <Search
           className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint"
           aria-hidden
@@ -380,18 +419,20 @@ function Filters({
         />
       </label>
       <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-2 sm:contents">
-        <Select
-          aria-label="Filter by interest level"
-          value={search.interest ?? ""}
-          onChange={(e) =>
-            navigate({
-              search: (prev) => ({ ...prev, interest: orUndef(e.target.value), mine: undefined }),
-              replace: true,
-            })
-          }
-          placeholder="All interest levels"
-          options={INTEREST_LEVELS}
-        />
+        {interest && (
+          <Select
+            aria-label={`Filter by ${interest.label}`}
+            value={search.interest ?? ""}
+            onChange={(e) =>
+              navigate({
+                search: (prev) => ({ ...prev, interest: orUndef(e.target.value), mine: undefined }),
+                replace: true,
+              })
+            }
+            placeholder={`${interest.label}: all`}
+            options={offered(interest.options, search.interest)}
+          />
+        )}
         <Input
           aria-label="Filter by tag"
           value={tag}
@@ -399,6 +440,28 @@ function Filters({
           placeholder="Tag"
         />
       </div>
+      {more.length > 0 && (
+        <div className="order-last flex flex-wrap gap-2 sm:col-span-full">
+          {more.map((f) => (
+            <Select
+              key={f.key}
+              aria-label={`Filter by ${f.label}`}
+              className="w-full sm:w-52"
+              value={search.where?.[f.key] ?? ""}
+              onChange={(e) => setWhere(f.key, e.target.value)}
+              placeholder={`${f.label}: all`}
+              options={
+                f.type === "yes_no" && !f.builtIn
+                  ? [
+                      { value: "yes", label: `${f.label}: yes` },
+                      { value: "no", label: `${f.label}: no` },
+                    ]
+                  : offered(f.options, search.where?.[f.key])
+              }
+            />
+          ))}
+        </div>
+      )}
       {filtered ? (
         <Button variant="ghost" onClick={onClear} className="justify-self-start">
           <X /> Clear filters

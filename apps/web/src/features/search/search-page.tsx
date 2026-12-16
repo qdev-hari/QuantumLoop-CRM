@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/field";
 import { useDebounced } from "@/features/leads/lib";
 import { api, call } from "@/lib/api";
 import { useMe } from "@/lib/auth";
+import { useLeadNames } from "@/lib/setup";
 import { formatMoney } from "@/lib/utils";
 
 const fetchSearch = (q: string) => call(api.search.$get({ query: { q } }));
@@ -110,10 +111,11 @@ export function SearchPage() {
 }
 
 function Results({ data, manager }: { data: SearchResults; manager: boolean }) {
+  const names = useLeadNames();
   return (
     <Stagger className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[repeat(2,minmax(0,1fr))]">
       <StaggerItem>
-        <Group title="Leads" count={data.leads.length} empty="No matching leads.">
+        <Group title={names.Many} count={data.leads.length} empty={`No matching ${names.many}.`}>
           {data.leads.map((l) => (
             <Row key={l.id} icon={<UserRound />}>
               <Link to="/leads/$id" params={{ id: String(l.id) }} className={rowLink}>

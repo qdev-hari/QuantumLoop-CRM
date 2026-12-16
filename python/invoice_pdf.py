@@ -2,6 +2,7 @@ from io import BytesIO
 import os
 from html import escape
 
+from reportlab.lib.utils import ImageReader
 from reportlab.lib.pagesizes import A4
 from reportlab.lib import colors
 from reportlab.lib.units import mm
@@ -89,7 +90,7 @@ def build_invoice_pdf(
     igst_pct=0,
     tax_mode='INTRA',
     ship_state='',
-    show_logo=True,
+    logo=True,
 ):
     buf = BytesIO()
     styles = getSampleStyleSheet()
@@ -368,14 +369,19 @@ def build_invoice_pdf(
         'logo.png'
     )
 
-    if show_logo and os.path.exists(logo_path):
-        logo = Image(
+    # logo: True for the file above, False for none, or the path of a company's own.
+    if isinstance(logo, str):
+        logo_path = logo
+    if logo and os.path.exists(logo_path):
+        wide, high = ImageReader(logo_path).getSize()
+        scale = min(42 * mm / wide, 18 * mm / high)
+        mark = Image(
             logo_path,
-            width=42 * mm,
-            height=42 * mm * 326 / 2048,
+            width=wide * scale,
+            height=high * scale,
         )
-        logo.hAlign = 'RIGHT'
-        signature_rows.append([logo])
+        mark.hAlign = 'RIGHT'
+        signature_rows.append([mark])
         signature_rows.append([Spacer(1, 4 * mm)])
 
     signature_rows.append([

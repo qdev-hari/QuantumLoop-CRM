@@ -1,5 +1,5 @@
 import type { ModuleKey } from "@crm/shared/access";
-import { STAGES } from "@crm/shared/enums";
+import { isClosed } from "@crm/shared/records";
 import { dueView, shortDate } from "@crm/shared/time";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -18,6 +18,7 @@ import { Celebrations } from "@/features/profile/celebrations";
 import { RenewalsAttention } from "@/features/renewals/extras";
 import { TeamWorkToday } from "@/features/teamwork/dashboard-card";
 import { useCompany, useMe } from "@/lib/auth";
+import { useLeadNames, useLeadSetup } from "@/lib/setup";
 import { cn, formatTime, plural } from "@/lib/utils";
 import { type Dashboard, dashboardQuery } from "./queries";
 
@@ -48,6 +49,7 @@ function Stat({
 
 function TrendChart({ trend }: { trend: Dashboard["trend"] }) {
   const reduce = useReducedMotion();
+  const names = useLeadNames();
   const max = Math.max(0, ...trend.map((t) => t.count));
   const total = trend.reduce((a, t) => a + t.count, 0);
   const [hover, setHover] = useState<number | null>(null);
@@ -59,8 +61,8 @@ function TrendChart({ trend }: { trend: Dashboard["trend"] }) {
   return (
     <Panel>
       <PanelHeader
-        title="Leads added"
-        description={`${plural(total, "lead")} in the last 30 days`}
+        title={`${names.Many} added`}
+        description={`${plural(total, names.one, names.many)} in the last 30 days`}
         actions={
           h ? (
             <span className="tabular text-[13px] font-semibold text-soft">
@@ -75,7 +77,7 @@ function TrendChart({ trend }: { trend: Dashboard["trend"] }) {
           className="h-44 w-full overflow-visible sm:h-52"
           preserveAspectRatio="none"
           role="img"
-          aria-label={`Leads added per day over the last 30 days, ${total} in total`}
+          aria-label={`${names.Many} added per day over the last 30 days, ${total} in total`}
           onPointerLeave={() => setHover(null)}
           onPointerMove={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
@@ -151,12 +153,14 @@ function TrendChart({ trend }: { trend: Dashboard["trend"] }) {
 }
 
 function Pipeline({ data }: { data: Dashboard }) {
-  const max = Math.max(1, ...STAGES.map((s) => data.stageCounts[s] ?? 0));
+  const { stages } = useLeadSetup();
+  const names = useLeadNames();
+  const max = Math.max(1, ...stages.map((s) => data.stageCounts[s.key] ?? 0));
   return (
     <Panel>
       <PanelHeader
         title="Pipeline"
-        description={`${plural(data.open, "open lead")} of ${data.total}`}
+        description={`${plural(data.open, `open ${names.one}`, `open ${names.many}`)} of ${data.total}`}
         actions={
           <Button asChild variant="ghost" size="sm">
             <Link to="/leads/kanban">
@@ -166,7 +170,7 @@ function Pipeline({ data }: { data: Dashboard }) {
         }
       />
       <Stagger as="ul" className="grid gap-2 p-4">
-        {STAGES.map((s) => {
+        {stages.map(({ key: s, label }) => {
           const n = data.stageCounts[s] ?? 0;
           const share = data.total ? Math.round((n / data.total) * 100) : 0;
           return (
@@ -176,7 +180,9 @@ function Pipeline({ data }: { data: Dashboard }) {
                 search={{ stage: s }}
                 className="group grid grid-cols-[minmax(0,7.5rem)_minmax(0,1fr)_3.5rem] items-center gap-3 rounded-md px-1 py-0.5 transition-colors hover:bg-panel-tint"
               >
-                <span className="truncate text-[13px] font-semibold text-soft group-hover:text-ink">{s}</span>
+                <span className="truncate text-[13px] font-semibold text-soft group-hover:text-ink">
+                  {label}
+                </span>
                 <span className="h-2 overflow-hidden rounded-full bg-panel-tint">
                   <motion.span
                     className="block h-full origin-left rounded-full bg-accent"
@@ -199,6 +205,7 @@ function Pipeline({ data }: { data: Dashboard }) {
 }
 
 function FollowUps({ data }: { data: Dashboard }) {
+  const config = useLeadSetup();
   const [tab, setTab] = useState<"today" | "overdue">(
     data.followupsToday.length || !data.followupsOverdue.length ? "today" : "overdue",
   );
@@ -227,12 +234,12 @@ function FollowUps({ data }: { data: Dashboard }) {
           title={tab === "today" ? "Nothing due today" : "Nothing overdue"}
           className="py-10"
         >
-          Follow-up dates you set on leads appear here.
+          Follow-up dates you set on {config.names.many.toLowerCase()} appear here.
         </EmptyState>
       ) : (
         <ul className="divide-y divide-line">
           {rows.map((l) => {
-            const due = dueView(l.followUpDate, l.stage);
+            const due = dueView(l.followUpDate, isClosed(config, l.stage));
             return (
               <li key={l.id}>
                 <Link
@@ -264,7 +271,8 @@ function FollowUps({ data }: { data: Dashboard }) {
   );
 }
 
-function ManagerBlocks({ m }: { m: NonNullable<Dashboard["manager"]> }) {
+function ManagerBlocks({ m, highlights }: { m: NonNullable<Dashboard["manager"]>; highlights: string[] }) {
+  const names = useLeadNames();
   const { modules } = useMe();
   const has = (m: ModuleKey) => modules.includes(m);
   if (!has("leads") && !has("field_visits")) return null;
@@ -273,7 +281,10 @@ function ManagerBlocks({ m }: { m: NonNullable<Dashboard["manager"]> }) {
       {has("leads") && (
         <>
           <Panel>
-            <PanelHeader title="Telecaller team" description="Today's calls and the leads each person owns" />
+            <PanelHeader
+              title="Telecaller team"
+              description={`Today's calls and the ${names.many} each person owns`}
+            />
             {m.team.length === 0 ? (
               <EmptyState title="No telecallers yet" className="py-8" />
             ) : (
@@ -283,10 +294,12 @@ function ManagerBlocks({ m }: { m: NonNullable<Dashboard["manager"]> }) {
                     <tr className="text-left text-[12px] font-semibold text-faint">
                       <th className="px-4 py-2">Name</th>
                       <th className="px-2 py-2 text-right">Calls today</th>
-                      <th className="px-2 py-2 text-right">Leads owned</th>
-                      <th className="px-2 py-2 text-right">Interested</th>
-                      <th className="px-2 py-2 text-right">Qualified</th>
-                      <th className="px-4 py-2 text-right">Won</th>
+                      <th className="px-2 py-2 text-right">{names.Many} owned</th>
+                      {highlights.map((h) => (
+                        <th key={h} className="px-2 py-2 text-right last:pr-4">
+                          {h}
+                        </th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line">
@@ -295,9 +308,11 @@ function ManagerBlocks({ m }: { m: NonNullable<Dashboard["manager"]> }) {
                         <td className="px-4 py-2.5 font-semibold">{t.name}</td>
                         <td className="px-2 py-2.5 text-right">{t.callsToday}</td>
                         <td className="px-2 py-2.5 text-right">{t.leadsOwned}</td>
-                        <td className="px-2 py-2.5 text-right">{t.interested}</td>
-                        <td className="px-2 py-2.5 text-right">{t.qualified}</td>
-                        <td className="px-4 py-2.5 text-right font-bold text-success">{t.won}</td>
+                        {t.counts.map((n, i) => (
+                          <td key={highlights[i]} className="px-2 py-2.5 text-right last:pr-4">
+                            {n}
+                          </td>
+                        ))}
                       </tr>
                     ))}
                   </tbody>
@@ -306,24 +321,21 @@ function ManagerBlocks({ m }: { m: NonNullable<Dashboard["manager"]> }) {
             )}
           </Panel>
           <Panel>
-            <PanelHeader title="This month" description="All leads created since the 1st" />
+            <PanelHeader title="This month" description={`All ${names.many} created since the 1st`} />
             <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-px bg-line">
-              {[
-                ["Leads", m.month.total, ""],
-                ["Interested", m.month.interestedPct, "%"],
-                ["Qualified", m.month.qualifiedPct, "%"],
-                ["Won", m.month.wonPct, "%"],
-              ].map(([label, value, suffix]) => (
-                <div key={label as string} className="bg-panel p-4">
-                  <p className="text-[12.5px] font-semibold text-soft">{label}</p>
-                  <p className="tabular mt-0.5 text-[24px] font-bold">
-                    <CountUp
-                      value={value as number}
-                      format={(n) => (suffix ? `${n.toFixed(1)}%` : Math.round(n).toString())}
-                    />
-                  </p>
-                </div>
-              ))}
+              {[[names.Many, m.month.total, ""], ...m.month.shares.map((x) => [x.label, x.pct, "%"])].map(
+                ([label, value, suffix]) => (
+                  <div key={label as string} className="bg-panel p-4">
+                    <p className="text-[12.5px] font-semibold text-soft">{label}</p>
+                    <p className="tabular mt-0.5 text-[24px] font-bold">
+                      <CountUp
+                        value={value as number}
+                        format={(n) => (suffix ? `${n.toFixed(1)}%` : Math.round(n).toString())}
+                      />
+                    </p>
+                  </div>
+                ),
+              )}
             </div>
           </Panel>
         </>
@@ -394,7 +406,7 @@ function ManagerBlocks({ m }: { m: NonNullable<Dashboard["manager"]> }) {
 
 /** For people without Leads: where they can go, instead of an empty pipeline. */
 function Shortcuts() {
-  const items = navFor(useMe())
+  const items = navFor(useMe(), useLeadNames())
     .flatMap((s) => s.items)
     .filter((i) => i.to !== "/");
   return (
@@ -417,6 +429,7 @@ export function DashboardPage() {
   const { data } = useSuspenseQuery(dashboardQuery);
   const me = useMe();
   const company = useCompany();
+  const names = useLeadNames();
   const sales = me.modules.includes("leads");
   const followFirst = me.role === "telecaller"; // telecallers see follow-ups above the chart (SPEC 4)
 
@@ -429,10 +442,10 @@ export function DashboardPage() {
           sales && (
             <>
               <Button asChild>
-                <Link to="/leads/add">+ Add Lead</Link>
+                <Link to="/leads/add">+ Add {names.one}</Link>
               </Button>
               <Button asChild variant="secondary">
-                <Link to="/leads">All leads</Link>
+                <Link to="/leads">All {names.many}</Link>
               </Button>
             </>
           )
@@ -442,16 +455,16 @@ export function DashboardPage() {
         {sales ? (
           <>
             <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-3 sm:gap-4 lg:grid-cols-[repeat(4,minmax(0,1fr))]">
-              <Stat label="Open leads" value={data.open} hint={`${data.total} in total`} />
+              <Stat label={`Open ${names.many}`} value={data.open} hint={`${data.total} in total`} />
               <Stat label="Added today" value={data.addedToday} />
-              <Stat label="Last 7 days" value={data.addedWeek} hint="Leads added" />
+              <Stat label="Last 7 days" value={data.addedWeek} hint={`${names.Many} added`} />
               <Stat
                 label="Conversion"
                 value={data.conversionRate}
                 suffix="%"
                 hint={
                   <span className="inline-flex items-center gap-1">
-                    <TrendingUp className="size-3.5" /> Won ÷ all leads
+                    <TrendingUp className="size-3.5" /> Won ÷ all {names.many}
                   </span>
                 }
               />
@@ -469,7 +482,7 @@ export function DashboardPage() {
         )}
         <AttendanceToday />
         <TeamWorkToday />
-        {data.manager && <ManagerBlocks m={data.manager} />}
+        {data.manager && <ManagerBlocks m={data.manager} highlights={data.highlights} />}
         <RenewalsAttention />
         <Celebrations />
       </div>

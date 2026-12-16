@@ -62,6 +62,7 @@ function Login() {
           : `Sign in with the Google account approved by your ${data.company.name} manager.`
       }
       brand={data.company.logo ? undefined : data.company.name}
+      logoUrl={data.company.logoUrl}
     >
       {error && <AuthError>{error}</AuthError>}
       {data.passwordEnabled && (

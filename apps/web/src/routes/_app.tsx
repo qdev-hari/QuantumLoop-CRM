@@ -7,6 +7,7 @@ import { LiveToasts } from "@/components/layout/live-toasts";
 import { navFor } from "@/components/layout/nav";
 import { meQuery, useMe } from "@/lib/auth";
 import { startRealtime, stopRealtime } from "@/lib/realtime";
+import { setupQuery } from "@/lib/setup";
 
 export const Route = createFileRoute("/_app")({
   beforeLoad: async ({ context, location }) => {
@@ -21,6 +22,7 @@ export const Route = createFileRoute("/_app")({
       throw redirect({ to: (first?.to ?? "/profile") as "/", replace: true });
     }
   },
+  loader: ({ context }) => context.queryClient.ensureQueryData(setupQuery),
   component: Authenticated,
 });
 

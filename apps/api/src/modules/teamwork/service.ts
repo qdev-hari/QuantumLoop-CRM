@@ -24,6 +24,7 @@ import type { CurrentUser, Viewer } from "../../lib/context";
 import { badRequest, forbidden } from "../../lib/errors";
 import { broadcast } from "../../lib/realtime";
 import { type Ids, idsIn, seenIn, within } from "../../lib/scope";
+import { outer } from "../../lib/sqlx";
 import { afterCommit, transaction } from "../../lib/tx";
 import { teamToday } from "../attendance/service";
 import { visibleProjects } from "../projects/policy";
@@ -52,10 +53,9 @@ export async function modulePeople(module: ModuleKey): Promise<Member[]> {
       id: users.id,
       name: users.name,
       role: users.role,
-      // "users"."id" in full: a lone column name here would mean the id of the role, not the person.
       held: dsql<Array<{ name: string; modules: string[] }>>`coalesce((
         SELECT json_agg(json_build_object('name', r.name, 'modules', r.modules))
-        FROM ${userRoles} ur JOIN ${roles} r ON r.id = ur.role_id WHERE ur.user_id = "users"."id"
+        FROM ${userRoles} ur JOIN ${roles} r ON r.id = ur.role_id WHERE ur.user_id = ${outer(users.id)}
       ), '[]'::json)`,
     })
     .from(users)

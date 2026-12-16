@@ -12,6 +12,7 @@ import { calendarRoutes } from "./modules/calendar/routes";
 import { syncAfterChanges } from "./modules/calendar/sync";
 import { chatRoutes } from "./modules/chat/routes";
 import { companiesRoutes, contactsRoutes } from "./modules/companies/routes";
+import { customizeRoutes } from "./modules/customize/routes";
 import { dashboardRoutes } from "./modules/dashboard/routes";
 import { fieldRoutes } from "./modules/field/routes";
 import { invoicesRoutes, settingsRoutes } from "./modules/invoices/routes";
@@ -52,6 +53,7 @@ const protectedApi = new Hono<AppEnv>()
   .route("/users", usersRoutes)
   .route("/roles", rolesRoutes)
   .route("/branches", branchesRoutes)
+  .route("/customize", customizeRoutes)
   .route("/profiles", profileRoutes)
   .route("/calendar", calendarRoutes)
   .route("/dashboard", dashboardRoutes)

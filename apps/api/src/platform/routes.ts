@@ -73,7 +73,7 @@ const view = (t: Row) => ({
   status: t.status as "creating" | "active" | "suspended" | "failed",
   isPrimary: t.isPrimary,
   url: tenantOrigin(t),
-  modules: toTenant(t).modules,
+  modules: toTenant(t).planModules,
   maxUsers: t.maxUsers,
   emailDomain: t.emailDomain,
   adminName: t.adminName,

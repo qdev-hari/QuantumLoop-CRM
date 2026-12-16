@@ -3,6 +3,7 @@ import { FadeIn } from "@/components/motion";
 import { useBackground, useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { BackgroundCanvas } from "./background-canvas";
+import { CompanyLogo } from "./company-logo";
 
 /* The sign-in screens: the background chosen in the Theme menu fills the left half (a band across
    the top on phones), and the card sits on the right half, white in light mode and dark grey in dark
@@ -32,6 +33,7 @@ export function AuthCard({
   title,
   subtitle,
   brand,
+  logoUrl,
   children,
 }: {
   eyebrow?: string;
@@ -39,6 +41,8 @@ export function AuthCard({
   subtitle?: React.ReactNode;
   /** Shown instead of the QuantumLoop logo, on sites that are not QuantumLoop's. */
   brand?: string;
+  /** The company's own logo, shown instead of its name. */
+  logoUrl?: string | null;
   children: React.ReactNode;
 }) {
   const [background] = useBackground();
@@ -63,7 +67,9 @@ export function AuthCard({
                 "max-[520px]:mb-6 max-[520px]:pr-10 max-[520px]:pb-4",
               )}
             >
-              {brand ? (
+              {logoUrl ? (
+                <CompanyLogo src={logoUrl} name={brand ?? ""} className="max-h-[64px] max-w-[290px]" />
+              ) : brand ? (
                 <span className="break-words text-[22px] font-bold leading-tight">{brand}</span>
               ) : (
                 <>

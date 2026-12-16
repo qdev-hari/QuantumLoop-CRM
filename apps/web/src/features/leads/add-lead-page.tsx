@@ -1,3 +1,4 @@
+import { findField } from "@crm/shared/records";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Building2, ChevronLeft, Star, UserRound, X } from "lucide-react";
@@ -9,18 +10,16 @@ import { Panel } from "@/components/ui/display";
 import { Field, FormGrid, Input } from "@/components/ui/field";
 import { CompanyCombobox } from "@/features/companies/company-suggest";
 import { companyContactsQuery } from "@/features/companies/queries";
+import {
+  FieldInput,
+  focusFirstProblem,
+  formProblems,
+  RecordSections,
+} from "@/features/customize/record-fields";
 import { ApiError, api, call } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { useOptimistic } from "@/lib/query";
-import {
-  CommercialFields,
-  NotesFields,
-  OnlinePresenceFields,
-  QualificationFields,
-  Section,
-  ServicesFields,
-  type SetField,
-} from "./lead-fields";
+import { useLeadNames, useLeadSetup } from "@/lib/setup";
 import { EMPTY_LEAD_FIELDS } from "./queries";
 
 const EMPTY = {
@@ -35,16 +34,37 @@ const EMPTY = {
   gbpLink: "",
 };
 type Form = typeof EMPTY;
+/** Built-in fields with a place of their own in the steps on the left. */
+const PLACED = [
+  "industry",
+  "gbpLink",
+  "designation",
+  "phone",
+  "alternatePhone",
+  "email",
+  "source",
+  "followUpDate",
+  "tags",
+];
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <fieldset className="min-w-0">
+      <legend className="mb-3 text-[12px] font-bold uppercase tracking-wide text-faint">{title}</legend>
+      {children}
+    </fieldset>
+  );
+}
 
 export function AddLeadPage() {
   const { next } = useSearch({ from: "/_app/leads/add" });
   const me = useMe();
   const navigate = useNavigate();
   const [form, setForm] = useState<Form>(EMPTY);
+  const config = useLeadSetup();
+  const names = useLeadNames();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const upd = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }));
-  const set: SetField = (k, v) => upd({ [k]: v } as Partial<Form>);
-
   const contacts = useQuery({ ...companyContactsQuery(form.companyId ?? 0), enabled: !!form.companyId });
 
   const add = useOptimistic({
@@ -57,17 +77,44 @@ export function AddLeadPage() {
       else navigate({ to: "/leads/$id", params: { id: String(r.id) } });
     },
   });
+
   const serverFields = add.error instanceof ApiError ? (add.error.fields ?? {}) : {};
   const err = (k: string) => errors[k] ?? serverFields[k] ?? null;
+  // A built-in field drawn in the company or contact steps, as the company set it up.
+  const setup = (key: string) => {
+    const f = findField(config, key);
+    return f && !f.hidden ? f : null;
+  };
+  const input = (key: keyof Form & string, className?: string) => {
+    const f = setup(key);
+    return (
+      f && (
+        <FieldInput
+          key={key}
+          field={f}
+          value={form[key]}
+          onChange={(v) => upd({ [key]: v } as Partial<Form>)}
+          error={err(key)}
+          className={className}
+        />
+      )
+    );
+  };
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const found: Record<string, string> = {};
     if (!form.companyId && !form.companyName.trim()) found.companyName = "Company name is required.";
     if (!form.contactId && !form.contactName.trim()) found.contactName = "Contact name is required.";
+    // Known already when an existing company or contact is used.
+    const known = [
+      ...(form.companyId ? ["industry", "gbpLink"] : []),
+      ...(form.contactId ? ["phone", "email", "designation", "alternatePhone"] : []),
+    ];
+    Object.assign(found, formProblems("lead", config, form, true, known));
     setErrors(found);
     if (Object.keys(found).length) {
-      window.setTimeout(() => document.querySelector<HTMLElement>('form [aria-invalid="true"]')?.focus(), 0);
+      focusFirstProblem();
       return;
     }
     add.mutate(form);
@@ -78,14 +125,14 @@ export function AddLeadPage() {
   return (
     <>
       <PageHeader
-        title="Add a lead"
-        subtitle="Find or create the company, then add the contact and lead details. One save does it all."
+        title={`Add ${/^[aeiou]/i.test(names.one) ? "an" : "a"} ${names.one}`}
+        subtitle="Find or create the company, then add the contact and details. One save does it all."
         back={
           <Link
             to="/leads"
             className="inline-flex items-center gap-1 text-[13px] font-semibold text-soft hover:text-ink"
           >
-            <ChevronLeft className="size-4" /> Leads
+            <ChevronLeft className="size-4" /> {names.Many}
           </Link>
         }
       />
@@ -128,32 +175,8 @@ export function AddLeadPage() {
                     </div>
                   </Reveal>
                   <FormGrid cols={2}>
-                    {!form.companyId && (
-                      <Field label="Industry">
-                        {(p) => (
-                          <Input
-                            {...p}
-                            value={form.industry}
-                            onChange={(e) => set("industry", e.target.value)}
-                            placeholder="e.g. Pharma, Manufacturing"
-                          />
-                        )}
-                      </Field>
-                    )}
-                    <Field
-                      label="GBP link"
-                      hint="Google Business Profile"
-                      className={form.companyId ? "sm:col-span-2" : undefined}
-                    >
-                      {(p) => (
-                        <Input
-                          {...p}
-                          value={form.gbpLink}
-                          onChange={(e) => upd({ gbpLink: e.target.value })}
-                          placeholder="https://g.page/…"
-                        />
-                      )}
-                    </Field>
+                    {!form.companyId && input("industry")}
+                    {input("gbpLink", form.companyId ? "sm:col-span-2" : undefined)}
                   </FormGrid>
                 </div>
               </Section>
@@ -217,85 +240,19 @@ export function AddLeadPage() {
                     </div>
                   </Reveal>
                   <FormGrid cols={2}>
-                    <Field label="Designation">
-                      {(p) => (
-                        <Input
-                          {...p}
-                          value={form.designation}
-                          onChange={(e) => set("designation", e.target.value)}
-                          placeholder="e.g. Procurement Manager"
-                        />
-                      )}
-                    </Field>
-                    <Field label="Phone">
-                      {(p) => (
-                        <Input
-                          {...p}
-                          type="tel"
-                          value={form.phone}
-                          onChange={(e) => upd({ phone: e.target.value })}
-                          placeholder="Phone number"
-                        />
-                      )}
-                    </Field>
-                    <Field label="Alternate phone">
-                      {(p) => (
-                        <Input
-                          {...p}
-                          type="tel"
-                          value={form.alternatePhone}
-                          onChange={(e) => set("alternatePhone", e.target.value)}
-                          placeholder="Second phone number"
-                        />
-                      )}
-                    </Field>
-                    <Field label="Email">
-                      {(p) => (
-                        <Input
-                          {...p}
-                          type="email"
-                          value={form.email}
-                          onChange={(e) => upd({ email: e.target.value })}
-                          placeholder="name@company.com"
-                        />
-                      )}
-                    </Field>
+                    {input("designation")}
+                    {input("phone")}
+                    {input("alternatePhone")}
+                    {input("email")}
                   </FormGrid>
                 </div>
               </Section>
 
               <Section title="Other">
                 <FormGrid cols={2}>
-                  <Field label="Source">
-                    {(p) => (
-                      <Input
-                        {...p}
-                        value={form.source}
-                        onChange={(e) => upd({ source: e.target.value })}
-                        placeholder="e.g. Facebook, referral, walk-in"
-                      />
-                    )}
-                  </Field>
-                  <Field label="Follow-up date">
-                    {(p) => (
-                      <Input
-                        {...p}
-                        type="date"
-                        value={form.followUpDate}
-                        onChange={(e) => set("followUpDate", e.target.value)}
-                      />
-                    )}
-                  </Field>
-                  <Field label="Tags" className="sm:col-span-2">
-                    {(p) => (
-                      <Input
-                        {...p}
-                        value={form.tags}
-                        onChange={(e) => set("tags", e.target.value)}
-                        placeholder="comma separated, e.g. hot, budget"
-                      />
-                    )}
-                  </Field>
+                  {input("source")}
+                  {input("followUpDate")}
+                  {input("tags", "sm:col-span-2")}
                 </FormGrid>
               </Section>
             </Panel>
@@ -303,21 +260,16 @@ export function AddLeadPage() {
 
           <StaggerItem className="grid content-start gap-4">
             <Panel className="grid gap-5 p-4 sm:p-5">
-              <Section title="Website qualification">
-                <OnlinePresenceFields value={form} set={set} />
-              </Section>
-              <Section title="Services required">
-                <ServicesFields value={form} set={set} />
-              </Section>
-              <Section title="Qualification">
-                <QualificationFields value={form} set={set} />
-              </Section>
-              <Section title="Commercial">
-                <CommercialFields value={form} set={set} />
-              </Section>
-              <Section title="Notes">
-                <NotesFields value={form} set={set} />
-              </Section>
+              <RecordSections
+                type="lead"
+                config={config}
+                values={form}
+                onChange={setForm}
+                errors={{ ...serverFields, ...errors }}
+                adding
+                skip={PLACED}
+                cols={2}
+              />
             </Panel>
           </StaggerItem>
         </Stagger>
@@ -327,7 +279,9 @@ export function AddLeadPage() {
             <Link to="/leads">Cancel</Link>
           </Button>
           <Button type="submit" loading={add.isPending}>
-            {next === "field_visit" && me.role === "field_sales" ? "Add lead and start visit" : "Add lead"}
+            {next === "field_visit" && me.role === "field_sales"
+              ? `Add ${names.one} and start visit`
+              : `Add ${names.one}`}
           </Button>
         </div>
       </form>

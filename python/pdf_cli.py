@@ -62,7 +62,7 @@ def invoice(payload):
         igst_pct=_num(payload.get("igst_pct")),
         tax_mode=payload.get("tax_mode") or "INTRA",
         ship_state=payload.get("ship_state", "") or "",
-        show_logo=payload.get("logo", True),
+        logo=payload.get("logo", True),
     )
     return buf.getvalue()
 
@@ -72,7 +72,9 @@ def project_report(payload):
 
     today = payload.get("today")
     today = date.fromisoformat(today) if today else None
-    logo = _asset_logo if payload.get("logo", True) and os.path.exists(_asset_logo) else None
+    logo = payload.get("logo", True)
+    if not isinstance(logo, str):
+        logo = _asset_logo if logo and os.path.exists(_asset_logo) else None
     buf = build_project_report_pdf(
         payload.get("company") or {"name": ""},
         payload.get("project") or {"name": ""},
