@@ -11,6 +11,7 @@ export const MODULES = [
   { key: "projects", label: "Projects", group: "Workspace" },
   { key: "reminders", label: "My reminders", group: "Workspace" },
   { key: "attendance", label: "Attendance", group: "Workspace" },
+  { key: "team_work", label: "Team Work", group: "Workspace" },
   { key: "leads", label: "Leads", group: "Sales" },
   { key: "companies", label: "Companies", group: "Sales" },
   { key: "field_visits", label: "Field Sales", group: "Sales" },
@@ -84,7 +85,15 @@ export type PresetRole = {
   modules: ModuleKey[];
 };
 
-const WORKSPACE: ModuleKey[] = ["dashboard", "chat", "tasks", "projects", "reminders", "attendance"];
+const WORKSPACE: ModuleKey[] = [
+  "dashboard",
+  "chat",
+  "tasks",
+  "projects",
+  "reminders",
+  "attendance",
+  "team_work",
+];
 
 /** Ready-made roles. They cannot be edited; duplicate one to make a custom role. The first three
  * are the roles the app started with, and their keys match users.role. */
@@ -134,6 +143,7 @@ export const PRESET_ROLES: PresetRole[] = [
       "chat",
       "reminders",
       "attendance",
+      "team_work",
       "companies",
       "invoices",
       "invoice_settings",
@@ -145,7 +155,7 @@ export const PRESET_ROLES: PresetRole[] = [
     name: "Auditor",
     description: "Reads the activity logs.",
     level: "telecaller",
-    modules: ["chat", "reminders", "attendance", "activity_logs"],
+    modules: ["chat", "reminders", "attendance", "team_work", "activity_logs"],
   },
 ];
 
@@ -160,6 +170,7 @@ export const MODULE_PATHS: Array<[prefix: string, module: ModuleKey]> = [
   ["/projects", "projects"],
   ["/reminders", "reminders"],
   ["/attendance", "attendance"],
+  ["/team-work", "team_work"],
   ["/leads", "leads"],
   ["/contacts", "companies"],
   ["/field-visits", "field_visits"],

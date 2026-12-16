@@ -13,6 +13,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { AttendanceToday } from "@/features/attendance/dashboard-card";
 import { Celebrations } from "@/features/profile/celebrations";
 import { RenewalsAttention } from "@/features/renewals/extras";
+import { TeamWorkToday } from "@/features/teamwork/dashboard-card";
 import { useMe } from "@/lib/auth";
 import { cn, formatTime, plural } from "@/lib/utils";
 import { type Dashboard, dashboardQuery } from "./queries";
@@ -424,6 +425,7 @@ export function DashboardPage() {
           <Pipeline data={data} />
         </div>
         <AttendanceToday />
+        <TeamWorkToday />
         {data.manager && <ManagerBlocks m={data.manager} />}
         <RenewalsAttention />
         <Celebrations />

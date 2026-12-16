@@ -89,6 +89,10 @@ export function NotificationsMenu({ children, count }: { children: React.ReactNo
                 else if (n.kind === "attendance_wfh" || n.kind === "attendance_request")
                   navigate({ to: "/attendance/team", search: { tab: "approvals" } });
                 else if (n.kind.startsWith("attendance")) navigate({ to: "/attendance" });
+                else if (n.kind === "teamwork_digest")
+                  navigate({ to: "/team-work", search: { tab: "digest" } });
+                else if (n.kind === "teamwork_reminder")
+                  navigate({ to: "/team-work", search: { tab: "day" } });
               }}
               className={cn(
                 "flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-panel-tint",

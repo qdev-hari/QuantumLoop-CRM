@@ -73,6 +73,9 @@ export function startRealtime(qc: QueryClient, uid: number) {
       saveCursors(counts.chatCursor, counts.noteCursor);
     } else if (msg.type === "invalidate") {
       for (const key of msg.keys) qc.invalidateQueries({ queryKey: key.split(":") });
+      // The Team Work board is built from task timers and attendance.
+      if (msg.keys.some((k) => k === "tasks" || k === "attendance"))
+        qc.invalidateQueries({ queryKey: ["team-work"] });
     } else if (msg.type === "presence") {
       qc.setQueryData<Directory>(DIRECTORY_KEY, (old) =>
         old
