@@ -29,6 +29,9 @@ import { Route as AppTeamWorkRouteImport } from './routes/_app/team-work'
 import { Route as AppUsersRouteImport } from './routes/_app/users'
 import { Route as AppAttendanceIndexRouteImport } from './routes/_app/attendance/index'
 import { Route as AppAttendanceTeamRouteImport } from './routes/_app/attendance/team'
+import { Route as AppCasesIndexRouteImport } from './routes/_app/cases/index'
+import { Route as AppCasesIdRouteImport } from './routes/_app/cases/$id'
+import { Route as AppCasesAddRouteImport } from './routes/_app/cases/add'
 import { Route as AppChatIndexRouteImport } from './routes/_app/chat/index'
 import { Route as AppChatPeerIdRouteImport } from './routes/_app/chat/$peerId'
 import { Route as AppContactsIndexRouteImport } from './routes/_app/contacts/index'
@@ -54,6 +57,7 @@ import { Route as AppTasksBoardRouteImport } from './routes/_app/tasks/board'
 import { Route as AppTasksCalendarRouteImport } from './routes/_app/tasks/calendar'
 import { Route as AppTasksGanttRouteImport } from './routes/_app/tasks/gantt'
 import { Route as AppTasksTimeRouteImport } from './routes/_app/tasks/time'
+import { Route as AppCasesVisitsIdRouteImport } from './routes/_app/cases/visits/$id'
 import { Route as AppChatGroupGroupIdRouteImport } from './routes/_app/chat/group/$groupId'
 import { Route as AppContactsCompaniesIdRouteImport } from './routes/_app/contacts/companies/$id'
 import { Route as AppInvoicesIdIndexRouteImport } from './routes/_app/invoices/$id/index'
@@ -158,6 +162,21 @@ const AppAttendanceIndexRoute = AppAttendanceIndexRouteImport.update({
 const AppAttendanceTeamRoute = AppAttendanceTeamRouteImport.update({
   id: '/attendance/team',
   path: '/attendance/team',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCasesIndexRoute = AppCasesIndexRouteImport.update({
+  id: '/cases/',
+  path: '/cases/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCasesIdRoute = AppCasesIdRouteImport.update({
+  id: '/cases/$id',
+  path: '/cases/$id',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCasesAddRoute = AppCasesAddRouteImport.update({
+  id: '/cases/add',
+  path: '/cases/add',
   getParentRoute: () => AppRoute,
 } as any)
 const AppChatIndexRoute = AppChatIndexRouteImport.update({
@@ -285,6 +304,11 @@ const AppTasksTimeRoute = AppTasksTimeRouteImport.update({
   path: '/time',
   getParentRoute: () => AppTasksRouteRoute,
 } as any)
+const AppCasesVisitsIdRoute = AppCasesVisitsIdRouteImport.update({
+  id: '/cases/visits/$id',
+  path: '/cases/visits/$id',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppChatGroupGroupIdRoute = AppChatGroupGroupIdRouteImport.update({
   id: '/group/$groupId',
   path: '/group/$groupId',
@@ -335,6 +359,8 @@ export interface FileRoutesByFullPath {
   '/team-work': typeof AppTeamWorkRoute
   '/users': typeof AppUsersRoute
   '/attendance/team': typeof AppAttendanceTeamRoute
+  '/cases/$id': typeof AppCasesIdRoute
+  '/cases/add': typeof AppCasesAddRoute
   '/chat/$peerId': typeof AppChatPeerIdRoute
   '/field-visits/$id': typeof AppFieldVisitsIdRoute
   '/field-visits/new': typeof AppFieldVisitsNewRoute
@@ -352,6 +378,7 @@ export interface FileRoutesByFullPath {
   '/tasks/gantt': typeof AppTasksGanttRoute
   '/tasks/time': typeof AppTasksTimeRoute
   '/attendance/': typeof AppAttendanceIndexRoute
+  '/cases/': typeof AppCasesIndexRoute
   '/chat/': typeof AppChatIndexRoute
   '/contacts/': typeof AppContactsIndexRoute
   '/field-visits/': typeof AppFieldVisitsIndexRoute
@@ -361,6 +388,7 @@ export interface FileRoutesByFullPath {
   '/projects/': typeof AppProjectsIndexRoute
   '/renewals/': typeof AppRenewalsIndexRoute
   '/tasks/': typeof AppTasksIndexRoute
+  '/cases/visits/$id': typeof AppCasesVisitsIdRoute
   '/chat/group/$groupId': typeof AppChatGroupGroupIdRoute
   '/contacts/companies/$id': typeof AppContactsCompaniesIdRoute
   '/invoices/$id/edit': typeof AppInvoicesIdEditRoute
@@ -385,6 +413,8 @@ export interface FileRoutesByTo {
   '/users': typeof AppUsersRoute
   '/': typeof AppIndexRoute
   '/attendance/team': typeof AppAttendanceTeamRoute
+  '/cases/$id': typeof AppCasesIdRoute
+  '/cases/add': typeof AppCasesAddRoute
   '/chat/$peerId': typeof AppChatPeerIdRoute
   '/field-visits/$id': typeof AppFieldVisitsIdRoute
   '/field-visits/new': typeof AppFieldVisitsNewRoute
@@ -402,6 +432,7 @@ export interface FileRoutesByTo {
   '/tasks/gantt': typeof AppTasksGanttRoute
   '/tasks/time': typeof AppTasksTimeRoute
   '/attendance': typeof AppAttendanceIndexRoute
+  '/cases': typeof AppCasesIndexRoute
   '/chat': typeof AppChatIndexRoute
   '/contacts': typeof AppContactsIndexRoute
   '/field-visits': typeof AppFieldVisitsIndexRoute
@@ -411,6 +442,7 @@ export interface FileRoutesByTo {
   '/projects': typeof AppProjectsIndexRoute
   '/renewals': typeof AppRenewalsIndexRoute
   '/tasks': typeof AppTasksIndexRoute
+  '/cases/visits/$id': typeof AppCasesVisitsIdRoute
   '/chat/group/$groupId': typeof AppChatGroupGroupIdRoute
   '/contacts/companies/$id': typeof AppContactsCompaniesIdRoute
   '/invoices/$id/edit': typeof AppInvoicesIdEditRoute
@@ -439,6 +471,8 @@ export interface FileRoutesById {
   '/_app/users': typeof AppUsersRoute
   '/_app/': typeof AppIndexRoute
   '/_app/attendance/team': typeof AppAttendanceTeamRoute
+  '/_app/cases/$id': typeof AppCasesIdRoute
+  '/_app/cases/add': typeof AppCasesAddRoute
   '/_app/chat/$peerId': typeof AppChatPeerIdRoute
   '/_app/field-visits/$id': typeof AppFieldVisitsIdRoute
   '/_app/field-visits/new': typeof AppFieldVisitsNewRoute
@@ -456,6 +490,7 @@ export interface FileRoutesById {
   '/_app/tasks/gantt': typeof AppTasksGanttRoute
   '/_app/tasks/time': typeof AppTasksTimeRoute
   '/_app/attendance/': typeof AppAttendanceIndexRoute
+  '/_app/cases/': typeof AppCasesIndexRoute
   '/_app/chat/': typeof AppChatIndexRoute
   '/_app/contacts/': typeof AppContactsIndexRoute
   '/_app/field-visits/': typeof AppFieldVisitsIndexRoute
@@ -465,6 +500,7 @@ export interface FileRoutesById {
   '/_app/projects/': typeof AppProjectsIndexRoute
   '/_app/renewals/': typeof AppRenewalsIndexRoute
   '/_app/tasks/': typeof AppTasksIndexRoute
+  '/_app/cases/visits/$id': typeof AppCasesVisitsIdRoute
   '/_app/chat/group/$groupId': typeof AppChatGroupGroupIdRoute
   '/_app/contacts/companies/$id': typeof AppContactsCompaniesIdRoute
   '/_app/invoices/$id/edit': typeof AppInvoicesIdEditRoute
@@ -493,6 +529,8 @@ export interface FileRouteTypes {
     | '/team-work'
     | '/users'
     | '/attendance/team'
+    | '/cases/$id'
+    | '/cases/add'
     | '/chat/$peerId'
     | '/field-visits/$id'
     | '/field-visits/new'
@@ -510,6 +548,7 @@ export interface FileRouteTypes {
     | '/tasks/gantt'
     | '/tasks/time'
     | '/attendance/'
+    | '/cases/'
     | '/chat/'
     | '/contacts/'
     | '/field-visits/'
@@ -519,6 +558,7 @@ export interface FileRouteTypes {
     | '/projects/'
     | '/renewals/'
     | '/tasks/'
+    | '/cases/visits/$id'
     | '/chat/group/$groupId'
     | '/contacts/companies/$id'
     | '/invoices/$id/edit'
@@ -543,6 +583,8 @@ export interface FileRouteTypes {
     | '/users'
     | '/'
     | '/attendance/team'
+    | '/cases/$id'
+    | '/cases/add'
     | '/chat/$peerId'
     | '/field-visits/$id'
     | '/field-visits/new'
@@ -560,6 +602,7 @@ export interface FileRouteTypes {
     | '/tasks/gantt'
     | '/tasks/time'
     | '/attendance'
+    | '/cases'
     | '/chat'
     | '/contacts'
     | '/field-visits'
@@ -569,6 +612,7 @@ export interface FileRouteTypes {
     | '/projects'
     | '/renewals'
     | '/tasks'
+    | '/cases/visits/$id'
     | '/chat/group/$groupId'
     | '/contacts/companies/$id'
     | '/invoices/$id/edit'
@@ -596,6 +640,8 @@ export interface FileRouteTypes {
     | '/_app/users'
     | '/_app/'
     | '/_app/attendance/team'
+    | '/_app/cases/$id'
+    | '/_app/cases/add'
     | '/_app/chat/$peerId'
     | '/_app/field-visits/$id'
     | '/_app/field-visits/new'
@@ -613,6 +659,7 @@ export interface FileRouteTypes {
     | '/_app/tasks/gantt'
     | '/_app/tasks/time'
     | '/_app/attendance/'
+    | '/_app/cases/'
     | '/_app/chat/'
     | '/_app/contacts/'
     | '/_app/field-visits/'
@@ -622,6 +669,7 @@ export interface FileRouteTypes {
     | '/_app/projects/'
     | '/_app/renewals/'
     | '/_app/tasks/'
+    | '/_app/cases/visits/$id'
     | '/_app/chat/group/$groupId'
     | '/_app/contacts/companies/$id'
     | '/_app/invoices/$id/edit'
@@ -778,6 +826,27 @@ declare module '@tanstack/react-router' {
       path: '/attendance/team'
       fullPath: '/attendance/team'
       preLoaderRoute: typeof AppAttendanceTeamRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/cases/': {
+      id: '/_app/cases/'
+      path: '/cases'
+      fullPath: '/cases/'
+      preLoaderRoute: typeof AppCasesIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/cases/$id': {
+      id: '/_app/cases/$id'
+      path: '/cases/$id'
+      fullPath: '/cases/$id'
+      preLoaderRoute: typeof AppCasesIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/cases/add': {
+      id: '/_app/cases/add'
+      path: '/cases/add'
+      fullPath: '/cases/add'
+      preLoaderRoute: typeof AppCasesAddRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/chat/': {
@@ -955,6 +1024,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppTasksTimeRouteImport
       parentRoute: typeof AppTasksRouteRoute
     }
+    '/_app/cases/visits/$id': {
+      id: '/_app/cases/visits/$id'
+      path: '/cases/visits/$id'
+      fullPath: '/cases/visits/$id'
+      preLoaderRoute: typeof AppCasesVisitsIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/chat/group/$groupId': {
       id: '/_app/chat/group/$groupId'
       path: '/group/$groupId'
@@ -1053,6 +1129,8 @@ interface AppRouteChildren {
   AppUsersRoute: typeof AppUsersRoute
   AppIndexRoute: typeof AppIndexRoute
   AppAttendanceTeamRoute: typeof AppAttendanceTeamRoute
+  AppCasesIdRoute: typeof AppCasesIdRoute
+  AppCasesAddRoute: typeof AppCasesAddRoute
   AppFieldVisitsIdRoute: typeof AppFieldVisitsIdRoute
   AppFieldVisitsNewRoute: typeof AppFieldVisitsNewRoute
   AppInvoicesNewRoute: typeof AppInvoicesNewRoute
@@ -1064,6 +1142,7 @@ interface AppRouteChildren {
   AppRenewalsIdRoute: typeof AppRenewalsIdRoute
   AppSettingsCompanyRoute: typeof AppSettingsCompanyRoute
   AppAttendanceIndexRoute: typeof AppAttendanceIndexRoute
+  AppCasesIndexRoute: typeof AppCasesIndexRoute
   AppContactsIndexRoute: typeof AppContactsIndexRoute
   AppFieldVisitsIndexRoute: typeof AppFieldVisitsIndexRoute
   AppInvoicesIndexRoute: typeof AppInvoicesIndexRoute
@@ -1071,6 +1150,7 @@ interface AppRouteChildren {
   AppProfileIndexRoute: typeof AppProfileIndexRoute
   AppProjectsIndexRoute: typeof AppProjectsIndexRoute
   AppRenewalsIndexRoute: typeof AppRenewalsIndexRoute
+  AppCasesVisitsIdRoute: typeof AppCasesVisitsIdRoute
   AppContactsCompaniesIdRoute: typeof AppContactsCompaniesIdRoute
   AppInvoicesIdEditRoute: typeof AppInvoicesIdEditRoute
   AppProjectsIdEditRoute: typeof AppProjectsIdEditRoute
@@ -1093,6 +1173,8 @@ const AppRouteChildren: AppRouteChildren = {
   AppUsersRoute: AppUsersRoute,
   AppIndexRoute: AppIndexRoute,
   AppAttendanceTeamRoute: AppAttendanceTeamRoute,
+  AppCasesIdRoute: AppCasesIdRoute,
+  AppCasesAddRoute: AppCasesAddRoute,
   AppFieldVisitsIdRoute: AppFieldVisitsIdRoute,
   AppFieldVisitsNewRoute: AppFieldVisitsNewRoute,
   AppInvoicesNewRoute: AppInvoicesNewRoute,
@@ -1104,6 +1186,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppRenewalsIdRoute: AppRenewalsIdRoute,
   AppSettingsCompanyRoute: AppSettingsCompanyRoute,
   AppAttendanceIndexRoute: AppAttendanceIndexRoute,
+  AppCasesIndexRoute: AppCasesIndexRoute,
   AppContactsIndexRoute: AppContactsIndexRoute,
   AppFieldVisitsIndexRoute: AppFieldVisitsIndexRoute,
   AppInvoicesIndexRoute: AppInvoicesIndexRoute,
@@ -1111,6 +1194,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppProfileIndexRoute: AppProfileIndexRoute,
   AppProjectsIndexRoute: AppProjectsIndexRoute,
   AppRenewalsIndexRoute: AppRenewalsIndexRoute,
+  AppCasesVisitsIdRoute: AppCasesVisitsIdRoute,
   AppContactsCompaniesIdRoute: AppContactsCompaniesIdRoute,
   AppInvoicesIdEditRoute: AppInvoicesIdEditRoute,
   AppProjectsIdEditRoute: AppProjectsIdEditRoute,

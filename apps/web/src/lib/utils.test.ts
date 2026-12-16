@@ -6,7 +6,13 @@ describe("navigation", () => {
   const item = (to: string) => NAV.flatMap((s) => s.items).find((i) => i.to === to)!;
 
   test("roles see the Flask sections", () => {
-    expect(navFor("manager").map((s) => s.key)).toEqual(["workspace", "sales", "billing", "admin"]);
+    expect(navFor("manager").map((s) => s.key)).toEqual([
+      "workspace",
+      "sales",
+      "recovery",
+      "billing",
+      "admin",
+    ]);
     expect(navFor("telecaller").map((s) => s.key)).toEqual(["workspace", "sales", "admin"]);
     // Everyone gets My profile; only managers get the rest of Administration.
     expect(

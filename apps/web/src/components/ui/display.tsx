@@ -1,3 +1,4 @@
+import type { RecordType } from "@crm/shared/records";
 import { initials } from "@crm/shared/time";
 import { avatarUrl, usePerson } from "@/lib/people";
 import { useStage } from "@/lib/setup";
@@ -74,8 +75,16 @@ export function Badge({
   );
 }
 
-export function StageBadge({ stage, className }: { stage: string; className?: string }) {
-  const def = useStage(stage);
+export function StageBadge({
+  stage,
+  type,
+  className,
+}: {
+  stage: string;
+  type?: RecordType;
+  className?: string;
+}) {
+  const def = useStage(stage, type);
   return (
     <Badge
       tone={def?.tone ?? "neutral"}

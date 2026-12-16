@@ -34,6 +34,7 @@ export function CameraCapture({
   value,
   onChange,
   saved,
+  front,
 }: {
   label: string;
   hint?: string;
@@ -42,6 +43,8 @@ export function CameraCapture({
   onChange: (photo: Blob | null) => void;
   /** A photo of this kind is already saved for the visit. */
   saved?: boolean;
+  /** The camera facing the person, for a selfie. */
+  front?: boolean;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -93,7 +96,7 @@ export function CameraCapture({
     setState("starting");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: "environment" } },
+        video: { facingMode: { ideal: front ? "user" : "environment" } },
         audio: false,
       });
       streamRef.current = stream;

@@ -63,6 +63,30 @@ A company can rename, require and hide built-in fields, add its own, and set its
 - Another kind of record (Cases) joins by adding it to `RECORD_TYPES`, its built-ins and its table in
   `modules/customize/service.ts`; it needs `stage` and `custom` columns.
 
+## Recovery cases
+
+Module `cases`, off for the first company. API in `modules/cases`, screens in `features/cases`, setup in
+`records.ts` (the `case` record type: fields, stages, lists), so everything on the Customise page works for
+cases as it does for leads.
+
+- **Who sees a case** is only in `cases/policy.ts`: people it is given to (the case, or an open visit or
+  follow-up on it) and those whose role reaches its branch or people. Others get 404. Use `visibleCase`,
+  `caseFor` (with a permission) or `mayWork`; never query a case by id alone.
+- **Borrower details stay on the case.** Notifications, the activity log and titles use `C-000012` only. The
+  account number is masked in lists and for people without `cases.manage`.
+- **Location is read only when someone taps a button** (`lib/location.ts`). Being far away, weak GPS, no
+  location or odd hours ask for a reason (409 with `concerns`) and never block. The blocks are a pause on the
+  borrower and, if set, the notice rule.
+- **No money passes through.** Promises and reported payments are notes; someone else verifies them.
+- A visit's result carries a `clientId`, so sending it twice counts once. The form is kept in the browser
+  until the server has it.
+- `case_events` is append-only, like the activity log. Corrections log what was there before.
+- **Files** on leads and cases go through `/api/files`: uploaded first, tied to the record on save
+  (`tieFiles`), opened only by people who see the record, cleared after a day if never used.
+- **Punching with a selfie or location** (`attendance/evidence.ts`) is a setting. The plain punch routes
+  refuse when it is on.
+- For an action that needs a reason or a day, describe it as an `Ask` (`components/ui/ask.tsx`).
+
 ## Ground rules
 
 - **Git:** work on a branch and open a pull request into `main` (see `CONTRIBUTING.md`). Merging to

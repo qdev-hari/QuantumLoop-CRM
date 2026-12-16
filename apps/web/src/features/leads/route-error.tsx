@@ -11,7 +11,7 @@ export function RouteError({
   backLabel,
 }: {
   error: unknown;
-  backTo: "/leads" | "/contacts";
+  backTo: "/leads" | "/contacts" | "/cases";
   backLabel: string;
 }) {
   return (

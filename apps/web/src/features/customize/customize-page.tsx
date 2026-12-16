@@ -1,5 +1,5 @@
 // Managers set up their CRM here: field names and new fields, stages, dropdown lists, and the company's
-// own name, logo, icon and modules. Changes to leads are kept as a draft until saved, then everyone has them.
+// own name, logo, icon and modules. Changes to records are kept as a draft until saved, then everyone has them.
 import { MODULE_REQUIRES, type ModuleKey } from "@crm/shared/access";
 import {
   builtIn,
@@ -9,8 +9,10 @@ import {
   hasOptions,
   MAX_HIGHLIGHTS,
   type Option,
+  RECORD_INFO,
+  RECORD_TYPES,
   type RecordConfig,
-  STAGE_KINDS,
+  type RecordType,
   STAGE_TONES,
   type StageDef,
   type StageKind,
@@ -30,14 +32,15 @@ import { Badge, Panel, PanelHeader, Skeleton } from "@/components/ui/display";
 import { Checkbox, Field, FormGrid, Input, Select } from "@/components/ui/field";
 import { Segmented } from "@/components/ui/segmented";
 import { ApiError, api, call, errorMessage, upload } from "@/lib/api";
+import { useMe } from "@/lib/auth";
 import { useOptimistic } from "@/lib/query";
 import { setupQuery } from "@/lib/setup";
 import { cn, plural } from "@/lib/utils";
+import { CaseRules } from "./case-rules";
 import { ICON_BOX, isPicture, LOGO_BOX, PICTURE_TYPES, picturePng } from "./logo-image";
 
-type Tab = "fields" | "stages" | "lists" | "company";
-/** Already columns of the list, so there is nothing to switch on. */
-const ALWAYS_LISTED = ["interestLevel", "followUpDate", "phone"];
+export const CUSTOMIZE_TABS = ["fields", "stages", "lists", "visits", "company"] as const;
+type Tab = (typeof CUSTOMIZE_TABS)[number];
 
 let counter = 0;
 /** A stand-in key for something new; the server gives it a lasting one. */
@@ -54,18 +57,30 @@ function moved<T>(list: T[], from: number, to: number): T[] {
 }
 const replaced = <T,>(list: T[], i: number, item: T) => list.map((x, j) => (j === i ? item : x));
 
-export function CustomizePage({ tab }: { tab: Tab }) {
+export function CustomizePage({ tab: askedTab, record }: { tab?: Tab; record?: RecordType }) {
   const navigate = useNavigate();
+  const me = useMe();
   const { data } = useSuspenseQuery(setupQuery);
-  const [draft, setDraft] = useState<RecordConfig | null>(null);
+  // Only the kinds of record this company uses.
+  const kinds = RECORD_TYPES.filter((t) => me.modules.includes(RECORD_INFO[t].module));
+  const type = record && kinds.includes(record) ? record : (kinds[0] ?? "lead");
+  const asked = askedTab === "visits" && type !== "case" ? "fields" : askedTab;
+  const tab = kinds.length ? (asked ?? "fields") : "company";
+  // One draft per kind, so looking at the other one loses nothing.
+  const [drafts, setDrafts] = useState<Partial<Record<RecordType, RecordConfig>>>({});
+  const draft = drafts[type] ?? null;
+  const setDraft = (next: RecordConfig | null) => setDrafts({ ...drafts, [type]: next ?? undefined });
   const [inUse, setInUse] = useState<InUse | null>(null);
-  const config = draft ?? data.lead.config;
-  const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(data.lead.config);
+  const config = draft ?? data[type].config;
+  const changed = (t: RecordType) =>
+    drafts[t] !== undefined && JSON.stringify(drafts[t]) !== JSON.stringify(data[t].config);
+  const dirty = changed(type);
+  const anyDirty = RECORD_TYPES.some(changed);
   const edit = (patch: Partial<RecordConfig>) => setDraft({ ...config, ...patch });
 
   useBlocker({
     shouldBlockFn: async ({ current, next }) => {
-      if (!dirty || current.pathname === next.pathname) return false;
+      if (!anyDirty || current.pathname === next.pathname) return false;
       return !(await confirmAction({
         title: "Leave without saving?",
         description: "Your changes to the setup will be lost.",
@@ -73,7 +88,7 @@ export function CustomizePage({ tab }: { tab: Tab }) {
         danger: true,
       }));
     },
-    enableBeforeUnload: dirty,
+    enableBeforeUnload: anyDirty,
   });
 
   const qc = useQueryClient();
@@ -81,16 +96,19 @@ export function CustomizePage({ tab }: { tab: Tab }) {
     mutationFn: (extra: { moves: Record<string, string>; erase: string[] }) =>
       call(
         api.customize.records[":type"].$put({
-          param: { type: "lead" },
-          json: { version: data.lead.version, config, ...extra },
+          param: { type },
+          json: { version: data[type].version, config, ...extra },
         }),
       ),
     onSuccess: (r) => {
-      qc.setQueryData(setupQuery.queryKey, { lead: { version: r.version, config: r.config } });
+      qc.setQueryData(
+        setupQuery.queryKey,
+        (old) => old && { ...old, [type]: { version: r.version, config: r.config } },
+      );
       setDraft(null);
       setInUse(null);
     },
-    invalidate: [["customize"], ["leads"], ["lead"], ["dashboard"]],
+    invalidate: [["customize"], ["leads"], ["lead"], ["cases"], ["dashboard"]],
     success: (r) => r.message,
     silent: true,
   });
@@ -109,21 +127,37 @@ export function CustomizePage({ tab }: { tab: Tab }) {
   return (
     <>
       <PageHeader title="Customise" subtitle="Make the CRM speak your company's language." />
-      <Segmented
-        label="What to customise"
-        value={tab}
-        onChange={(t) => navigate({ to: "/customize", search: { tab: t }, replace: true })}
-        options={[
-          { value: "fields", label: `${config.names.one} fields` },
-          { value: "stages", label: "Stages" },
-          { value: "lists", label: "Names and lists" },
-          { value: "company", label: "Company" },
-        ]}
-      />
+      <div className="flex min-w-0 flex-wrap gap-2">
+        {kinds.length > 1 && tab !== "company" && (
+          <Segmented
+            label="Kind of record"
+            value={type}
+            onChange={(t) => navigate({ to: "/customize", search: { tab, record: t }, replace: true })}
+            options={kinds.map((t) => ({ value: t, label: data[t].config.names.many }))}
+          />
+        )}
+        <Segmented
+          label="What to customise"
+          value={tab}
+          onChange={(t) => navigate({ to: "/customize", search: { tab: t, record: type }, replace: true })}
+          options={[
+            ...(kinds.length
+              ? ([
+                  { value: "fields", label: `${config.names.one} fields` },
+                  { value: "stages", label: "Stages" },
+                  { value: "lists", label: "Names and lists" },
+                ] as const)
+              : []),
+            ...(type === "case" ? ([{ value: "visits", label: "Lenders and visits" }] as const) : []),
+            { value: "company", label: "Company" },
+          ]}
+        />
+      </div>
       <div className="mt-4 grid gap-4 pb-24">
-        {tab === "fields" && <FieldsTab config={config} edit={edit} />}
-        {tab === "stages" && <StagesTab config={config} edit={edit} />}
-        {tab === "lists" && <ListsTab config={config} edit={edit} />}
+        {tab === "fields" && <FieldsTab type={type} config={config} edit={edit} />}
+        {tab === "stages" && <StagesTab type={type} config={config} edit={edit} />}
+        {tab === "lists" && <ListsTab type={type} config={config} edit={edit} />}
+        {tab === "visits" && <CaseRules />}
         {tab === "company" && <CompanyTab />}
       </div>
       {dirty && (
@@ -231,7 +265,7 @@ function InUseDialog({
 
 // ---------- shared pieces ----------
 
-type TabProps = { config: RecordConfig; edit: (patch: Partial<RecordConfig>) => void };
+type TabProps = { type: RecordType; config: RecordConfig; edit: (patch: Partial<RecordConfig>) => void };
 
 function Order({
   i,
@@ -329,7 +363,7 @@ function OptionsEditor({ value, onChange }: { value: Option[]; onChange: (next: 
 
 // ---------- fields ----------
 
-function FieldsTab({ config, edit }: TabProps) {
+function FieldsTab({ type, config, edit }: TabProps) {
   const [editing, setEditing] = useState<FieldDef | null>(null);
   const [sectionName, setSectionName] = useState("");
   const update = (f: FieldDef) => edit({ fields: config.fields.map((x) => (x.key === f.key ? f : x)) });
@@ -359,7 +393,7 @@ function FieldsTab({ config, edit }: TabProps) {
   return (
     <>
       <p className="max-w-3xl text-[13.5px] text-soft">
-        Company and contact name are always asked for. Built-in fields can be renamed, required or hidden;
+        {RECORD_INFO[type].always} are always asked for. Built-in fields can be renamed, required or hidden;
         hiding one keeps what is in it. Fields you add can also be deleted.
       </p>
       {config.sections.map((s, si) => {
@@ -426,7 +460,7 @@ function FieldsTab({ config, edit }: TabProps) {
                     name={f.label}
                     onMove={(to) => reorder(f, to > i ? 1 : -1)}
                   />
-                  {!(f.builtIn && builtIn("lead", f.key)?.locked) && (
+                  {!(f.builtIn && builtIn(type, f.key)?.locked) && (
                     <Button
                       variant="ghost"
                       size="icon-sm"
@@ -474,6 +508,7 @@ function FieldsTab({ config, edit }: TabProps) {
       </form>
       {editing && (
         <FieldDialog
+          type={type}
           field={editing}
           config={config}
           onClose={() => setEditing(null)}
@@ -494,12 +529,14 @@ function FieldsTab({ config, edit }: TabProps) {
 }
 
 function FieldDialog({
+  type,
   field,
   config,
   onClose,
   onSave,
   onDelete,
 }: {
+  type: RecordType;
   field: FieldDef;
   config: RecordConfig;
   onClose: () => void;
@@ -593,7 +630,7 @@ function FieldDialog({
               checked={f.required}
               onChange={(e) => set({ required: e.target.checked })}
             />
-            {!ALWAYS_LISTED.includes(f.key) && (
+            {!RECORD_INFO[type].listed.includes(f.key) && (
               <Checkbox
                 label={
                   hasOptions(f.type) || f.type === "yes_no"
@@ -644,7 +681,7 @@ const TONE_LABELS: Record<StageTone, string> = {
   success: "Green",
 };
 
-function StagesTab({ config, edit }: TabProps) {
+function StagesTab({ type, config, edit }: TabProps) {
   const { stages } = config;
   const [editing, setEditing] = useState<StageDef | null>(null);
   const many = config.names.many.toLowerCase();
@@ -690,10 +727,10 @@ function StagesTab({ config, edit }: TabProps) {
                     {s.label}
                   </Badge>
                   {s.kind !== "open" && (
-                    <span className="text-[12.5px] text-soft">{STAGE_KINDS[s.kind]}</span>
+                    <span className="text-[12.5px] text-soft">{RECORD_INFO[type].kinds[s.kind]}</span>
                   )}
                   {s.restricted && <Badge tone="warning">Managers only</Badge>}
-                  {s.highlight && <Badge tone="blue">On dashboard</Badge>}
+                  {type === "lead" && s.highlight && <Badge tone="blue">On dashboard</Badge>}
                 </p>
                 <p className="mt-0.5 truncate text-[12.5px] text-soft">
                   {s.next === null
@@ -731,7 +768,11 @@ function StagesTab({ config, edit }: TabProps) {
         </ul>
       </Panel>
       <Field
-        label="When someone asks a manager to follow up, move it to"
+        label={
+          type === "lead"
+            ? "When someone asks a manager to follow up, move it to"
+            : "When a follow-up is added, move it to"
+        }
         hint="Finished ones are never moved."
         className="max-w-md"
       >
@@ -747,6 +788,7 @@ function StagesTab({ config, edit }: TabProps) {
       </Field>
       {editing && (
         <StageDialog
+          type={type}
           stage={editing}
           config={config}
           onClose={() => setEditing(null)}
@@ -762,11 +804,13 @@ function StagesTab({ config, edit }: TabProps) {
 }
 
 function StageDialog({
+  type,
   stage,
   config,
   onClose,
   onSave,
 }: {
+  type: RecordType;
   stage: StageDef;
   config: RecordConfig;
   onClose: () => void;
@@ -813,7 +857,10 @@ function StageDialog({
                   {...p}
                   value={s.kind}
                   onChange={(e) => set({ kind: e.target.value as StageKind })}
-                  options={Object.entries(STAGE_KINDS).map(([value, label]) => ({ value, label }))}
+                  options={Object.entries(RECORD_INFO[type].kinds).map(([value, label]) => ({
+                    value,
+                    label,
+                  }))}
                 />
               )}
             </Field>
@@ -828,22 +875,21 @@ function StageDialog({
               )}
             </Field>
           </FormGrid>
-          <p className="text-[12.5px] text-soft">
-            “Finished: won” counts towards conversion and can become a project. “Finished: lost” asks for a
-            reason. Neither shows as overdue.
-          </p>
+          <p className="text-[12.5px] text-soft">{RECORD_INFO[type].kindHelp}</p>
           <div>
             <Checkbox
               label="Only people who look after others may move it here"
               checked={s.restricted}
               onChange={(e) => set({ restricted: e.target.checked })}
             />
-            <Checkbox
-              label={`Count it on the managers' dashboard (up to ${MAX_HIGHLIGHTS})`}
-              checked={s.highlight}
-              disabled={full && !s.highlight}
-              onChange={(e) => set({ highlight: e.target.checked })}
-            />
+            {type === "lead" && (
+              <Checkbox
+                label={`Count it on the managers' dashboard (up to ${MAX_HIGHLIGHTS})`}
+                checked={s.highlight}
+                disabled={full && !s.highlight}
+                onChange={(e) => set({ highlight: e.target.checked })}
+              />
+            )}
             <Checkbox
               label="Limit where it can go next"
               checked={s.next !== null}
@@ -883,7 +929,7 @@ function StageDialog({
 
 // ---------- names and lists ----------
 
-function ListsTab({ config, edit }: TabProps) {
+function ListsTab({ type, config, edit }: TabProps) {
   const { names, lists } = config;
   return (
     <>
@@ -915,27 +961,17 @@ function ListsTab({ config, edit }: TabProps) {
         </div>
       </Panel>
       <div className="grid items-start gap-4 lg:grid-cols-[repeat(2,minmax(0,1fr))]">
-        <Panel>
-          <PanelHeader
-            title="Reasons for losing one"
-            description="Asked when it moves to a lost stage. Leave the list empty to stop asking."
-          />
-          <div className="p-4">
-            <OptionsEditor
-              value={lists.lostReasons}
-              onChange={(lostReasons) => edit({ lists: { ...lists, lostReasons } })}
-            />
-          </div>
-        </Panel>
-        <Panel>
-          <PanelHeader title="Call outcomes" description="Offered when someone logs a call." />
-          <div className="p-4">
-            <OptionsEditor
-              value={lists.callOutcomes}
-              onChange={(callOutcomes) => edit({ lists: { ...lists, callOutcomes } })}
-            />
-          </div>
-        </Panel>
+        {RECORD_INFO[type].lists.map((l) => (
+          <Panel key={`${type}-${l.key}`}>
+            <PanelHeader title={l.label} description={l.description} />
+            <div className="p-4">
+              <OptionsEditor
+                value={lists[l.key]}
+                onChange={(next) => edit({ lists: { ...lists, [l.key]: next } })}
+              />
+            </div>
+          </Panel>
+        ))}
       </div>
       <p className="text-[13px] text-soft">Other dropdowns are on the fields tab: edit the field.</p>
     </>

@@ -24,6 +24,7 @@ import { can, useMe } from "@/lib/auth";
 import { useOptimistic } from "@/lib/query";
 import { cn, formatDay } from "@/lib/utils";
 import { AttendanceCalendar, CELL, MonthNav, StatusBadge, Totals } from "./bits";
+import { DayEvidence, PunchReviews } from "./evidence";
 import {
   approvalsQuery,
   clock,
@@ -48,7 +49,8 @@ export function TeamAttendancePage({ tab: asked }: { tab: TeamTab }) {
     t === "approvals" ? decides : t === "holidays" || t === "settings" ? manager : true;
   const tab = allowed(asked) ? asked : "today";
   const { data: approvals } = useQuery({ ...approvalsQuery, enabled: decides });
-  const pending = (approvals?.items.length ?? 0) + (approvals?.requests.length ?? 0);
+  const pending =
+    (approvals?.items.length ?? 0) + (approvals?.requests.length ?? 0) + (approvals?.punches.length ?? 0);
   return (
     <div className="grid gap-4">
       <PageHeader
@@ -79,11 +81,17 @@ export function TeamAttendancePage({ tab: asked }: { tab: TeamTab }) {
         <>
           <ApprovalsTab />
           <RequestsQueue />
+          <PunchReviews />
         </>
       )}
       {tab === "register" && <RegisterTab />}
       {tab === "holidays" && <HolidaysTab />}
-      {tab === "settings" && <SettingsTab />}
+      {tab === "settings" && (
+        <>
+          <SettingsTab />
+          <EvidenceSettings />
+        </>
+      )}
     </div>
   );
 }
@@ -398,13 +406,13 @@ function PersonDialog({
           <Skeleton className="h-72" />
         )}
         {data && <Totals totals={data.totals} className="mt-3" />}
-        {day && <DayDetail key={day.date} day={day} />}
+        {day && <DayDetail key={day.date} userId={person.id} day={day} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function DayDetail({ day }: { day: MonthData["days"][number] }) {
+function DayDetail({ userId, day }: { userId: number; day: MonthData["days"][number] }) {
   const decides = can(useMe(), "attendance.approve");
   const [reason, setReason] = useState("");
   const r = day.record;
@@ -491,6 +499,7 @@ function DayDetail({ day }: { day: MonthData["days"][number] }) {
       ) : (
         <p className="text-[13.5px] text-soft">No punch-in on this day.</p>
       )}
+      {r && <DayEvidence userId={userId} day={day.date} />}
     </Panel>
   );
 }
@@ -633,6 +642,40 @@ function HolidayDialog({ holiday, onClose }: { holiday: Holiday | null; onClose:
 }
 
 // ---------- working days ----------
+
+/** Saved as soon as it is ticked. */
+function EvidenceSettings() {
+  const { data } = useQuery(settingsQuery);
+  const save = useOptimistic({
+    mutationFn: (evidence: { selfieIn: boolean; selfieOut: boolean; location: boolean }) =>
+      call(api.attendance.settings.$put({ json: { workingDays: data!.workingDays, evidence } })),
+    invalidate: KEYS,
+    success: (r) => r.message,
+  });
+  if (!data) return null;
+  const { selfieIn, selfieOut, location } = data;
+  const tick = (key: "selfieIn" | "selfieOut" | "location", label: string) => (
+    <Checkbox
+      label={label}
+      checked={data[key]}
+      disabled={save.isPending}
+      onChange={(e) => save.mutate({ selfieIn, selfieOut, location, [key]: e.target.checked })}
+    />
+  );
+  return (
+    <Panel>
+      <PanelHeader
+        title="Ask for when punching"
+        description="If one can't be given, the person says why and the punch appears under Approvals."
+      />
+      <div className="grid px-4 py-2">
+        {tick("selfieIn", "A selfie when punching in")}
+        {tick("selfieOut", "A selfie when punching out")}
+        {tick("location", "Their location at both, fetched when they tap the button")}
+      </div>
+    </Panel>
+  );
+}
 
 function SettingsTab() {
   const { data } = useQuery(settingsQuery);

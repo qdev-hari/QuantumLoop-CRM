@@ -6,7 +6,7 @@ import { Dialog as D } from "radix-ui";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { call } from "@/lib/api";
 import { useMe } from "@/lib/auth";
-import { useLeadNames } from "@/lib/setup";
+import { useLeadNames, useNames } from "@/lib/setup";
 import { navFor } from "./nav";
 import { NavIcon } from "./nav-icons";
 
@@ -69,6 +69,7 @@ export function CommandPalette() {
   }, []);
 
   const names = useLeadNames();
+  const caseNames = useNames("case");
   const { data, isFetching } = useQuery({
     queryKey: ["search", term],
     queryFn: () => call(fetch(`/api/search?q=${encodeURIComponent(term)}`)) as Promise<Results>,
@@ -81,7 +82,7 @@ export function CommandPalette() {
     setQ("");
     navigate({ to, viewTransition: true });
   };
-  const pages = navFor(me, names).flatMap((s) => s.items);
+  const pages = navFor(me, { leads: names, cases: caseNames }).flatMap((s) => s.items);
 
   return (
     <D.Root open={isOpen} onOpenChange={setOpen}>

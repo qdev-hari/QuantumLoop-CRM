@@ -21,7 +21,7 @@ import {
   stageLabel,
   type VisitRules,
 } from "@crm/shared/records";
-import { isIsoDate, todayIst } from "@crm/shared/time";
+import { isIsoDate, longDate, todayIst } from "@crm/shared/time";
 import { and, eq, sql } from "drizzle-orm";
 import { db, type Tx } from "../../db/client";
 import {
@@ -556,9 +556,16 @@ export async function pauseVisits(me: CurrentUser, id: number, until: string | n
       .update(borrowers)
       .set({ noVisitUntil: until, noVisitReason: until ? reason : null })
       .where(eq(borrowers.id, row.borrowerId));
-    await record(tx, me, id, until ? "Visits Paused" : "Visits Resumed", until ? `Until ${until}` : "", {
-      reason: until ? reason : null,
-    });
+    await record(
+      tx,
+      me,
+      id,
+      until ? "Visits Paused" : "Visits Resumed",
+      until ? `Until ${longDate(until)}` : "",
+      {
+        reason: until ? reason : null,
+      },
+    );
     changed();
     return { ok: true, message: until ? "No visits until then." : "Visits can go ahead." };
   });

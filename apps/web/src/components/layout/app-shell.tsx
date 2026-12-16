@@ -13,7 +13,7 @@ import { type Me, useCompany, useMe } from "@/lib/auth";
 import type { Ink } from "@/lib/backgrounds";
 import { directoryQuery } from "@/lib/people";
 import { COUNTS_KEY, type Counts } from "@/lib/realtime";
-import { useLeadNames } from "@/lib/setup";
+import { useLeadNames, useNames } from "@/lib/setup";
 import { useBackground, useSidebarGradient } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { BackgroundCanvas } from "./background-canvas";
@@ -388,7 +388,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   // Names, pictures and who is online, for every avatar on every screen.
   useQuery(directoryQuery);
-  const sections = navFor(me, useLeadNames());
+  const sections = navFor(me, { leads: useLeadNames(), cases: useNames("case") });
   const current = currentSection(sections, pathname);
   const [collapsed, toggleCollapsed] = useCollapsed();
   const [drawer, setDrawer] = useState(false);

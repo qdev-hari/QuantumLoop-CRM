@@ -11,7 +11,7 @@ import {
   type PlaceCheck,
   type VisitRules,
 } from "@crm/shared/records";
-import { addDays, isIsoDate, isTime, nowTimeIst, todayIst } from "@crm/shared/time";
+import { addDays, isIsoDate, isTime, longDate, nowTimeIst, todayIst } from "@crm/shared/time";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import type { Tx } from "../../db/client";
 import { borrowers, caseFollowups, casePayments, cases, caseVisits, users } from "../../db/schema";
@@ -92,7 +92,7 @@ function checkPlan(p: Plan, rules: VisitRules) {
 }
 
 const when = (v: Pick<VisitRow, "day" | "timeFrom" | "timeTo">) =>
-  `${v.day}${v.timeFrom ? ` ${v.timeFrom}${v.timeTo ? `–${v.timeTo}` : ""}` : ""}`;
+  `${longDate(v.day)}${v.timeFrom ? ` ${v.timeFrom}${v.timeTo ? `–${v.timeTo}` : ""}` : ""}`;
 
 export async function scheduleVisit(
   me: CurrentUser,
@@ -109,7 +109,7 @@ export async function scheduleVisit(
     const address = clean(input.address) || borrower!.address || "";
     if (!address) throw badRequest("Enter the address to visit.", { address: "Enter the address to visit." });
     if (borrower!.noVisitUntil && input.day <= borrower!.noVisitUntil)
-      throw badRequest(`No visits until ${borrower!.noVisitUntil}: ${borrower!.noVisitReason}.`);
+      throw badRequest(`No visits until ${longDate(borrower!.noVisitUntil)}: ${borrower!.noVisitReason}.`);
     const [visit] = await tx
       .insert(caseVisits)
       .values({
@@ -280,7 +280,7 @@ export async function startVisit(me: CurrentUser, id: number, at: Location) {
     if (visit.status !== "scheduled") throw badRequest("This visit is already over.");
     const today = todayIst(clock.now());
     if (visit.day > today)
-      throw badRequest(`This visit is planned for ${visit.day}. Ask your manager to move it.`);
+      throw badRequest(`This visit is planned for ${longDate(visit.day)}. Ask your manager to move it.`);
     const [other] = await tx
       .select({ caseId: caseVisits.caseId })
       .from(caseVisits)
@@ -288,7 +288,7 @@ export async function startVisit(me: CurrentUser, id: number, at: Location) {
     if (other) throw badRequest(`Finish your visit for ${caseNumber(other.caseId)} first.`);
     const [borrower] = await tx.select().from(borrowers).where(eq(borrowers.id, row.borrowerId));
     if (borrower!.noVisitUntil && today <= borrower!.noVisitUntil)
-      throw badRequest(`No visits until ${borrower!.noVisitUntil}: ${borrower!.noVisitReason}.`);
+      throw badRequest(`No visits until ${longDate(borrower!.noVisitUntil)}: ${borrower!.noVisitReason}.`);
 
     const fix = cleanFix(at.fix);
     const pin =
@@ -500,11 +500,11 @@ export async function addPromise(
     note: clean(p.note, 1000) || null,
     createdBy: me.id,
   });
-  await record(tx, me, row.id, "Payment Promised", `${rupees(amount)} by ${p.day}`);
+  await record(tx, me, row.id, "Payment Promised", `${rupees(amount)} by ${longDate(p.day)}`);
   if (remind)
     await addFollowUp(tx, me, row, {
       day: p.day,
-      reason: `Promised ${rupees(amount)} by today`,
+      reason: `Check the promised payment of ${rupees(amount)}`,
       ownerId: row.assigneeId ?? me.id,
       visitId,
       priority: row.priority,
@@ -540,7 +540,7 @@ export async function addPaid(
     note: clean(p.note, 1000) || null,
     createdBy: me.id,
   });
-  await record(tx, me, row.id, "Payment Reported", `${rupees(amount)} on ${p.day}, not verified`);
+  await record(tx, me, row.id, "Payment Reported", `${rupees(amount)} on ${longDate(p.day)}, not verified`);
 }
 
 /** A manager checks what was reported; the person who reported it never verifies it themself. */
@@ -576,7 +576,7 @@ export async function decidePayment(
       verified: "Payment Verified",
       rejected: "Payment Not Verified",
     }[status];
-    await record(tx, me, row.id, event, `${rupees(p.amount)}, ${p.day}`, {
+    await record(tx, me, row.id, event, `${rupees(p.amount)}, ${longDate(p.day)}`, {
       before: { status: p.status },
       after: { status },
       reason: note || null,
@@ -597,8 +597,16 @@ export async function addFollowUp(
     throw badRequest("Choose a follow-up day from today on.", { followUpDay: "Choose a day from today on." });
   if (!reason) throw badRequest("Say what to follow up on.", { followUpReason: "Say what to follow up on." });
   await tx.insert(caseFollowups).values({ caseId: row.id, ...f, reason, createdBy: me.id });
-  await record(tx, me, row.id, "Follow-up Added", `${f.day}: ${reason}`);
-  await tell(tx, f.ownerId, me, row.id, "case_followup", `Follow-up on ${caseNumber(row.id)}`, f.day);
+  await record(tx, me, row.id, "Follow-up Added", `${longDate(f.day)}: ${reason}`);
+  await tell(
+    tx,
+    f.ownerId,
+    me,
+    row.id,
+    "case_followup",
+    `Follow-up on ${caseNumber(row.id)}`,
+    longDate(f.day),
+  );
   const [fresh] = await tx.select().from(cases).where(eq(cases.id, row.id));
   await stageOnFollowUp(tx, me, fresh!, await caseConfig(tx));
 }
@@ -637,13 +645,21 @@ export async function moveFollowUp(me: CurrentUser, id: number, day: string, raw
       throw badRequest("Choose a day from today on.", { day: "Choose a day from today on." });
     if (!reason) throw badRequest("Say why it is being moved.", { reason: "Say why it is being moved." });
     await tx.update(caseFollowups).set({ day }).where(eq(caseFollowups.id, id));
-    await record(tx, me, row.id, "Follow-up Moved", `${f.day} → ${day}`, {
+    await record(tx, me, row.id, "Follow-up Moved", `${longDate(f.day)} → ${longDate(day)}`, {
       before: { day: f.day },
       after: { day },
       reason,
     });
     if (f.ownerId !== me.id)
-      await tell(tx, f.ownerId, me, row.id, "case_followup", `Follow-up on ${caseNumber(row.id)} moved`, day);
+      await tell(
+        tx,
+        f.ownerId,
+        me,
+        row.id,
+        "case_followup",
+        `Follow-up on ${caseNumber(row.id)} moved`,
+        longDate(day),
+      );
     changed();
     return { ok: true, message: "Follow-up moved." };
   });

@@ -22,7 +22,7 @@ export type NavItem = {
   /** Shown to people whose roles show them others in the item's module. */
   others?: boolean;
   /** Live badge key from LiveCounts */
-  badge?: "chat" | "tasks" | "leads" | "renewals" | "remindersDue" | "attendance";
+  badge?: "chat" | "tasks" | "leads" | "renewals" | "remindersDue" | "attendance" | "cases";
   /** Extra path prefixes that mark this item active */
   match?: string[];
   exact?: boolean;
@@ -34,7 +34,7 @@ export type NavSection = {
   glyph: Glyph;
   items: NavItem[];
   /** Badge on the rail button, as in Flask: workspace shows chat + tasks, sales shows leads. */
-  railBadge?: "all" | "leads";
+  railBadge?: "all" | "leads" | "cases";
 };
 
 // Same categories, order, labels and icons as templates/_navigation.html.
@@ -95,6 +95,13 @@ export const NAV: NavSection[] = [
     ],
   },
   {
+    key: "recovery",
+    label: "Recovery",
+    glyph: "pin",
+    railBadge: "cases",
+    items: [{ to: "/cases", label: "Cases", glyph: "list", badge: "cases", module: "cases" }],
+  },
+  {
     key: "billing",
     label: "Billing",
     glyph: "billing",
@@ -124,7 +131,10 @@ export const NAV: NavSection[] = [
 export type Viewer = { role: Role; modules: readonly ModuleKey[]; grants: Grants };
 
 /** The menu for a person. Given just one of the original roles, that role's preset is used. */
-export function navFor(who: Viewer | Role, leads?: { Many: string }): NavSection[] {
+export function navFor(
+  who: Viewer | Role,
+  names?: { leads: { Many: string }; cases: { Many: string } },
+): NavSection[] {
   const viewer: Viewer =
     typeof who === "string"
       ? { role: who, modules: presetFor(who).modules, grants: grantsOf([presetFor(who)]) }
@@ -134,9 +144,12 @@ export function navFor(who: Viewer | Role, leads?: { Many: string }): NavSection
     (!i.permission || Boolean(viewer.grants.can[i.permission])) &&
     (!i.others || !i.module || seesOthers(viewer.grants, i.module)) &&
     (!i.module || viewer.modules.includes(i.module));
-  // Leads go by the name the company gave them.
-  const named = (i: NavItem) =>
-    leads && i.module === "leads" ? { ...i, label: i.label.replace("Leads", leads.Many) } : i;
+  // Records go by the names the company gave them.
+  const named = (i: NavItem) => {
+    if (!names) return i;
+    if (i.module === "leads") return { ...i, label: i.label.replace("Leads", names.leads.Many) };
+    return i.module === "cases" ? { ...i, label: names.cases.Many } : i;
+  };
   return NAV.map((s) => ({ ...s, items: s.items.filter(allowed).map(named) })).filter((s) => s.items.length);
 }
 

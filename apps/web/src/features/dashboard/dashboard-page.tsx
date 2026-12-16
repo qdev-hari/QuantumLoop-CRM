@@ -18,7 +18,7 @@ import { Celebrations } from "@/features/profile/celebrations";
 import { RenewalsAttention } from "@/features/renewals/extras";
 import { TeamWorkToday } from "@/features/teamwork/dashboard-card";
 import { useCompany, useMe } from "@/lib/auth";
-import { useLeadNames, useLeadSetup } from "@/lib/setup";
+import { useLeadNames, useLeadSetup, useNames } from "@/lib/setup";
 import { cn, formatTime, plural } from "@/lib/utils";
 import { type Dashboard, dashboardQuery } from "./queries";
 
@@ -406,7 +406,7 @@ function ManagerBlocks({ m, highlights }: { m: NonNullable<Dashboard["manager"]>
 
 /** For people without Leads: where they can go, instead of an empty pipeline. */
 function Shortcuts() {
-  const items = navFor(useMe(), useLeadNames())
+  const items = navFor(useMe(), { leads: useLeadNames(), cases: useNames("case") })
     .flatMap((s) => s.items)
     .filter((i) => i.to !== "/");
   return (

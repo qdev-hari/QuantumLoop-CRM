@@ -85,6 +85,7 @@ export function NotificationsMenu({ children, count }: { children: React.ReactNo
                 setOpen(false);
                 if (n.leadId) navigate({ to: "/leads/$id", params: { id: String(n.leadId) } });
                 else if (n.taskId) navigate({ to: "/tasks/$id", params: { id: String(n.taskId) } });
+                else if (n.caseId) navigate({ to: "/cases/$id", params: { id: String(n.caseId) } });
                 else if (n.renewalId) navigate({ to: "/renewals/$id", params: { id: String(n.renewalId) } });
                 else if (n.kind === "attendance_wfh" || n.kind === "attendance_request")
                   navigate({ to: "/attendance/team", search: { tab: "approvals" } });

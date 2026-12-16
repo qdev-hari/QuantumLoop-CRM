@@ -56,6 +56,7 @@ export function LiveToasts() {
         const open = () => {
           if (n.lead) navigate({ to: "/leads/$id", params: { id: String(n.lead) } });
           else if (n.task) navigate({ to: "/tasks/$id", params: { id: String(n.task) } });
+          else if (n.case) navigate({ to: "/cases/$id", params: { id: String(n.case) } });
           else if (n.renewal) navigate({ to: "/renewals/$id", params: { id: String(n.renewal) } });
           else if (n.kind === "attendance_wfh" || n.kind === "attendance_request")
             navigate({ to: "/attendance/team", search: { tab: "approvals" } });
@@ -64,7 +65,12 @@ export function LiveToasts() {
           else if (n.kind === "teamwork_reminder") navigate({ to: "/team-work", search: { tab: "day" } });
         };
         const canOpen = Boolean(
-          n.lead || n.task || n.renewal || n.kind?.startsWith("attendance") || n.kind?.startsWith("teamwork"),
+          n.lead ||
+            n.task ||
+            n.case ||
+            n.renewal ||
+            n.kind?.startsWith("attendance") ||
+            n.kind?.startsWith("teamwork"),
         );
         const tag = `note-${n.id}`;
         playChime(tag);

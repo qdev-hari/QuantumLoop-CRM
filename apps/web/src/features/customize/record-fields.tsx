@@ -5,6 +5,7 @@ import {
   type CustomValues,
   cleanValue,
   type FieldDef,
+  type FileValue,
   isBlank,
   missingFields,
   offered,
@@ -13,9 +14,13 @@ import {
   showValue,
 } from "@crm/shared/records";
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Paperclip, X } from "lucide-react";
+import { useRef, useState } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 import { Badge, Facts, Tag } from "@/components/ui/display";
 import { Checkbox, Field, FormGrid, Input, Select, Textarea } from "@/components/ui/field";
+import { errorMessage, upload } from "@/lib/api";
 import { directoryQuery } from "@/lib/people";
 import { cn, formatDay } from "@/lib/utils";
 
@@ -81,15 +86,62 @@ function PersonSelect({
   );
 }
 
+/** Uploads at once; the file belongs to the record when the form is saved. */
+export function FileButton({
+  type,
+  label,
+  onDone,
+  id,
+}: {
+  type: RecordType;
+  label: string;
+  onDone: (file: FileValue) => void;
+  id?: string;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <>
+      <input
+        ref={input}
+        type="file"
+        className="sr-only"
+        tabIndex={-1}
+        aria-label={label}
+        onChange={async (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (!file) return;
+          setBusy(true);
+          try {
+            const form = new FormData();
+            form.set("file", file);
+            onDone((await upload<{ file: FileValue }>(`/files/${type}`, form)).file);
+          } catch (err) {
+            toast.error(errorMessage(err));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      />
+      <Button id={id} variant="secondary" size="lg" loading={busy} onClick={() => input.current?.click()}>
+        <Paperclip /> {label}
+      </Button>
+    </>
+  );
+}
+
 const INPUT_TYPES: Partial<Record<FieldDef["type"], string>> = { date: "date", phone: "tel", email: "email" };
 
 export function FieldInput({
+  record = "lead",
   field: f,
   value,
   onChange,
   error,
   className,
 }: {
+  record?: RecordType;
   field: FieldDef;
   value: unknown;
   onChange: (v: unknown) => void;
@@ -164,6 +216,32 @@ export function FieldInput({
               ]}
             />
           );
+        if (f.type === "file") {
+          const file = value as FileValue | null | undefined;
+          return (
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              {file && (
+                <span className="flex min-w-0 items-center gap-1 text-[14px]">
+                  <FieldText field={f} value={file} />
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Remove ${file.name}`}
+                    onClick={() => onChange(null)}
+                  >
+                    <X />
+                  </Button>
+                </span>
+              )}
+              <FileButton
+                id={p.id}
+                type={record}
+                label={file ? "Replace" : "Choose file"}
+                onDone={(next) => onChange(next)}
+              />
+            </div>
+          );
+        }
         if (f.type === "person") return <PersonSelect {...p} value={value} onChange={onChange} />;
         return (
           <Input
@@ -220,6 +298,7 @@ export function RecordSections<T extends FormValues>({
           {fields.map((f) => (
             <FieldInput
               key={f.key}
+              record={type}
               field={f}
               value={readField(values, f.key)}
               onChange={(v) => onChange(withField(values, f, v))}
@@ -254,6 +333,20 @@ export function FieldText({ field: f, value, plain }: { field: FieldDef; value: 
       >
         <span className="truncate">{url.replace(/^https?:\/\//i, "")}</span>
         <ExternalLink className="size-3.5 shrink-0" aria-hidden />
+      </a>
+    );
+  }
+  if (f.type === "file") {
+    const file = value as FileValue;
+    return (
+      <a
+        href={`/api/files/${file.id}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex min-w-0 max-w-full items-center gap-1 text-link hover:underline"
+      >
+        <Paperclip className="size-3.5 shrink-0" aria-hidden />
+        <span className="truncate">{file.name}</span>
       </a>
     );
   }
