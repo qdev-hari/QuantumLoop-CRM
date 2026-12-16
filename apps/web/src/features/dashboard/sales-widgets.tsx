@@ -211,27 +211,30 @@ function FollowUps({ data }: { data: Sales }) {
           {rows.map((l) => {
             const due = dueView(l.followUpDate, isClosed(config, l.stage));
             return (
-              <li key={l.id}>
-                <Link
-                  to="/leads/$id"
-                  params={{ id: String(l.id) }}
-                  className="flex min-w-0 items-center gap-3 px-4 py-3 transition-colors hover:bg-panel-tint"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold">{l.name}</p>
-                    <p className="truncate text-[12.5px] text-soft">{l.companyName ?? "No company"}</p>
-                  </div>
-                  <StageBadge stage={l.stage} className="hidden sm:inline-flex" />
-                  <Badge tone={due?.overdue ? "danger" : "warning"}>{due?.label}</Badge>
-                  <a
-                    href={`tel:${l.phone}`}
-                    onClick={(e) => e.stopPropagation()}
-                    className="grid size-8 shrink-0 place-items-center rounded-full text-soft hover:bg-accent-soft hover:text-accent"
-                    aria-label={`Call ${l.name}`}
+              <li
+                key={l.id}
+                className="relative flex min-w-0 items-center gap-3 px-4 py-3 transition-colors hover:bg-panel-tint"
+              >
+                <div className="min-w-0 flex-1">
+                  {/* The whole row opens the lead, and the phone button sits above it. */}
+                  <Link
+                    to="/leads/$id"
+                    params={{ id: String(l.id) }}
+                    className="block truncate font-semibold after:absolute after:inset-0 after:content-['']"
                   >
-                    <Phone className="size-4" />
-                  </a>
-                </Link>
+                    {l.name}
+                  </Link>
+                  <p className="truncate text-[12.5px] text-soft">{l.companyName ?? "No company"}</p>
+                </div>
+                <StageBadge stage={l.stage} className="hidden sm:inline-flex" />
+                <Badge tone={due?.overdue ? "danger" : "warning"}>{due?.label}</Badge>
+                <a
+                  href={`tel:${l.phone}`}
+                  className="relative z-10 grid size-8 shrink-0 place-items-center rounded-full text-soft hover:bg-accent-soft hover:text-accent"
+                  aria-label={`Call ${l.name}`}
+                >
+                  <Phone className="size-4" />
+                </a>
               </li>
             );
           })}
