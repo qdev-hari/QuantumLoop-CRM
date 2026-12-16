@@ -189,9 +189,9 @@ describe("numbers", () => {
   });
 
   test("the filters offered are the person's own branches and people", async () => {
-    const mine = await as("Vani").json("GET", "/api/dashboard/filters");
+    const mine = await as("Vani").json("GET", "/api/reports/filters");
     expect(mine.people.map((x: { name: string }) => x.name)).toEqual(["Farah", "Vani"]);
     expect(mine.branches.map((x: { name: string }) => x.name)).toEqual(["Vijayawada"]);
-    expect((await as("Boss").json("GET", "/api/dashboard/filters")).branches).toHaveLength(2);
+    expect((await as("Boss").json("GET", "/api/reports/filters")).branches).toHaveLength(2);
   });
 });

@@ -206,6 +206,8 @@ function cleanNotice(value: string | null | undefined) {
 export async function createCase(
   me: CurrentUser,
   input: CaseInput & { borrowerId?: number | null; assigneeId?: number | null; managerId?: number | null },
+  /** From a spreadsheet: one notice and one refresh at the end, not one for each. */
+  { quiet = false, trial = false } = {},
 ) {
   return transaction(async (tx) => {
     const config = await caseConfig(tx);
@@ -245,6 +247,8 @@ export async function createCase(
     const [row] = await tx
       .insert(cases)
       .values({
+        // Only being checked, and undone afterwards: do not use up a case number.
+        ...(trial ? { id: -1 } : {}),
         ...own,
         custom,
         lenderId: lender.id,
@@ -261,8 +265,9 @@ export async function createCase(
     await assertBranchAllowed(tx, me, id);
     await tieFiles(tx, "case", id, config, custom);
     await record(tx, me, id, "Case Created", lender.name);
-    if (input.assigneeId) await assign(tx, me, row!, config, { assigneeId: input.assigneeId, reason: "" });
-    changed();
+    if (input.assigneeId)
+      await assign(tx, me, row!, config, { assigneeId: input.assigneeId, reason: "" }, quiet);
+    if (!quiet) changed();
     return { id, message: `${config.names.one} ${caseNumber(id)} added.` };
   });
 }
@@ -361,6 +366,7 @@ export async function assign(
   row: CaseRow,
   config: RecordConfig,
   input: { assigneeId: number | null; reason: string },
+  quiet = false,
 ) {
   if (isClosed(config, row.stage)) throw badRequest("This is finished. Reopen it first.");
   const before = row.assigneeId;
@@ -409,7 +415,7 @@ export async function assign(
     },
   );
   const no = caseNumber(row.id);
-  await tell(tx, input.assigneeId, me, row.id, "case_assigned", `${no} was assigned to you`);
+  if (!quiet) await tell(tx, input.assigneeId, me, row.id, "case_assigned", `${no} was assigned to you`);
   await tell(tx, before, me, row.id, "case_assigned", `${no} was given to ${to}`);
   if (input.assigneeId) await stageOnAssign(tx, me, row, config);
 }

@@ -11,6 +11,7 @@ import {
   Phone,
   Plus,
   Search,
+  Upload,
   X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -27,6 +28,7 @@ import { can, oversees, useMe } from "@/lib/auth";
 import { useNames, useSetup } from "@/lib/setup";
 import { cn, formatMoney, plural } from "@/lib/utils";
 import { doneFollowUpAsk, moveFollowUpAsk, PlaceBadge, shortDay, VisitStatus, whenText } from "./bits";
+import { ImportCases } from "./import-cases";
 import {
   type CaseFilters,
   type CaseRow,
@@ -49,17 +51,23 @@ export function CasesPage() {
   const others = oversees(me, "cases");
   const tab = search.tab ?? (others ? "cases" : "visits");
   const { data: due } = useQuery(followUpsQuery("due"));
+  const [importing, setImporting] = useState(false);
   return (
     <>
       <PageHeader
         title={names.Many}
         actions={
           manages && (
-            <Button asChild>
-              <Link to="/cases/add">
-                <Plus /> Add {names.one}
-              </Link>
-            </Button>
+            <>
+              <Button variant="secondary" onClick={() => setImporting(true)}>
+                <Upload /> Import
+              </Button>
+              <Button asChild>
+                <Link to="/cases/add">
+                  <Plus /> Add {names.one}
+                </Link>
+              </Button>
+            </>
           )
         }
       />
@@ -78,6 +86,7 @@ export function CasesPage() {
         {tab === "cases" && <CasesTab />}
         {tab === "followups" && <FollowUpsTab others={others} />}
       </div>
+      <ImportCases open={importing} onClose={() => setImporting(false)} />
     </>
   );
 }
@@ -295,7 +304,7 @@ function CasesTab() {
         </label>
         <Select
           aria-label="Filter by stage"
-          className="w-full sm:w-48"
+          className="w-[calc(50%-0.25rem)] sm:w-48"
           value={search.stage ?? ""}
           onChange={(e) => set({ stage: orUndef(e.target.value) })}
           placeholder={`All open (${data?.totalOpen ?? "…"})`}
@@ -307,7 +316,7 @@ function CasesTab() {
         {(options?.lenders.length ?? 0) > 1 && (
           <Select
             aria-label="Filter by lender"
-            className="w-full sm:w-44"
+            className="w-[calc(50%-0.25rem)] sm:w-44"
             value={String(search.lender ?? "")}
             onChange={(e) => set({ lender: Number(e.target.value) || undefined })}
             placeholder="All lenders"
@@ -317,7 +326,7 @@ function CasesTab() {
         {oversees(me, "cases") && (options?.branches.length ?? 0) > 1 && (
           <Select
             aria-label="Filter by branch"
-            className="w-full sm:w-44"
+            className="w-[calc(50%-0.25rem)] sm:w-44"
             value={String(search.branch ?? "")}
             onChange={(e) => set({ branch: Number(e.target.value) || undefined })}
             placeholder="All branches"
@@ -327,7 +336,7 @@ function CasesTab() {
         {(options?.people.length ?? 0) > 0 && (
           <Select
             aria-label="Filter by person"
-            className="w-full sm:w-44"
+            className="w-[calc(50%-0.25rem)] sm:w-44"
             value={search.assignee ?? ""}
             onChange={(e) => set({ assignee: orUndef(e.target.value) })}
             placeholder="Anyone"
@@ -340,7 +349,7 @@ function CasesTab() {
         {priority && (
           <Select
             aria-label={`Filter by ${priority.label}`}
-            className="w-full sm:w-40"
+            className="w-[calc(50%-0.25rem)] sm:w-40"
             value={search.priority ?? ""}
             onChange={(e) => set({ priority: orUndef(e.target.value) })}
             placeholder={`${priority.label}: all`}
@@ -351,7 +360,7 @@ function CasesTab() {
           <Select
             key={f.key}
             aria-label={`Filter by ${f.label}`}
-            className="w-full sm:w-44"
+            className="w-[calc(50%-0.25rem)] sm:w-44"
             value={search.where?.[f.key] ?? ""}
             onChange={(e) => {
               const { [f.key]: _, ...rest } = search.where ?? {};

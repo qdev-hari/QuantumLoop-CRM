@@ -87,6 +87,24 @@ cases as it does for leads.
   refuse when it is on.
 - For an action that needs a reason or a day, describe it as an `Ask` (`components/ui/ask.tsx`).
 
+## Dashboards and reports
+
+- **Widgets** are listed in `packages/shared/src/dashboard.ts` with the module, permission and level each
+  needs. To add one: an entry there, then a source in `modules/dashboard/numbers.ts` (a number) or a component
+  in `PANELS` in `dashboard-page.tsx` (a panel). Tests fail if either half is missing.
+- **Layouts** are in `dashboard_layouts`, one per role (managers) or person. Someone sees their own, else their
+  strongest role's, else `defaultLayout(access)`. Always read one through `cleanLayout`: a layout never gives
+  access, and the server filters the keys it is asked for again.
+- **Reports** (`packages/shared/src/reports.ts`, `modules/reports/service.ts`) return columns and rows; the
+  page, the Excel file and the CSV are drawn from the same result. Downloads need `reports.export`, are cut to
+  what that permission reaches, and are logged.
+- **Filters** (branch, region, person, team, lender, priority) are shared by both in `modules/reports/filters.ts`
+  and only ever narrow.
+- **Imports** check first and save on a second request, through the same code as the form (`createCase`), so a
+  row can do nothing its sender could not do by hand.
+- `transaction()` joins one that is already running; an inner failure you catch undoes only itself.
+- `src/test/ratnam.test.ts` is the client's acceptance checklist, run in a company of its own.
+
 ## Ground rules
 
 - **Git:** work on a branch and open a pull request into `main` (see `CONTRIBUTING.md`). Merging to

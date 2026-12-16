@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Command } from "cmdk";
-import { Building2, FileText, Loader2, Search, User, UserRound } from "lucide-react";
+import { Building2, FileText, Landmark, Loader2, Search, User, UserRound } from "lucide-react";
 import { Dialog as D } from "radix-ui";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { call } from "@/lib/api";
@@ -19,6 +19,7 @@ function setOpen(v: boolean) {
 export const openCommandPalette = () => setOpen(true);
 
 type Results = {
+  cases: Array<{ id: number; number: string; borrowerName: string }>;
   companies: Array<{ id: number; name: string; city: string | null; industry: string | null }>;
   contacts: Array<{
     id: number;
@@ -103,7 +104,7 @@ export function CommandPalette() {
               <Command.Input
                 value={q}
                 onValueChange={setQ}
-                placeholder="Search companies, contacts, leads, invoices…"
+                placeholder="Search by name, phone or number…"
                 className="h-12 min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-faint"
               />
             </div>
@@ -113,6 +114,25 @@ export function CommandPalette() {
                   <Command.Empty className="px-3 py-8 text-center text-[13.5px] text-soft">
                     No matches for "{term}".
                   </Command.Empty>
+                  {data.cases.length > 0 && (
+                    <Command.Group
+                      heading={caseNames.Many}
+                      className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11.5px] [&_[cmdk-group-heading]]:font-bold [&_[cmdk-group-heading]]:text-faint"
+                    >
+                      {data.cases.map((l) => (
+                        <Command.Item
+                          key={`k${l.id}`}
+                          value={`case-${l.id}`}
+                          onSelect={() => go(`/cases/${l.id}`)}
+                          className={itemClass}
+                        >
+                          <Landmark />
+                          <span className="min-w-0 flex-1 truncate">{l.borrowerName}</span>
+                          <span className="truncate text-[12.5px] text-faint">{l.number}</span>
+                        </Command.Item>
+                      ))}
+                    </Command.Group>
+                  )}
                   {data.leads.length > 0 && (
                     <Command.Group
                       heading={names.Many}

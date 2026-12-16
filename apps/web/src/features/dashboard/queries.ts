@@ -56,6 +56,6 @@ export type Recovery = Awaited<ReturnType<typeof fetchRecovery>>;
 
 export const filterOptionsQuery = queryOptions({
   queryKey: ["dashboard", "filters"],
-  queryFn: () => call(api.dashboard.filters.$get()),
+  queryFn: () => call(api.reports.filters.$get()),
   staleTime: 5 * 60_000,
 });

@@ -18,6 +18,8 @@ import { borrowers, caseFollowups, casePayments, cases, caseVisits, users } from
 import type { CurrentUser } from "../../lib/context";
 import { AppError, badRequest, conflict, forbidden, notFound } from "../../lib/errors";
 import { transaction } from "../../lib/tx";
+import { currentTenant } from "../../tenancy/context";
+import { leaveMap } from "../attendance/service";
 import { caseConfig } from "../customize/service";
 import { assertAssignable, type CaseRow, caseFor, mayOnCase, visibleCase } from "./policy";
 import {
@@ -91,6 +93,14 @@ function checkPlan(p: Plan, rules: VisitRules) {
   return out ? reason : null;
 }
 
+/** Approved leave is known when a visit is planned, not found out on the day. */
+async function assertNotOnLeave(tx: Tx, person: { id: number; name: string }, day: string) {
+  if (!currentTenant().modules.includes("attendance")) return;
+  if (!(await leaveMap(day, day, person.id, tx)).has(`${person.id}:${day}`)) return;
+  const message = `${person.name} is on approved leave on ${longDate(day)}. Choose another day or person.`;
+  throw badRequest(message, { assigneeId: message });
+}
+
 const when = (v: Pick<VisitRow, "day" | "timeFrom" | "timeTo">) =>
   `${longDate(v.day)}${v.timeFrom ? ` ${v.timeFrom}${v.timeTo ? `–${v.timeTo}` : ""}` : ""}`;
 
@@ -104,6 +114,7 @@ export async function scheduleVisit(
     const row = await caseFor(tx, me, caseId, "cases.manage", true);
     assertOpen(config, row);
     const person = await assertAssignable(tx, me, input.assigneeId);
+    await assertNotOnLeave(tx, person, input.day);
     const windowReason = checkPlan(input, await visitRules(tx));
     const [borrower] = await tx.select().from(borrowers).where(eq(borrowers.id, row.borrowerId));
     const address = clean(input.address) || borrower!.address || "";
@@ -154,7 +165,11 @@ export async function changeVisit(
     if (visit.status !== "scheduled") throw badRequest("Only a visit that has not started can be changed.");
     const reason = clean(input.reason);
     if (!reason) throw badRequest("Say why it is being changed.", { reason: "Say why it is being changed." });
-    if (input.assigneeId !== visit.assigneeId) await assertAssignable(tx, me, input.assigneeId);
+    const goes =
+      input.assigneeId === visit.assigneeId
+        ? { id: input.assigneeId, name: "That person" }
+        : await assertAssignable(tx, me, input.assigneeId);
+    if (goes.id !== visit.assigneeId || input.day !== visit.day) await assertNotOnLeave(tx, goes, input.day);
     const windowReason = checkPlan(input, await visitRules(tx));
     const next = { day: input.day, timeFrom: input.timeFrom, timeTo: input.timeTo };
     await tx

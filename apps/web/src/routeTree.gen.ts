@@ -22,6 +22,7 @@ import { Route as AppCustomizeRouteImport } from './routes/_app/customize'
 import { Route as AppMyTasksRouteImport } from './routes/_app/my-tasks'
 import { Route as AppPlannerRouteImport } from './routes/_app/planner'
 import { Route as AppRemindersRouteImport } from './routes/_app/reminders'
+import { Route as AppReportsRouteImport } from './routes/_app/reports'
 import { Route as AppRolesRouteImport } from './routes/_app/roles'
 import { Route as AppSearchRouteImport } from './routes/_app/search'
 import { Route as AppTasksRouteRouteImport } from './routes/_app/tasks/route'
@@ -127,6 +128,11 @@ const AppPlannerRoute = AppPlannerRouteImport.update({
 const AppRemindersRoute = AppRemindersRouteImport.update({
   id: '/reminders',
   path: '/reminders',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppReportsRoute = AppReportsRouteImport.update({
+  id: '/reports',
+  path: '/reports',
   getParentRoute: () => AppRoute,
 } as any)
 const AppRolesRoute = AppRolesRouteImport.update({
@@ -354,6 +360,7 @@ export interface FileRoutesByFullPath {
   '/my-tasks': typeof AppMyTasksRoute
   '/planner': typeof AppPlannerRoute
   '/reminders': typeof AppRemindersRoute
+  '/reports': typeof AppReportsRoute
   '/roles': typeof AppRolesRoute
   '/search': typeof AppSearchRoute
   '/team-work': typeof AppTeamWorkRoute
@@ -407,6 +414,7 @@ export interface FileRoutesByTo {
   '/my-tasks': typeof AppMyTasksRoute
   '/planner': typeof AppPlannerRoute
   '/reminders': typeof AppRemindersRoute
+  '/reports': typeof AppReportsRoute
   '/roles': typeof AppRolesRoute
   '/search': typeof AppSearchRoute
   '/team-work': typeof AppTeamWorkRoute
@@ -465,6 +473,7 @@ export interface FileRoutesById {
   '/_app/my-tasks': typeof AppMyTasksRoute
   '/_app/planner': typeof AppPlannerRoute
   '/_app/reminders': typeof AppRemindersRoute
+  '/_app/reports': typeof AppReportsRoute
   '/_app/roles': typeof AppRolesRoute
   '/_app/search': typeof AppSearchRoute
   '/_app/team-work': typeof AppTeamWorkRoute
@@ -524,6 +533,7 @@ export interface FileRouteTypes {
     | '/my-tasks'
     | '/planner'
     | '/reminders'
+    | '/reports'
     | '/roles'
     | '/search'
     | '/team-work'
@@ -577,6 +587,7 @@ export interface FileRouteTypes {
     | '/my-tasks'
     | '/planner'
     | '/reminders'
+    | '/reports'
     | '/roles'
     | '/search'
     | '/team-work'
@@ -634,6 +645,7 @@ export interface FileRouteTypes {
     | '/_app/my-tasks'
     | '/_app/planner'
     | '/_app/reminders'
+    | '/_app/reports'
     | '/_app/roles'
     | '/_app/search'
     | '/_app/team-work'
@@ -777,6 +789,13 @@ declare module '@tanstack/react-router' {
       path: '/reminders'
       fullPath: '/reminders'
       preLoaderRoute: typeof AppRemindersRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/reports': {
+      id: '/_app/reports'
+      path: '/reports'
+      fullPath: '/reports'
+      preLoaderRoute: typeof AppReportsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/roles': {
@@ -1123,6 +1142,7 @@ interface AppRouteChildren {
   AppMyTasksRoute: typeof AppMyTasksRoute
   AppPlannerRoute: typeof AppPlannerRoute
   AppRemindersRoute: typeof AppRemindersRoute
+  AppReportsRoute: typeof AppReportsRoute
   AppRolesRoute: typeof AppRolesRoute
   AppSearchRoute: typeof AppSearchRoute
   AppTeamWorkRoute: typeof AppTeamWorkRoute
@@ -1167,6 +1187,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppMyTasksRoute: AppMyTasksRoute,
   AppPlannerRoute: AppPlannerRoute,
   AppRemindersRoute: AppRemindersRoute,
+  AppReportsRoute: AppReportsRoute,
   AppRolesRoute: AppRolesRoute,
   AppSearchRoute: AppSearchRoute,
   AppTeamWorkRoute: AppTeamWorkRoute,

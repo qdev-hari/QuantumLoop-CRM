@@ -7,6 +7,7 @@ import {
   seesOthers,
 } from "@crm/shared/access";
 import type { Role } from "@crm/shared/enums";
+import { reportsFor } from "@crm/shared/reports";
 import type { Glyph } from "./nav-icons";
 
 export type NavItem = {
@@ -21,6 +22,8 @@ export type NavItem = {
   permission?: PermissionKey;
   /** Shown to people whose roles show them others in the item's module. */
   others?: boolean;
+  /** Shown to people with at least one report. */
+  reports?: boolean;
   /** Live badge key from LiveCounts */
   badge?: "chat" | "tasks" | "leads" | "renewals" | "remindersDue" | "attendance" | "cases";
   /** Extra path prefixes that mark this item active */
@@ -73,6 +76,7 @@ export const NAV: NavSection[] = [
         module: "attendance",
         others: true,
       },
+      { to: "/reports", label: "Reports", glyph: "logs", reports: true },
     ],
   },
   {
@@ -142,6 +146,7 @@ export function navFor(
   const allowed = (i: NavItem) =>
     (!i.managerOnly || viewer.role === "manager") &&
     (!i.permission || Boolean(viewer.grants.can[i.permission])) &&
+    (!i.reports || reportsFor(viewer.grants).length > 0) &&
     (!i.others || !i.module || seesOthers(viewer.grants, i.module)) &&
     (!i.module || viewer.modules.includes(i.module));
   // Records go by the names the company gave them.

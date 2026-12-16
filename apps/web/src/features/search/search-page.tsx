@@ -1,6 +1,7 @@
+import type { ModuleKey } from "@crm/shared/access";
 import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { Building2, FileText, Loader2, Search, User, UserRound } from "lucide-react";
+import { Building2, FileText, Landmark, Loader2, Search, User, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/layout/app-shell";
 import { Stagger, StaggerItem } from "@/components/motion";
@@ -9,7 +10,7 @@ import { Input } from "@/components/ui/field";
 import { useDebounced } from "@/features/leads/lib";
 import { api, call } from "@/lib/api";
 import { useMe } from "@/lib/auth";
-import { useLeadNames } from "@/lib/setup";
+import { useLeadNames, useNames } from "@/lib/setup";
 import { formatMoney } from "@/lib/utils";
 
 const fetchSearch = (q: string) => call(api.search.$get({ query: { q } }));
@@ -37,14 +38,18 @@ export function SearchPage() {
   });
   const data = term.length >= 2 ? query.data : undefined;
   const total = data
-    ? data.leads.length + data.companies.length + data.contacts.length + data.invoices.length
+    ? data.leads.length +
+      data.companies.length +
+      data.contacts.length +
+      data.invoices.length +
+      data.cases.length
     : 0;
 
   return (
     <>
       <PageHeader
         title="Search"
-        subtitle={term ? `Results for “${term}”` : "Find companies, contacts, leads and invoices."}
+        subtitle={term ? `Results for “${term}”` : "Find anything you can open by name, phone or number."}
       />
       <form
         className="mb-4"
@@ -63,7 +68,7 @@ export function SearchPage() {
             type="search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search company, contact, phone, email, GSTIN, invoice number"
+            placeholder="Name, phone, email or number"
             className="h-12 pl-10 text-[15px]"
             autoFocus
           />
@@ -100,76 +105,104 @@ export function SearchPage() {
       ) : total === 0 ? (
         <Panel>
           <EmptyState icon={<Search />} title={`No matches for “${term}”`}>
-            Try a phone number, part of a name, an email or a GSTIN.
+            Try a phone number or part of a name. Only what your role can open is searched.
           </EmptyState>
         </Panel>
       ) : (
-        <Results data={data} manager={me.role === "manager"} key={term} />
+        <Results data={data} modules={me.modules} key={term} />
       )}
     </>
   );
 }
 
-function Results({ data, manager }: { data: SearchResults; manager: boolean }) {
+function Results({ data, modules }: { data: SearchResults; modules: readonly ModuleKey[] }) {
   const names = useLeadNames();
+  const caseNames = useNames("case");
+  const has = (m: ModuleKey) => modules.includes(m);
+  const crm = has("companies") || has("leads");
   return (
     <Stagger className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[repeat(2,minmax(0,1fr))]">
-      <StaggerItem>
-        <Group title={names.Many} count={data.leads.length} empty={`No matching ${names.many}.`}>
-          {data.leads.map((l) => (
-            <Row key={l.id} icon={<UserRound />}>
-              <Link to="/leads/$id" params={{ id: String(l.id) }} className={rowLink}>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold">{l.name}</span>
-                  <span className="block truncate text-[12.5px] text-soft">
-                    {[l.companyName, l.phone].filter(Boolean).join(" · ") || "—"}
+      {has("cases") && (
+        <StaggerItem>
+          <Group title={caseNames.Many} count={data.cases.length} empty={`No matching ${caseNames.many}.`}>
+            {data.cases.map((c) => (
+              <Row key={c.id} icon={<Landmark />}>
+                <Link to="/cases/$id" params={{ id: String(c.id) }} className={rowLink}>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-semibold">{c.borrowerName}</span>
+                    <span className="block truncate text-[12.5px] text-soft">
+                      {[c.number, c.lenderName, c.area].filter(Boolean).join(" · ")}
+                    </span>
                   </span>
-                </span>
-                <StageBadge stage={l.stage} className="shrink-0" />
-              </Link>
-            </Row>
-          ))}
-        </Group>
-      </StaggerItem>
-      <StaggerItem>
-        <Group title="Companies" count={data.companies.length} empty="No matching companies.">
-          {data.companies.map((c) => (
-            <Row key={c.id} icon={<Building2 />}>
-              <Link to="/contacts/companies/$id" params={{ id: String(c.id) }} className={rowLink}>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold">{c.name}</span>
-                  <span className="block truncate text-[12.5px] text-soft">
-                    {[c.industry, c.city, c.phone].filter(Boolean).join(" · ") || "—"}
+                  <StageBadge type="case" stage={c.stage} className="shrink-0" />
+                </Link>
+              </Row>
+            ))}
+          </Group>
+        </StaggerItem>
+      )}
+      {has("leads") && (
+        <StaggerItem>
+          <Group title={names.Many} count={data.leads.length} empty={`No matching ${names.many}.`}>
+            {data.leads.map((l) => (
+              <Row key={l.id} icon={<UserRound />}>
+                <Link to="/leads/$id" params={{ id: String(l.id) }} className={rowLink}>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-semibold">{l.name}</span>
+                    <span className="block truncate text-[12.5px] text-soft">
+                      {[l.companyName, l.phone].filter(Boolean).join(" · ") || "—"}
+                    </span>
                   </span>
-                </span>
-                {c.gstin && (
-                  <span className="hidden shrink-0 tabular text-[12px] text-faint sm:block">{c.gstin}</span>
-                )}
-              </Link>
-            </Row>
-          ))}
-        </Group>
-      </StaggerItem>
-      <StaggerItem>
-        <Group title="Contacts" count={data.contacts.length} empty="No matching contacts.">
-          {data.contacts.map((c) => (
-            <Row key={c.id} icon={<User />}>
-              <Link to="/contacts/companies/$id" params={{ id: String(c.companyId) }} className={rowLink}>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold">{c.name}</span>
-                  <span className="block truncate text-[12.5px] text-soft">
-                    {[c.companyName, c.designation].filter(Boolean).join(" · ") || "—"}
+                  <StageBadge stage={l.stage} className="shrink-0" />
+                </Link>
+              </Row>
+            ))}
+          </Group>
+        </StaggerItem>
+      )}
+      {crm && (
+        <StaggerItem>
+          <Group title="Companies" count={data.companies.length} empty="No matching companies.">
+            {data.companies.map((c) => (
+              <Row key={c.id} icon={<Building2 />}>
+                <Link to="/contacts/companies/$id" params={{ id: String(c.id) }} className={rowLink}>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-semibold">{c.name}</span>
+                    <span className="block truncate text-[12.5px] text-soft">
+                      {[c.industry, c.city, c.phone].filter(Boolean).join(" · ") || "—"}
+                    </span>
                   </span>
-                </span>
-                <span className="hidden shrink-0 truncate text-[12.5px] text-faint sm:block">
-                  {c.phone || c.email}
-                </span>
-              </Link>
-            </Row>
-          ))}
-        </Group>
-      </StaggerItem>
-      {manager && (
+                  {c.gstin && (
+                    <span className="hidden shrink-0 tabular text-[12px] text-faint sm:block">{c.gstin}</span>
+                  )}
+                </Link>
+              </Row>
+            ))}
+          </Group>
+        </StaggerItem>
+      )}
+      {crm && (
+        <StaggerItem>
+          <Group title="Contacts" count={data.contacts.length} empty="No matching contacts.">
+            {data.contacts.map((c) => (
+              <Row key={c.id} icon={<User />}>
+                <Link to="/contacts/companies/$id" params={{ id: String(c.companyId) }} className={rowLink}>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-semibold">{c.name}</span>
+                    <span className="block truncate text-[12.5px] text-soft">
+                      {[c.companyName, c.designation].filter(Boolean).join(" · ") || "—"}
+                    </span>
+                  </span>
+                  <span className="hidden shrink-0 truncate text-[12.5px] text-faint sm:block">
+                    {c.phone || c.email}
+                  </span>
+                </Link>
+              </Row>
+            ))}
+          </Group>
+        </StaggerItem>
+      )}
+      {data.invoices.length > 0 && (
         <StaggerItem>
           <Group title="Invoices" count={data.invoices.length} empty="No matching invoices.">
             {data.invoices.map((i) => (

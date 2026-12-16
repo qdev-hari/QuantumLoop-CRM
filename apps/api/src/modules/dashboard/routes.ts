@@ -27,7 +27,7 @@ import { idParam, v } from "../../lib/validate";
 import { leadConfig } from "../customize/service";
 import { reconcileFieldSessions } from "../field/sessions";
 import { visibleLeads } from "../leads/policy";
-import { day, filterFields, filterOptions, readFilters } from "../reports/filters";
+import { day, filterFields, readFilters } from "../reports/filters";
 import { dropLayout, layoutFor, layoutOfRole, roleById, roleViewer, saveLayout } from "./layouts";
 import { readFigures } from "./numbers";
 import { recoveryPanels } from "./recovery";
@@ -287,5 +287,4 @@ export const dashboardRoutes = router()
     const data = await recoveryPanels(me, on ?? todayIst(), await readFilters(q));
     c.header("Cache-Control", "no-store");
     return c.json({ ...data, team: seesOthers(me.grants, "cases") ? data.team : [] });
-  })
-  .get("/filters", async (c) => c.json(await filterOptions(c.get("user"))));
+  });

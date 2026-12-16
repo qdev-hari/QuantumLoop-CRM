@@ -3,6 +3,7 @@ import { caseNumber, closedStages, hasOptions, maskAccount, type RecordConfig } 
 import { addDays, isTime, todayIst } from "@crm/shared/time";
 import { and, asc, desc, eq, gte, isNull, lt, lte, notInArray, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { managerOnly, requirePermission } from "../../auth/middleware";
 import { db } from "../../db/client";
@@ -22,12 +23,16 @@ import {
 import { changesIn, logActivity } from "../../lib/audit";
 import { router } from "../../lib/context";
 import { badRequest, conflict, forbidden, found } from "../../lib/errors";
-import { countInt, ilike, outer } from "../../lib/sqlx";
+import { attachment } from "../../lib/pdf";
+import { countInt, outer } from "../../lib/sqlx";
 import { transaction } from "../../lib/tx";
 import { idParam, required, str, v } from "../../lib/validate";
 import { caseConfig } from "../customize/service";
 import { claimUpload, dropFile } from "../files/service";
+import { parseSheet } from "../leads/service";
 import { markRead } from "../notifications/service";
+import { caseTemplate, importCases } from "./import";
+import { caseMatchesText } from "./search";
 import "./jobs";
 import { assignable, caseFor, mayOnCase, mayWork, visibleCase, visibleCases, workOf } from "./policy";
 import {
@@ -458,6 +463,36 @@ export const casesRoutes = router()
     },
   )
 
+  // ---- from a spreadsheet: check first, then import ----
+  .post(
+    "/import",
+    requirePermission("cases.manage"),
+    bodyLimit({
+      maxSize: 12 * 1024 * 1024,
+      onError: () => {
+        throw badRequest("That file is larger than 12 MB.");
+      },
+    }),
+    async (c) => {
+      const form = await c.req.formData();
+      const file = form.get("file");
+      if (!(file instanceof File) || !file.name) throw badRequest("Choose a CSV or Excel file.");
+      return c.json(await importCases(c.get("user"), await parseSheet(file), form.get("commit") === "1"));
+    },
+  )
+  .get(
+    "/import-template",
+    requirePermission("cases.manage"),
+    async (c) =>
+      new Response(await caseTemplate(c.get("user")), {
+        headers: {
+          "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "Content-Disposition": attachment("cases template.xlsx"),
+          "Cache-Control": "private, no-store",
+        },
+      }),
+  )
+
   // ---- cases ----
   .get(
     "/",
@@ -482,14 +517,7 @@ export const casesRoutes = router()
       const closed = closedStages(config);
       const scope: SQL[] = [visibleCases(me), ...extraFilters(config, q.where)];
       const term = q.q?.trim();
-      if (term) {
-        const number = /^c-?0*(\d{1,9})$/i.exec(term)?.[1];
-        scope.push(
-          sql`(${ilike(borrowers.name, term)} OR ${ilike(cases.reference, term)} OR ${ilike(borrowers.area, term)}
-            OR regexp_replace(coalesce(${borrowers.phone}, ''), '\\D', '', 'g') LIKE ${`%${term.replace(/\D/g, "") || "x"}%`}
-            ${number ? sql`OR ${cases.id} = ${Number(number)}` : sql``})`,
-        );
-      }
+      if (term) scope.push(caseMatchesText(term));
       if (q.lender) scope.push(eq(cases.lenderId, q.lender));
       if (q.branch) scope.push(eq(cases.branchId, q.branch));
       if (q.priority) scope.push(eq(cases.priority, q.priority));

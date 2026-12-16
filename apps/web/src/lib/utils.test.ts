@@ -41,7 +41,7 @@ describe("navigation", () => {
       navFor({ role: "telecaller", modules: ["attendance"], grants: grantsOf([r]) }).flatMap((s) =>
         s.items.map((i) => i.to),
       );
-    expect(menu(role)).toEqual(["/attendance", "/attendance/team", "/profile", "/users"]);
+    expect(menu(role)).toEqual(["/attendance", "/attendance/team", "/reports", "/profile", "/users"]);
     expect(menu({ ...role, reach: "own" })).toEqual(["/attendance", "/profile"]);
   });
 
