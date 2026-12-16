@@ -605,7 +605,7 @@ function EditTile({
         {...drag.listeners}
         {...drag.attributes}
         aria-label={`Move ${label}`}
-        className="absolute inset-0 cursor-grab touch-manipulation active:cursor-grabbing"
+        className="absolute inset-0 cursor-drag touch-manipulation rounded-panel transition-colors hover:bg-primary/5"
       />
       <div className="absolute inset-x-1 bottom-1 flex items-center gap-0.5 overflow-hidden rounded-control border border-line bg-raised px-1 py-0.5 shadow-card">
         {/* A number card already shows its name. */}

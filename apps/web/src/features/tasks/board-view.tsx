@@ -185,7 +185,7 @@ function Card({ task, overlay, showProject }: { task: Nested; overlay?: boolean;
   return (
     <article
       className={cn(
-        "grid cursor-grab gap-2 rounded-lg border border-line bg-panel p-3 shadow-card active:cursor-grabbing",
+        "grid cursor-drag gap-2 rounded-lg border border-line bg-panel p-3 shadow-card",
         overlay && "rotate-[1.5deg] shadow-pop ring-2 ring-accent",
       )}
     >

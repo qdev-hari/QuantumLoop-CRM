@@ -355,7 +355,7 @@ function KanbanCard({
         params={{ id: String(lead.id) }}
         {...(draggable ? listeners : {})}
         {...(draggable ? dragAttrs : {})}
-        className={cn("block touch-manipulation rounded-lg", draggable && "cursor-grab")}
+        className={cn("block touch-manipulation rounded-lg", draggable && "cursor-drag")}
       >
         <CardBody lead={lead} meId={meId} />
       </Link>

@@ -349,3 +349,12 @@
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom);
 }
+
+/* For things that are dragged. The browser's own open hand is white with a hairline edge and cannot be
+   seen on a white card; this is dark with a white edge, so it shows on anything. */
+@utility cursor-drag {
+  cursor:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M14 2l4 5h-3v6h6v-3l5 4-5 4v-3h-6v6h3l-4 5-4-5h3v-6H7v3l-5-4 5-4v3h6V7h-3z' fill='%2316233a' stroke='%23fff' stroke-width='3' stroke-linejoin='round' paint-order='stroke'/%3E%3C/svg%3E")
+    14 14,
+    move;
+}
