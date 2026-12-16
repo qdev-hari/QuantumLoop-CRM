@@ -77,6 +77,10 @@ cases as it does for leads.
 - **Location is read only when someone taps a button** (`lib/location.ts`). Being far away, weak GPS, no
   location or odd hours ask for a reason (409 with `concerns`) and never block. The blocks are a pause on the
   borrower and, if set, the notice rule.
+- **Anyone working on a case may add a visit of their own** (`scheduleVisit`); sending someone else needs
+  `cases.manage`. The case's manager is told.
+- **Visit photos** come from the camera only, while the visit is under way, by the person making it. Once
+  submitted they cannot be added to or removed. A visit rule can ask for one; without it a reason is given.
 - **No money passes through.** Promises and reported payments are notes; someone else verifies them.
 - A visit's result carries a `clientId`, so sending it twice counts once. The form is kept in the browser
   until the server has it.

@@ -1300,6 +1300,8 @@ export const caseVisits = pgTable(
     startCheck: text("start_check"),
     startMetres: integer("start_metres"),
     startReason: text("start_reason"),
+    // Why there is no photo, when the company asks for one.
+    photoReason: text("photo_reason"),
     endedAt: ts("ended_at"),
     endLat: doublePrecision("end_lat"),
     endLng: doublePrecision("end_lng"),
@@ -1330,6 +1332,24 @@ export const caseVisits = pgTable(
 );
 
 /** What a borrower promised or says they paid. Information only: no money passes through the app. */
+/** Photos taken at the visit, from the camera. Fixed once the visit is submitted. */
+export const caseVisitPhotos = pgTable(
+  "case_visit_photos",
+  {
+    id: id(),
+    visitId: integer("visit_id")
+      .notNull()
+      .references(() => caseVisits.id, { onDelete: "cascade" }),
+    storedName: text("stored_name").notNull(),
+    mimeType: text("mime_type").notNull(),
+    byteSize: integer("byte_size").notNull(),
+    sha256: text("sha256").notNull(),
+    takenBy: integer("taken_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("case_visit_photos_visit").on(t.visitId)],
+);
+
 export const casePayments = pgTable(
   "case_payments",
   {

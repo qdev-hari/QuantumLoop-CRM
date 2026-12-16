@@ -15,6 +15,7 @@ import {
   casePayments,
   caseSettings,
   cases,
+  caseVisitPhotos,
   caseVisits,
   lenders,
   recordFiles,
@@ -22,9 +23,10 @@ import {
 } from "../../db/schema";
 import { changesIn, logActivity } from "../../lib/audit";
 import { router } from "../../lib/context";
-import { badRequest, conflict, forbidden, found } from "../../lib/errors";
+import { AppError, badRequest, conflict, forbidden, found } from "../../lib/errors";
 import { attachment } from "../../lib/pdf";
 import { countInt, outer } from "../../lib/sqlx";
+import { storage } from "../../lib/storage";
 import { transaction } from "../../lib/tx";
 import { idParam, required, str, v } from "../../lib/validate";
 import { caseConfig } from "../customize/service";
@@ -53,17 +55,21 @@ import {
   addFollowUp,
   addPaid,
   addPromise,
+  addVisitPhoto,
   cancelVisit,
   changeVisit,
   clock,
   correctVisit,
   decidePayment,
+  dropVisitPhoto,
   finishFollowUp,
   moveFollowUp,
   readVisit,
   scheduleVisit,
   startVisit,
   submitVisit,
+  visitPhoto,
+  visitPhotoKey,
 } from "./visits";
 
 const assignee = alias(users, "assignee");
@@ -92,6 +98,11 @@ const caseBody = z
   .catchall(z.unknown());
 
 const fix = z.object({ lat: z.number(), lng: z.number(), accuracy: z.number() }).nullable();
+const PHOTO_MAX_BYTES = 6 * 1024 * 1024;
+const photoParam = z.object({
+  id: z.coerce.number().int().positive(),
+  photoId: z.coerce.number().int().positive(),
+});
 const plan = { day, timeFrom: time, timeTo: time, windowReason: text() };
 
 const visitColumns = {
@@ -202,6 +213,7 @@ export const casesRoutes = router()
         windowTo: z.string().refine(isTime, "Enter the time as HH:MM."),
         mismatchMetres: z.number().int().min(20, "Use at least 20 metres.").max(50_000),
         noticeDays: z.number().int().min(0).max(30),
+        photo: z.boolean().default(false),
       }),
     ),
     async (c) => {
@@ -299,6 +311,11 @@ export const casesRoutes = router()
     // After a visit is over, whoever made it keeps the visit but not the borrower's contact details,
     // unless the case is still theirs.
     const contact = live || manage || row.assigneeId === me.id;
+    const photos = await db
+      .select({ id: caseVisitPhotos.id, createdAt: caseVisitPhotos.createdAt })
+      .from(caseVisitPhotos)
+      .where(eq(caseVisitPhotos.visitId, visit.id))
+      .orderBy(asc(caseVisitPhotos.id));
     c.header("Cache-Control", "no-store");
     return c.json({
       visit: {
@@ -330,6 +347,7 @@ export const casesRoutes = router()
         noVisitReason: borrower!.noVisitReason,
       },
       past: past.filter((p) => p.id !== visit.id),
+      photos,
       rules,
       can: {
         start: mine && visit.status === "scheduled",
@@ -365,6 +383,7 @@ export const casesRoutes = router()
         failReason: text(120),
         at: fix,
         pinHere: z.boolean().default(false),
+        photoReason: text(),
         followUp: z.object({ day, reason: text() }).nullable().default(null),
         promise: z
           .object({ amount: z.number(), day, note: text(1000) })
@@ -384,6 +403,38 @@ export const casesRoutes = router()
     v("json", z.object({ outcome: text(120), failReason: text(120), remark: text(4000), reason: text() })),
     async (c) => c.json(await correctVisit(c.get("user"), c.req.valid("param").id, c.req.valid("json"))),
   )
+
+  .post(
+    "/visits/:id/photos",
+    v("param", idParam),
+    bodyLimit({
+      maxSize: PHOTO_MAX_BYTES + 64 * 1024,
+      onError: () => {
+        throw new AppError(413, "That photo is too large.");
+      },
+    }),
+    async (c) => {
+      const photo = (await c.req.formData()).get("photo");
+      if (!(photo instanceof File) || !photo.size) throw badRequest("Take the photo again.");
+      const bytes = new Uint8Array(await photo.arrayBuffer());
+      return c.json(await addVisitPhoto(c.get("user"), c.req.valid("param").id, bytes));
+    },
+  )
+  .get("/visits/:id/photos/:photoId", v("param", photoParam), async (c) => {
+    const { id, photoId } = c.req.valid("param");
+    const row = await visitPhoto(c.get("user"), id, photoId);
+    return new Response(storage.file(visitPhotoKey(row.storedName)), {
+      headers: {
+        "Content-Type": row.mimeType,
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
+      },
+    });
+  })
+  .delete("/visits/:id/photos/:photoId", v("param", photoParam), async (c) => {
+    const { id, photoId } = c.req.valid("param");
+    return c.json(await dropVisitPhoto(c.get("user"), id, photoId));
+  })
 
   // ---- follow-ups ----
   .get(
@@ -652,6 +703,12 @@ export const casesRoutes = router()
       ]);
     const name = (uid: number | null) => people.find((p) => p.id === uid)?.name ?? null;
     const values = flatten(row, borrower!);
+    const photoCounts = await db
+      .select({ visitId: caseVisitPhotos.visitId, n: countInt() })
+      .from(caseVisitPhotos)
+      .innerJoin(caseVisits, eq(caseVisits.id, caseVisitPhotos.visitId))
+      .where(eq(caseVisits.caseId, caseId))
+      .groupBy(caseVisitPhotos.visitId);
     c.header("Cache-Control", "no-store");
     return c.json({
       case: {
@@ -679,7 +736,11 @@ export const casesRoutes = router()
       },
       // The whole account number is for the people who manage the case.
       values: { ...values, loanAccount: can.manage ? values.loanAccount : maskAccount(row.loanAccount) },
-      visits: visits.map((x) => ({ ...x, assigneeName: name(x.assigneeId) })),
+      visits: visits.map((x) => ({
+        ...x,
+        assigneeName: name(x.assigneeId),
+        photos: photoCounts.find((n) => n.visitId === x.id)?.n ?? 0,
+      })),
       payments: payments.map((p) => ({ ...p, byName: name(p.createdBy), decidedByName: name(p.decidedBy) })),
       followUps: followUps.map((f) => ({ ...f, ownerName: name(f.ownerId) })),
       events,

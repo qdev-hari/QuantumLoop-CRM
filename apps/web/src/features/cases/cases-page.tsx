@@ -27,6 +27,7 @@ import { errorMessage } from "@/lib/api";
 import { can, oversees, useMe } from "@/lib/auth";
 import { useNames, useSetup } from "@/lib/setup";
 import { cn, formatMoney, plural } from "@/lib/utils";
+import { AddVisit } from "./add-visit";
 import { doneFollowUpAsk, moveFollowUpAsk, PlaceBadge, shortDay, VisitStatus, whenText } from "./bits";
 import { ImportCases } from "./import-cases";
 import {
@@ -52,23 +53,30 @@ export function CasesPage() {
   const tab = search.tab ?? (others ? "cases" : "visits");
   const { data: due } = useQuery(followUpsQuery("due"));
   const [importing, setImporting] = useState(false);
+  const adding = (add: boolean) =>
+    navigate({ search: (s) => ({ ...s, add: add || undefined }), replace: true });
   return (
     <>
       <PageHeader
         title={names.Many}
         actions={
-          manages && (
-            <>
-              <Button variant="secondary" onClick={() => setImporting(true)}>
-                <Upload /> Import
-              </Button>
-              <Button asChild>
-                <Link to="/cases/add">
-                  <Plus /> Add {names.one}
-                </Link>
-              </Button>
-            </>
-          )
+          <>
+            <Button variant={manages ? "secondary" : "primary"} onClick={() => adding(true)}>
+              <MapPin /> Add visit
+            </Button>
+            {manages && (
+              <>
+                <Button variant="secondary" onClick={() => setImporting(true)}>
+                  <Upload /> Import
+                </Button>
+                <Button asChild>
+                  <Link to="/cases/add">
+                    <Plus /> Add {names.one}
+                  </Link>
+                </Button>
+              </>
+            )}
+          </>
         }
       />
       <Segmented
@@ -86,6 +94,7 @@ export function CasesPage() {
         {tab === "cases" && <CasesTab />}
         {tab === "followups" && <FollowUpsTab others={others} />}
       </div>
+      <AddVisit open={!!search.add} onClose={() => adding(false)} />
       <ImportCases open={importing} onClose={() => setImporting(false)} />
     </>
   );
@@ -266,7 +275,7 @@ function CasesTab() {
   const names = useNames("case");
   const me = useMe();
   const config = useSetup("case");
-  const { tab: _t, ...filters } = search;
+  const { tab: _t, add: _a, ...filters } = search;
   const { data, error, refetch, isPlaceholderData } = useQuery(casesQuery(filters));
   const { data: options } = useQuery(caseOptionsQuery);
   const set = (patch: Partial<CaseFilters>) =>

@@ -4,6 +4,7 @@
 import {
   caseNumber,
   checkPlace,
+  MAX_VISIT_PHOTOS,
   metresLabel,
   offered,
   optionLabel,
@@ -12,16 +13,26 @@ import {
   type VisitRules,
 } from "@crm/shared/records";
 import { addDays, isIsoDate, isTime, longDate, nowTimeIst, todayIst } from "@crm/shared/time";
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, count, eq, inArray, ne } from "drizzle-orm";
 import type { Tx } from "../../db/client";
-import { borrowers, caseFollowups, casePayments, cases, caseVisits, users } from "../../db/schema";
+import {
+  borrowers,
+  caseFollowups,
+  casePayments,
+  cases,
+  caseVisitPhotos,
+  caseVisits,
+  users,
+} from "../../db/schema";
 import type { CurrentUser } from "../../lib/context";
 import { AppError, badRequest, conflict, forbidden, notFound } from "../../lib/errors";
-import { transaction } from "../../lib/tx";
+import { isJpeg, reencodePhoto, sha256Hex } from "../../lib/images";
+import { storage } from "../../lib/storage";
+import { afterCommit, transaction } from "../../lib/tx";
 import { currentTenant } from "../../tenancy/context";
 import { leaveMap } from "../attendance/service";
 import { caseConfig } from "../customize/service";
-import { assertAssignable, type CaseRow, caseFor, mayOnCase, visibleCase } from "./policy";
+import { assertAssignable, type CaseRow, caseFor, mayOnCase, mayWork, visibleCase } from "./policy";
 import {
   assertOpen,
   changed,
@@ -111,9 +122,30 @@ export async function scheduleVisit(
 ) {
   return transaction(async (tx) => {
     const config = await caseConfig(tx);
-    const row = await caseFor(tx, me, caseId, "cases.manage", true);
+    // Someone working on the case may add a visit of their own; sending anyone else needs the permission.
+    const own = input.assigneeId === me.id && (await mayWork(tx, me, caseId));
+    const row = own
+      ? await visibleCase(tx, me, caseId, true)
+      : await caseFor(tx, me, caseId, "cases.manage", true);
     assertOpen(config, row);
-    const person = await assertAssignable(tx, me, input.assigneeId);
+    const person = own ? me : await assertAssignable(tx, me, input.assigneeId);
+    if (own) {
+      const [same] = await tx
+        .select({ id: caseVisits.id })
+        .from(caseVisits)
+        .where(
+          and(
+            eq(caseVisits.caseId, caseId),
+            eq(caseVisits.assigneeId, me.id),
+            eq(caseVisits.day, input.day),
+            inArray(caseVisits.status, ["scheduled", "started"]),
+          ),
+        );
+      if (same)
+        throw new AppError(409, "You already have a visit for this that day.", undefined, {
+          visitId: same.id,
+        });
+    }
     await assertNotOnLeave(tx, person, input.day);
     const windowReason = checkPlan(input, await visitRules(tx));
     const [borrower] = await tx.select().from(borrowers).where(eq(borrowers.id, row.borrowerId));
@@ -136,9 +168,19 @@ export async function scheduleVisit(
         createdBy: me.id,
       })
       .returning();
-    await record(tx, me, caseId, "Visit Scheduled", `${person.name}, ${when(visit!)}`, {
+    await record(tx, me, caseId, own ? "Visit Added" : "Visit Scheduled", `${person.name}, ${when(visit!)}`, {
       reason: windowReason,
     });
+    if (own)
+      await tell(
+        tx,
+        row.managerId,
+        me,
+        caseId,
+        "case_visit",
+        `${me.name} added a visit for ${caseNumber(caseId)}`,
+        when(visit!),
+      );
     await tell(
       tx,
       input.assigneeId,
@@ -149,7 +191,7 @@ export async function scheduleVisit(
       when(visit!),
     );
     changed();
-    return { id: visit!.id, message: "Visit scheduled." };
+    return { id: visit!.id, message: own ? "Visit added." : "Visit scheduled." };
   });
 }
 
@@ -342,6 +384,8 @@ export type Result = {
   remark: string;
   failReason: string;
   at: Fix | null;
+  /** Why there is no photo, when the company asks for one. */
+  photoReason?: string;
   /** This is the borrower's address: keep the place for the next visit. */
   pinHere: boolean;
   followUp: { day: string; reason: string } | null;
@@ -371,11 +415,22 @@ export async function submitVisit(me: CurrentUser, id: number, r: Result) {
     if (!done && r.failReason === "Other" && !remark)
       throw badRequest("Write what happened.", { remark: "Write what happened." });
 
+    const rules = await visitRules(tx);
+    const [photos] = await tx
+      .select({ n: count() })
+      .from(caseVisitPhotos)
+      .where(eq(caseVisitPhotos.visitId, id));
+    const photoReason = clean(r.photoReason);
+    if (rules.photo && !photos!.n && !photoReason) {
+      const message = "Take a photo, or say why you can't.";
+      throw badRequest(message, { photoReason: message });
+    }
+
     const fix = cleanFix(r.at);
     const [borrower] = await tx.select().from(borrowers).where(eq(borrowers.id, row.borrowerId));
     const pin =
       borrower!.lat !== null && borrower!.lng !== null ? { lat: borrower!.lat, lng: borrower!.lng } : null;
-    const place = checkPlace(fix, pin, (await visitRules(tx)).mismatchMetres);
+    const place = checkPlace(fix, pin, rules.mismatchMetres);
     const outcome = done
       ? optionLabel(config.lists.visitOutcomes, r.outcome)
       : optionLabel(config.lists.failReasons, r.failReason);
@@ -393,6 +448,7 @@ export async function submitVisit(me: CurrentUser, id: number, r: Result) {
         endCheck: place.check,
         endMetres: place.metres,
         clientId: r.clientId || null,
+        photoReason: rules.photo && !photos!.n ? photoReason : null,
       })
       .where(eq(caseVisits.id, id));
     await record(
@@ -400,7 +456,7 @@ export async function submitVisit(me: CurrentUser, id: number, r: Result) {
       me,
       row.id,
       done ? "Visit Completed" : "Visit Unsuccessful",
-      `${outcome}. ${describePlace(place)}`,
+      `${outcome}. ${describePlace(place)}${photos!.n ? `. ${photos!.n} photo${photos!.n === 1 ? "" : "s"}` : ""}`,
     );
     // Only from a clear reading, and never over a place someone already confirmed.
     if (r.pinHere && fix && !pin && place.check === "no_pin") await setPin(tx, me, row, fix, "From a visit");
@@ -426,6 +482,81 @@ export async function submitVisit(me: CurrentUser, id: number, r: Result) {
     );
     changed();
     return { ok: true, message: "Visit submitted." };
+  });
+}
+
+export const visitPhotoKey = (file: string) => `case_visits/${file}`;
+
+/** Their own visit while it is under way: before it there is nothing to show, and after it nothing changes. */
+async function visitInHand(tx: Tx, me: CurrentUser, id: number) {
+  const { visit } = await visitFor(tx, me, id);
+  if (visit.assigneeId !== me.id) throw forbidden("This visit belongs to someone else.");
+  if (visit.status !== "started")
+    throw badRequest(
+      visit.status === "scheduled"
+        ? "Start the visit first."
+        : "This visit is submitted. Its photos stay as they are.",
+    );
+}
+
+export async function addVisitPhoto(me: CurrentUser, id: number, jpeg: Uint8Array) {
+  if (!isJpeg(jpeg)) throw badRequest("Take the photo again.");
+  await transaction((tx) => visitInHand(tx, me, id)); // before spending time on the picture
+  const photo = await reencodePhoto(jpeg); // also removes what the phone wrote into the file
+  const storedName = `${crypto.randomUUID()}${photo.ext}`;
+  await storage.put(visitPhotoKey(storedName), photo.bytes);
+  try {
+    return await transaction(async (tx) => {
+      await visitInHand(tx, me, id); // locks the visit, so two at once cannot pass the limit
+      const [had] = await tx
+        .select({ n: count() })
+        .from(caseVisitPhotos)
+        .where(eq(caseVisitPhotos.visitId, id));
+      if (had!.n >= MAX_VISIT_PHOTOS) throw badRequest(`A visit keeps up to ${MAX_VISIT_PHOTOS} photos.`);
+      const [row] = await tx
+        .insert(caseVisitPhotos)
+        .values({
+          visitId: id,
+          storedName,
+          mimeType: photo.mime,
+          byteSize: photo.bytes.byteLength,
+          sha256: sha256Hex(photo.bytes),
+          takenBy: me.id,
+        })
+        .returning({ id: caseVisitPhotos.id });
+      changed();
+      return { id: row!.id, message: "Photo added." };
+    });
+  } catch (err) {
+    await storage.delete(visitPhotoKey(storedName));
+    throw err;
+  }
+}
+
+export async function dropVisitPhoto(me: CurrentUser, id: number, photoId: number) {
+  return transaction(async (tx) => {
+    await visitInHand(tx, me, id);
+    const [gone] = await tx
+      .delete(caseVisitPhotos)
+      .where(and(eq(caseVisitPhotos.id, photoId), eq(caseVisitPhotos.visitId, id)))
+      .returning();
+    if (!gone) throw notFound("Photo not found.");
+    afterCommit(() => void storage.delete(visitPhotoKey(gone.storedName)));
+    changed();
+    return { ok: true, message: "Photo removed." };
+  });
+}
+
+/** For whoever may open the visit. */
+export async function visitPhoto(me: CurrentUser, id: number, photoId: number) {
+  return transaction(async (tx) => {
+    await visitFor(tx, me, id);
+    const [row] = await tx
+      .select()
+      .from(caseVisitPhotos)
+      .where(and(eq(caseVisitPhotos.id, photoId), eq(caseVisitPhotos.visitId, id)));
+    if (!row || !storage.exists(visitPhotoKey(row.storedName))) throw notFound("Photo not found.");
+    return row;
   });
 }
 

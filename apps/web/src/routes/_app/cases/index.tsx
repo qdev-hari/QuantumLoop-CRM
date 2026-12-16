@@ -8,6 +8,8 @@ const id = z.coerce.number().int().positive().optional().catch(undefined);
 export const Route = createFileRoute("/_app/cases/")({
   validateSearch: z.object({
     tab: z.enum(CASE_TABS).optional().catch(undefined),
+    /** The "Add a visit" form is open. */
+    add: z.boolean().optional().catch(undefined),
     stage: text,
     q: text,
     lender: id,

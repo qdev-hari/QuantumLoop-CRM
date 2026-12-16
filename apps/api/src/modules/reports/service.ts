@@ -79,7 +79,13 @@ const caseFields = {
 async function visits(q: ReportInput): Promise<ReportResult> {
   const config = await caseConfig();
   const rows = await db
-    .select({ ...caseFields, v: caseVisits, person: person.name, casePriority: cases.priority })
+    .select({
+      ...caseFields,
+      v: caseVisits,
+      person: person.name,
+      casePriority: cases.priority,
+      photos: sql<number>`(SELECT count(*)::int FROM case_visit_photos p WHERE p.visit_id = ${outer(caseVisits.id)})`,
+    })
     .from(caseVisits)
     .innerJoin(cases, eq(cases.id, caseVisits.caseId))
     .innerJoin(borrowers, eq(borrowers.id, cases.borrowerId))
@@ -125,6 +131,7 @@ async function visits(q: ReportInput): Promise<ReportResult> {
       { key: "place", label: "Location at start" },
       { key: "metres", label: "Metres away", type: "number" },
       { key: "reason", label: "Reason given" },
+      { key: "photos", label: "Photos", type: "number" },
     ],
     rows: rows.map(({ v, ...r }) => ({
       ...r,
@@ -145,7 +152,9 @@ async function visits(q: ReportInput): Promise<ReportResult> {
         v.startedAt && v.endedAt ? Math.round((v.endedAt.getTime() - v.startedAt.getTime()) / 60_000) : null,
       place: v.startCheck ? PLACE_CHECKS[v.startCheck as PlaceCheck] : null,
       metres: v.startMetres,
-      reason: v.startReason ?? v.windowReason,
+      reason: [v.startReason ?? v.windowReason, v.photoReason && `No photo: ${v.photoReason}`]
+        .filter(Boolean)
+        .join("; "),
     })),
   };
 }

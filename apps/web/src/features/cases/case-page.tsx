@@ -4,7 +4,17 @@ import { findStage, isClosed, movesFrom, offered, optionLabel } from "@crm/share
 import { addDays, todayIst } from "@crm/shared/time";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import { Ban, ChevronLeft, MapPin, Paperclip, Pencil, Plus, Trash2, UserRoundCog } from "lucide-react";
+import {
+  Ban,
+  Camera,
+  ChevronLeft,
+  MapPin,
+  Paperclip,
+  Pencil,
+  Plus,
+  Trash2,
+  UserRoundCog,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/app-shell";
@@ -19,6 +29,7 @@ import { api, call, errorMessage } from "@/lib/api";
 import { queryClient, useOptimistic } from "@/lib/query";
 import { useMover, useNames, useSetup } from "@/lib/setup";
 import { formatDateTime, formatDay, formatMoney } from "@/lib/utils";
+import { AddVisit } from "./add-visit";
 import {
   cancelVisitAsk,
   changeVisitAsk,
@@ -48,6 +59,7 @@ export function CasePage() {
   const priorities = usePriorities();
   const [ask, setAsk] = useState<Ask | null>(null);
   const [editing, setEditing] = useState(false);
+  const [adding, setAdding] = useState(false);
   const { case: c, can } = data;
   const param = { id };
 
@@ -140,6 +152,11 @@ export function CasePage() {
                 <Pencil /> Edit
               </Button>
             )}
+            {can.work && !can.manage && (
+              <Button onClick={() => setAdding(true)}>
+                <MapPin /> Add my visit
+              </Button>
+            )}
             {can.manage && can.open && (
               <Button onClick={plan} disabled={!options}>
                 <MapPin /> Plan visit
@@ -201,6 +218,7 @@ export function CasePage() {
         </div>
       </div>
 
+      <AddVisit open={adding} onClose={() => setAdding(false)} of={c} />
       <AskDialog ask={ask} onClose={() => setAsk(null)} />
       <Dialog open={editing} onOpenChange={setEditing}>
         {editing && (
@@ -318,6 +336,11 @@ function Visits({ detail: { visits, can }, ask }: Part) {
               {v.startReason && <p className="text-[12.5px] text-warning">Their reason: {v.startReason}</p>}
               <div className="mt-1 flex flex-wrap gap-1.5">
                 <PlaceBadge check={v.startCheck} metres={v.startMetres} />
+                {v.photos > 0 && (
+                  <Badge>
+                    <Camera className="size-3.5" /> {v.photos}
+                  </Badge>
+                )}
                 {v.correctedAt && <Badge>Corrected</Badge>}
               </div>
             </div>

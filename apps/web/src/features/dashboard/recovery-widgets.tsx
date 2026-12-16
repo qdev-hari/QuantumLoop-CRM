@@ -2,7 +2,7 @@
 import { shortDate } from "@crm/shared/time";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Panel, PanelHeader, Skeleton, StageBadge } from "@/components/ui/display";
 import { shortDay, VisitStatus } from "@/features/cases/bits";
@@ -36,11 +36,20 @@ function Shell({
         description={description}
         actions={
           tab && (
-            <Button asChild variant="ghost" size="sm">
-              <Link to="/cases" search={{ tab }}>
-                All <ArrowUpRight />
-              </Link>
-            </Button>
+            <>
+              {tab === "visits" && (
+                <Button asChild variant="secondary" size="sm">
+                  <Link to="/cases" search={{ tab: "visits", add: true }}>
+                    <Plus /> Add
+                  </Link>
+                </Button>
+              )}
+              <Button asChild variant="ghost" size="sm">
+                <Link to="/cases" search={{ tab }}>
+                  All <ArrowUpRight />
+                </Link>
+              </Button>
+            </>
           )
         }
       />

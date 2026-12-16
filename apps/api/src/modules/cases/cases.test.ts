@@ -452,6 +452,104 @@ describe("at the door", () => {
   });
 });
 
+describe("a visit of one's own", () => {
+  const add = (who: string, id: number, extra: Record<string, unknown> = {}) =>
+    as(who).post(`/api/cases/${id}/visits`, { assigneeId: p[who]!.id, day: today, ...extra });
+
+  test("field staff add visits for themselves, on their own cases only", async () => {
+    const id = await newCase({ assigneeId: p.Farah!.id });
+    const res = await add("Farah", id);
+    expect(res.status).toBe(200);
+    const { id: visit } = await res.json();
+    expect(await status(start(visit))).toBe(200);
+    // Twice on one day is a slip: they are shown the one they have.
+    const again = await add("Farah", id);
+    expect([again.status, (await again.json()).error.visitId]).toEqual([409, visit]);
+    expect(await status(add("Farah", id, { assigneeId: p.Kiran!.id, day: addDays(today, 1) }))).toBe(400);
+    expect(await status(add("Kiran", id))).toBe(404);
+    expect(await status(add("Audra", id))).toBe(400);
+    const told = await db.select().from(notifications).where(eq(notifications.userId, p.Vani!.id));
+    expect(told.map((t) => t.title)).toContain("Farah added a visit for C-000001");
+    expect((await detail(id)).events.map((e: { event: string }) => e.event)).toContain("Visit Added");
+  });
+
+  test("a pause, a finished case and past days still hold", async () => {
+    const id = await newCase({ assigneeId: p.Farah!.id });
+    expect(await status(add("Farah", id, { day: addDays(today, -1) }))).toBe(400);
+    await as("Vani").json("PUT", `/api/cases/${id}/pause`, { until: addDays(today, 2), reason: "Wedding" });
+    expect(await message(add("Farah", id))).toContain("Wedding");
+  });
+});
+
+describe("photos as proof", () => {
+  const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+  const snap = (visit: number, who = "Farah", bytes: Uint8Array<ArrayBuffer> = JPEG) => {
+    const form = new FormData();
+    form.set("photo", new File([bytes], "visit.jpg"));
+    return as(who).post(`/api/cases/visits/${visit}/photos`, form as never);
+  };
+  const photos = async (visit: number, who = "Vani") =>
+    (await as(who).json("GET", `/api/cases/visits/${visit}`)).photos as Array<{ id: number }>;
+
+  test("only during the visit, only by the person making it, and fixed afterwards", async () => {
+    const id = await newCase({ assigneeId: p.Farah!.id });
+    const visit = await newVisit(id);
+    expect(await status(snap(visit))).toBe(400); // not started
+    await start(visit);
+    expect(await status(snap(visit, "Vani"))).toBe(403);
+    expect(await status(snap(visit, "Kiran"))).toBe(404);
+    expect(await status(snap(visit, "Farah", new TextEncoder().encode("<svg>")))).toBe(400);
+    expect(await status(snap(visit))).toBe(200);
+    expect(await status(snap(visit))).toBe(200);
+    const [first, second] = await photos(visit);
+    const path = (photo: number) => `/api/cases/visits/${visit}/photos/${photo}`;
+    expect(await status(as("Farah").delete(path(first!.id)))).toBe(200);
+    expect(await status(submit(visit))).toBe(200);
+
+    expect(await status(snap(visit))).toBe(400);
+    expect(await status(as("Farah").delete(path(second!.id)))).toBe(400);
+    const seen = await as("Vani").get(path(second!.id));
+    expect([seen.status, seen.headers.get("cache-control")]).toEqual([200, "private, no-store"]);
+    for (const who of ["Kiran", "Sana", "Feroz"])
+      expect(await status(as(who).get(path(second!.id)))).toBe(404);
+    const d = await detail(id);
+    expect(d.visits[0].photos).toBe(1);
+    expect(d.events.find((e: { event: string }) => e.event === "Visit Completed").detail).toContain(
+      "1 photo",
+    );
+  }, 30_000);
+
+  test("another visit's number does not open the photo", async () => {
+    const mine = await newVisit(await newCase({ assigneeId: p.Farah!.id }));
+    await start(mine);
+    await snap(mine);
+    const [photo] = await photos(mine);
+    const other = await newVisit(await newCase({ assigneeId: p.Kiran!.id }), { assigneeId: p.Kiran!.id });
+    expect(await status(as("Kiran").get(`/api/cases/visits/${other}/photos/${photo!.id}`))).toBe(404);
+  }, 30_000);
+
+  test("when the company asks for one, a missing photo needs a reason", async () => {
+    await as("Boss").json("PUT", "/api/cases/rules", {
+      windowFrom: "08:00",
+      windowTo: "19:00",
+      mismatchMetres: 200,
+      noticeDays: 0,
+      photo: true,
+    });
+    const id = await newCase({ assigneeId: p.Farah!.id });
+    const visit = await newVisit(id);
+    await start(visit);
+    expect(await message(submit(visit))).toContain("Take a photo");
+    expect(await status(submit(visit, { photoReason: "The family asked me not to" }))).toBe(200);
+    const [row] = await db.select().from(caseVisits).where(eq(caseVisits.id, visit));
+    expect(row!.photoReason).toBe("The family asked me not to");
+    const next = await newVisit(id);
+    await start(next);
+    await snap(next);
+    expect(await status(submit(next))).toBe(200);
+  }, 30_000);
+});
+
 describe("money is only written down (UAT-09)", () => {
   test("a reported payment waits for someone else to verify it", async () => {
     const id = await newCase({ assigneeId: p.Farah!.id });

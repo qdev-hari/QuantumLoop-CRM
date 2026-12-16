@@ -6,7 +6,7 @@ import { useState } from "react";
 import { type Ask, AskDialog } from "@/components/ui/ask";
 import { Button } from "@/components/ui/button";
 import { Badge, Panel, PanelHeader, Skeleton } from "@/components/ui/display";
-import { Field, FormGrid, Input } from "@/components/ui/field";
+import { Checkbox, Field, FormGrid, Input } from "@/components/ui/field";
 import { caseOptionsQuery } from "@/features/cases/queries";
 import { api, call } from "@/lib/api";
 import { useOptimistic } from "@/lib/query";
@@ -102,11 +102,12 @@ function Rules({ saved }: { saved: VisitRules }) {
     mismatchMetres: String(saved.mismatchMetres),
     noticeDays: String(saved.noticeDays),
   });
+  const [photo, setPhoto] = useState(saved.photo);
   const save = useOptimistic({
     mutationFn: () =>
       call(
         api.cases.rules.$put({
-          json: { ...r, mismatchMetres: Number(r.mismatchMetres), noticeDays: Number(r.noticeDays) },
+          json: { ...r, mismatchMetres: Number(r.mismatchMetres), noticeDays: Number(r.noticeDays), photo },
         }),
       ),
     invalidate: [["cases"]],
@@ -141,6 +142,11 @@ function Rules({ saved }: { saved: VisitRules }) {
           {input("mismatchMetres", "Away from the address after (metres)", "Compared with the saved place.")}
           {input("noticeDays", "Days' notice before the first visit", "0 turns this off.")}
         </FormGrid>
+        <Checkbox
+          label="Ask for a photo at every visit"
+          checked={photo}
+          onChange={(e) => setPhoto(e.target.checked)}
+        />
         <div className="flex justify-end">
           <Button type="submit" loading={save.isPending}>
             Save rules

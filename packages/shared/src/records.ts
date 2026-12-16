@@ -758,12 +758,17 @@ export type VisitRules = {
   mismatchMetres: number;
   /** Days before the first visit that the borrower must have been told about the agency; 0: not checked. */
   noticeDays: number;
+  /** Ask for a photo before a visit is submitted. Without one the person says why. */
+  photo: boolean;
 };
+/** The most photos one visit keeps. */
+export const MAX_VISIT_PHOTOS = 6;
 export const DEFAULT_VISIT_RULES: VisitRules = {
   windowFrom: "08:00",
   windowTo: "19:00",
   mismatchMetres: 200,
   noticeDays: 0,
+  photo: false,
 };
 /** A reading vaguer than this says little about where someone is. */
 export const WEAK_GPS_METRES = 100;

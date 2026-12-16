@@ -1,6 +1,6 @@
 // A visit on the phone of the person making it: where to go, start on arrival, then what happened. What
 // they type stays on the phone until it has been sent, so a lost connection costs nothing.
-import { metresLabel, offered, optionLabel } from "@crm/shared/records";
+import { MAX_VISIT_PHOTOS, metresLabel, offered, optionLabel } from "@crm/shared/records";
 import { addDays, todayIst } from "@crm/shared/time";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
@@ -39,6 +39,7 @@ import {
   whenText,
 } from "./bits";
 import { caseOptionsQuery, type VisitDetail, visitQuery } from "./queries";
+import { TakePhotos, VisitPhotos } from "./visit-photos";
 
 const refresh = () => queryClient.invalidateQueries({ queryKey: ["cases"] });
 
@@ -171,6 +172,13 @@ export function VisitPage() {
           </div>
         </Panel>
 
+        {v.status === "scheduled" && !can.start && (
+          <p className="rounded-control bg-accent-soft px-3 py-2.5 text-[13.5px]">
+            {v.assigneeName ? `${v.assigneeName} makes this visit` : "Nobody has this visit yet"}, so only
+            they can fetch the location, add photos and submit it. To go yourself, add a visit of your own
+            from the Visits tab.
+          </p>
+        )}
         {can.start && <StartPanel detail={data} />}
         {can.submit && <ResultForm key={v.id} detail={data} />}
 
@@ -200,14 +208,18 @@ export function VisitPage() {
                 <div className="flex flex-wrap items-center gap-2 text-[13px] text-soft">
                   Started {formatDateTime(v.startedAt)}{" "}
                   <PlaceBadge check={v.startCheck} metres={v.startMetres} />
+                  <MapLink lat={v.startLat} lng={v.startLng} />
                 </div>
               )}
               {v.startReason && <p className="text-[13px] text-warning">Reason given: {v.startReason}</p>}
               {v.endedAt && (
                 <div className="flex flex-wrap items-center gap-2 text-[13px] text-soft">
                   Submitted {formatDateTime(v.endedAt)} <PlaceBadge check={v.endCheck} metres={v.endMetres} />
+                  <MapLink lat={v.endLat} lng={v.endLng} />
                 </div>
               )}
+              {v.photoReason && <p className="text-[13px] text-warning">No photo: {v.photoReason}</p>}
+              <VisitPhotos visitId={v.id} photos={data.photos} />
               {v.correctedAt && (
                 <p className="text-[13px] text-soft">
                   Corrected by {v.correctedByName} on {formatDateTime(v.correctedAt)}
@@ -238,6 +250,21 @@ export function VisitPage() {
       </div>
       <AskDialog ask={ask} onClose={() => setAsk(null)} />
     </div>
+  );
+}
+
+/** Where the phone said it was. */
+function MapLink({ lat, lng }: { lat: number | null; lng: number | null }) {
+  if (lat === null || lng === null) return null;
+  return (
+    <a
+      href={mapsLink({ lat, lng })}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex items-center gap-1 font-semibold text-link hover:underline"
+    >
+      <MapPin className="size-3.5" aria-hidden /> Show on map
+    </a>
   );
 }
 
@@ -347,6 +374,7 @@ const BLANK = {
   failReason: "",
   remark: "",
   pinHere: false,
+  photoReason: "",
   followUp: false,
   followUpDay: "",
   followUpReason: "",
@@ -363,7 +391,7 @@ type Draft = typeof BLANK;
 
 const amount = (s: string) => Number(s.replace(/[₹,\s]/g, "")) || 0;
 
-function ResultForm({ detail: { visit: v, borrower: b } }: { detail: VisitDetail }) {
+function ResultForm({ detail: { visit: v, borrower: b, photos, rules } }: { detail: VisitDetail }) {
   const me = useMe();
   const key = `visit-draft-${me.id}-${v.id}`;
   const { lists } = useSetup("case");
@@ -395,6 +423,7 @@ function ResultForm({ detail: { visit: v, borrower: b } }: { detail: VisitDetail
   }, [f, key]);
 
   const done = f.status === "completed";
+  const noPhoto = rules.photo && !photos.length;
   const submit = async () => {
     const found: Record<string, string> = {};
     if (done && !f.outcome) found.outcome = "Choose the outcome.";
@@ -403,6 +432,7 @@ function ResultForm({ detail: { visit: v, borrower: b } }: { detail: VisitDetail
     if (f.followUp && !f.followUpReason.trim()) found.followUpReason = "Say what to follow up on.";
     if (done && f.promise && !amount(f.promiseAmount)) found.promiseAmount = "Enter the amount.";
     if (done && f.paid && !amount(f.paidAmount)) found.paidAmount = "Enter the amount.";
+    if (noPhoto && !f.photoReason.trim()) found.photoReason = "Take a photo, or say why you can't.";
     setErrors(found);
     if (Object.keys(found).length) {
       window.setTimeout(
@@ -424,6 +454,7 @@ function ResultForm({ detail: { visit: v, borrower: b } }: { detail: VisitDetail
             remark: f.remark,
             at: gps.fix,
             pinHere: f.pinHere && !!gps.fix,
+            photoReason: f.photoReason,
             followUp: f.followUp ? { day: f.followUpDay, reason: f.followUpReason } : null,
             promise: done && f.promise ? { amount: amount(f.promiseAmount), day: f.promiseDay } : null,
             paid:
@@ -572,6 +603,18 @@ function ResultForm({ detail: { visit: v, borrower: b } }: { detail: VisitDetail
             {input("followUpReason", "What to do", "text", true)}
           </FormGrid>
         )}
+
+        <div className="grid gap-2">
+          <p className="text-[13px] font-semibold text-soft">
+            Photos{rules.photo ? "" : " (optional)"}
+            <span className="font-normal text-faint">
+              {" "}
+              · up to {MAX_VISIT_PHOTOS}, straight from the camera
+            </span>
+          </p>
+          <TakePhotos visitId={v.id} photos={photos} required={rules.photo} />
+          {noPhoto && input("photoReason", "Can't take one? Say why")}
+        </div>
 
         <div className="grid gap-2 border-t border-line pt-4">
           <p className="text-[13px] font-semibold text-soft">Location as you leave</p>
