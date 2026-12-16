@@ -79,7 +79,7 @@ setUnauthorizedHandler(() => {
     old ? { ...old, user: null } : old,
   );
   const path = window.location.pathname;
-  if (!["/login", "/setup", "/admin-login"].includes(path)) {
+  if (!["/login", "/setup", "/admin-login", "/choose-password"].includes(path)) {
     router.navigate({ to: "/login", search: { next: path + window.location.search } });
   }
 });

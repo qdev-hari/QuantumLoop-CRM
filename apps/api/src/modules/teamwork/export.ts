@@ -1,8 +1,10 @@
 // Hours per person and project over a date range, as an Excel workbook.
+import type { Ids } from "../../lib/scope";
+import { currentTenant } from "../../tenancy/context";
 import { dayBounds, projectReport, timeByTask } from "./service";
 
-export async function hoursWorkbook(from: string, to: string, now = new Date()) {
-  const report = await projectReport(null, from, to, now);
+export async function hoursWorkbook(from: string, to: string, now = new Date(), only: Ids = null) {
+  const report = await projectReport(null, from, to, now, only);
   // One query over the whole range for the person × project table.
   const rows = await timeByTask(dayBounds(from).start, dayBounds(to).end, now);
   const projectNames = report.projects.map((p) => p.name);
@@ -15,7 +17,7 @@ export async function hoursWorkbook(from: string, to: string, now = new Date()) 
 
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
-  wb.creator = "QuantumLoop CRM";
+  wb.creator = currentTenant().name;
   const ws = wb.addWorksheet("Hours by project", { views: [{ state: "frozen", xSplit: 1, ySplit: 1 }] });
   ws.addRow(["Name", ...projectNames, "Total hours"]);
   ws.getRow(1).font = { bold: true };

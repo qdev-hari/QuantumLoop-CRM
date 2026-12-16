@@ -26,6 +26,29 @@ Locally: `http://localhost:5173` is the first company, `http://<name>.localhost:
 `http://admin.localhost:5173` the super admin site (`bun run create-admin you@example.com "Your Name"` in
 `apps/api` prints the first setup link).
 
+## Who sees whom
+
+A role has modules, a **reach** (own, team, branch, region, everyone) and **permissions**
+(`packages/shared/src/access.ts`). What a person's roles add up to is `user.grants`, kept per module:
+seeing everyone's attendance never widens their view of leads.
+
+- `user.role === "manager"` and `managerOnly` mean the Manager level: the whole company. Someone whose role
+  only reaches a branch is **not** a manager there, so a new manager-only feature is closed to them until you
+  open it on purpose.
+- To open one: `overseesIn(module)` or `requirePermission(key)` on the route, **and** limit the result with
+  `seenIn(user, module)` / `allowedFor(user, permission)` from `lib/scope.ts`. The first says they may do it
+  for somebody; only the second says for whom. `null` means everyone.
+- Something out of reach answers 404, the same as something that does not exist.
+- Nobody manages someone with a stronger role, or gives a role stronger than their own
+  (`modules/users/manage.ts`, `roleWithin`).
+- Someone in a branch no longer sees other branches' loose tasks or Team Work board. Companies without
+  branches are unaffected.
+- Log changes with `logActivity(..., changesIn(old, set))` so the log keeps before and after, and a reason
+  where one is asked for. The database refuses to change or delete log rows.
+- `modules/users/access.test.ts` has two regions, three branches and every template role. Add to it.
+- In raw SQL (the `sql` template), write `"users"."id"` in full. Drizzle shortens `${users.id}` to `"id"` in a
+  query on one table, which inside a subquery quietly means another table's id.
+
 ## Ground rules
 
 - **Git:** work on a branch and open a pull request into `main` (see `CONTRIBUTING.md`). Merging to

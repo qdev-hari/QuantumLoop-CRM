@@ -1,4 +1,4 @@
-import { MODULES, type ModuleKey } from "@crm/shared/access";
+import { MODULES, type ModuleKey, type PermissionKey, seesOthers } from "@crm/shared/access";
 import type { Role } from "@crm/shared/enums";
 import { getCookie, setCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
@@ -10,6 +10,9 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
   const token = getCookie(c, SESSION_COOKIE) ?? "";
   const session = await loadSession(token);
   if (!session) throw new AppError(401, "Sign in to continue.");
+  // A password given by someone else is only good for choosing their own.
+  if (session.user.mustChangePassword && c.req.path !== "/api/profiles/me/password")
+    throw new AppError(403, "Choose your own password to continue.");
   c.set("user", session.user);
   c.set("sessionId", session.id);
   if (session.refreshed) setCookie(c, SESSION_COOKIE, token, cookieOptions(session.expiresAt));
@@ -23,7 +26,7 @@ export function requireRole(...roles: Role[]) {
     if (!roles.includes(user.role)) {
       const message =
         roles.length === 1 && roles[0] === "manager"
-          ? "Only Customer Relations Managers can access that."
+          ? "Only managers can access that."
           : "Only managers and Field Sales Executives can access that.";
       throw new AppError(403, message);
     }
@@ -37,6 +40,24 @@ export function requireModule(module: ModuleKey) {
   return createMiddleware<AppEnv>(async (c, next) => {
     if (!c.get("user").modules.includes(module))
       throw new AppError(403, `Your role does not include ${label}. Ask a manager for access.`);
+    await next();
+  });
+}
+
+/** For people whose roles let them see others in this module. Handlers still limit it to whom. */
+export function overseesIn(module: ModuleKey) {
+  return createMiddleware<AppEnv>(async (c, next) => {
+    if (!seesOthers(c.get("user").grants, module))
+      throw new AppError(403, "Your role only includes your own records here.");
+    await next();
+  });
+}
+
+/** For people with this permission. Handlers still limit it to the people they reach. */
+export function requirePermission(permission: PermissionKey) {
+  return createMiddleware<AppEnv>(async (c, next) => {
+    if (!c.get("user").grants.can[permission])
+      throw new AppError(403, "Your role does not allow that. Ask a manager for access.");
     await next();
   });
 }

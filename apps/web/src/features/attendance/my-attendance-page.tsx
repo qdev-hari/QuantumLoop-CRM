@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Panel, PanelHeader, Skeleton } from "@/components/ui/display";
 import { Segmented } from "@/components/ui/segmented";
 import { api, call } from "@/lib/api";
-import { useMe } from "@/lib/auth";
+import { oversees, useMe } from "@/lib/auth";
 import { useOptimistic } from "@/lib/query";
 import { formatDay } from "@/lib/utils";
 import { AttendanceCalendar, MonthNav, StatusBadge, Totals } from "./bits";
@@ -196,7 +196,7 @@ export function MyAttendancePage() {
         title="Attendance"
         subtitle="Your punches and this month's record · India Standard Time"
         actions={
-          me.role === "manager" && (
+          oversees(me, "attendance") && (
             <Button asChild variant="secondary">
               <Link to="/attendance/team">
                 <Users aria-hidden />

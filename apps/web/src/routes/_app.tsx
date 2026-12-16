@@ -13,6 +13,7 @@ export const Route = createFileRoute("/_app")({
     const me = await context.queryClient.ensureQueryData(meQuery);
     if (me.setupNeeded) throw redirect({ to: "/setup" });
     if (!me.user) throw redirect({ to: "/login", search: { next: location.href } });
+    if (me.user.mustChangePassword) throw redirect({ to: "/choose-password" });
     const needed = moduleForPath(location.pathname);
     if (needed && !me.user.modules.includes(needed)) {
       // Not part of their roles: send them to the first page that is, or to their profile.

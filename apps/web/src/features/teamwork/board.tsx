@@ -9,7 +9,7 @@ import { Avatar, Badge, EmptyState, Panel, PanelHeader, Skeleton } from "@/compo
 import { Input, Select } from "@/components/ui/field";
 import { Segmented } from "@/components/ui/segmented";
 import { api, call } from "@/lib/api";
-import { useMe } from "@/lib/auth";
+import { oversees, useMe } from "@/lib/auth";
 import { useOptimistic } from "@/lib/query";
 import { cn } from "@/lib/utils";
 import { type BoardPerson, boardQuery, hours, statusQuery } from "./queries";
@@ -141,7 +141,7 @@ function PersonCard({ p }: { p: BoardPerson }) {
         {p.idle && <Badge tone="warning">Idle</Badge>}
       </div>
       <WorkingLine p={p} />
-      {(me.role === "manager" || me.id === p.id) && (
+      {(oversees(me, "team_work") || me.id === p.id) && (
         <Link
           to="/team-work"
           search={{ tab: "day", user: p.id }}

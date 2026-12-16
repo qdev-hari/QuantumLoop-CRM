@@ -193,6 +193,17 @@ describe("holidays and working days", () => {
 });
 
 describe("manager views", () => {
+  test("only people whose own roles include Attendance are on the list", async () => {
+    const boss = await makeUser("manager");
+    const away = await makeUser("telecaller");
+    const make = (name: string, modules: string[]) =>
+      client(boss).json("POST", "/api/roles", { name, level: "telecaller", modules });
+    const { role } = await make("No attendance", ["chat"]);
+    await client(boss).json("PUT", `/api/roles/users/${away.id}`, { roleIds: [role.id] });
+    const { people } = await client(boss).json("GET", "/api/attendance/team");
+    expect(people.map((p: { id: number }) => p.id)).toEqual([boss.id]);
+  });
+
   test("team today, register with totals, and correcting a missed punch-out", async () => {
     const boss = await person("manager");
     const me = await person();
@@ -216,6 +227,7 @@ describe("manager views", () => {
     await client(boss).json("PATCH", `/api/attendance/days/${missed.id}`, {
       punchIn: "09:30",
       punchOut: "18:15",
+      reason: "Forgot to punch out",
     });
     const fixed = await statusOn(me, yesterday(), boss);
     expect(fixed.record).toMatchObject({ minutes: 525, missedPunchOut: false, corrected: true });

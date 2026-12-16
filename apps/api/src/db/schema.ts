@@ -1,6 +1,7 @@
 // Postgres schema for QuantumLoop CRM v2. Table and column names follow the Flask SQLite
 // schema (app.py L184-653, L4128-4270, L5707-5724) so the import stays mechanical. Type changes
 // follow PLAN section 5.2.
+import { REACHES } from "@crm/shared/access";
 import { PROJECT_STATUSES, ROLES, STAGES, TASK_STATUSES, VISIT_STATUSES } from "@crm/shared/enums";
 import { type SQL, sql } from "drizzle-orm";
 import {
@@ -11,6 +12,7 @@ import {
   doublePrecision,
   index,
   integer,
+  jsonb,
   numeric,
   pgTable,
   primaryKey,
@@ -59,6 +61,16 @@ export const users = pgTable(
     emergencyPhone: text("emergency_phone"),
     // Set when a manager deactivates the account: no sign-in, but everything they did is kept.
     deactivatedAt: ts("deactivated_at"),
+    // "suspended" when they are expected back; otherwise they left.
+    inactiveKind: text("inactive_kind"),
+    // Where they work. Reach by branch, region and team comes from these (lib/scope.ts).
+    branchId: integer("branch_id").references((): AnyPgColumn => branches.id, { onDelete: "set null" }),
+    reportsTo: integer("reports_to").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+    territory: text("territory"),
+    // Sign-in with employee ID, phone or email and a password, for people without a Google account.
+    passwordHash: text("password_hash"),
+    passwordSetAt: ts("password_set_at"),
+    mustChangePassword: boolean("must_change_password").notNull().default(false),
     // When their last live connection closed (shown as "last seen").
     lastSeenAt: ts("last_seen_at"),
   },
@@ -70,8 +82,39 @@ export const users = pgTable(
     uniqueIndex("users_google_sub")
       .on(t.googleSub)
       .where(sql`${t.googleSub} IS NOT NULL AND btrim(${t.googleSub}) <> ''`),
+    index("users_branch").on(t.branchId),
+    index("users_reports_to").on(t.reportsTo),
     check("users_role_check", inList(t.role, ROLES)),
   ],
+);
+
+export const branches = pgTable(
+  "branches",
+  {
+    id: id(),
+    name: text("name").notNull(),
+    /** Branches with the same region belong together. */
+    region: text("region").notNull().default(""),
+    address: text("address").notNull().default(""),
+    // A closed branch keeps its history but takes nobody new.
+    closedAt: ts("closed_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("branches_name_lower").on(sql`lower(${t.name})`)],
+);
+
+/** Branches a person looks after besides their own. */
+export const userBranches = pgTable(
+  "user_branches",
+  {
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    branchId: integer("branch_id")
+      .notNull()
+      .references(() => branches.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.branchId] })],
 );
 
 // Access control (packages/shared/src/access.ts). A role is a set of modules plus a level;
@@ -86,6 +129,10 @@ export const roles = pgTable(
     description: text("description").notNull().default(""),
     level: text("level").notNull(),
     modules: text("modules").array().notNull(),
+    // Whose records the role opens and what it may do for them. Ignored at the manager level,
+    // which reaches everyone and may do everything.
+    reach: text("reach").notNull().default("own"),
+    permissions: text("permissions").array().notNull().default(sql`'{}'::text[]`),
     isPreset: boolean("is_preset").notNull().default(false),
     createdAt: createdAt(),
   },
@@ -93,6 +140,7 @@ export const roles = pgTable(
     unique("roles_key").on(t.key),
     uniqueIndex("roles_name_lower").on(sql`lower(${t.name})`),
     check("roles_level_check", inList(t.level, ROLES)),
+    check("roles_reach_check", inList(t.reach, REACHES)),
   ],
 );
 
@@ -120,6 +168,8 @@ export const sessions = pgTable(
     lastSeenAt: ts("last_seen_at").notNull().defaultNow(),
     expiresAt: ts("expires_at").notNull(),
     userAgent: text("user_agent"),
+    // Password sign-ins end sooner than LOGIN_SESSION_DAYS.
+    days: integer("days"),
   },
   (t) => [index("sessions_user").on(t.userId), index("sessions_expires").on(t.expiresAt)],
 );
@@ -304,6 +354,10 @@ export const activityLogs = pgTable(
     entityId: integer("entity_id"),
     entityLabel: text("entity_label"),
     details: text("details"),
+    // The changed fields, as they were and as they became, and why.
+    before: jsonb("before").$type<Record<string, unknown>>(),
+    after: jsonb("after").$type<Record<string, unknown>>(),
+    reason: text("reason"),
     createdAt: createdAt(),
   },
   (t) => [

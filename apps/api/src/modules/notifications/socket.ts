@@ -15,6 +15,7 @@ export async function liveSocketHandler(c: Context) {
   const tenant = currentTenant();
   const originOk = sameSite(c.req.header("origin") ?? "", requestHost(c));
   const session = originOk ? await loadSession(getCookie(c, SESSION_COOKIE) ?? "") : null;
+  const blocked = session?.user.mustChangePassword;
   const full = socketCount() >= env.REALTIME_MAX_SOCKETS;
   let socket: LiveSocket | null = null;
 
@@ -25,7 +26,7 @@ export async function liveSocketHandler(c: Context) {
 
   return {
     onOpen(_evt: Event, ws: WSContext) {
-      if (!session) return ws.close(1008, "Sign in required");
+      if (!session || blocked) return ws.close(1008, "Sign in required");
       if (full) return ws.close(1013, "Try again later");
       socket = { send: (d) => ws.send(d), close: (code, reason) => ws.close(code, reason) };
       const live = socket;

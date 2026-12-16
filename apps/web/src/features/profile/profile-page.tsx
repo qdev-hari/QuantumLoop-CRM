@@ -16,6 +16,7 @@ import { DIRECTORY_KEY, presenceLabel } from "@/lib/people";
 import { useOptimistic } from "@/lib/query";
 import { formatDateTime, formatDay } from "@/lib/utils";
 import { CalendarPanel } from "./calendar-panel";
+import { PasswordForm } from "./password-form";
 
 const fetchProfile = (id: number) => call(api.profiles[":id"].$get({ param: { id: String(id) } }));
 const fetchSessions = () => call(api.profiles.me.sessions.$get());
@@ -207,6 +208,9 @@ export function ProfilePage({ id }: { id: number }) {
               ["Phone", p.phone],
               ["Birthday", birthdayLabel(p.birthday)],
               ["Joined", p.joinedOn ? formatDay(p.joinedOn) : null],
+              ...(p.branch ? [["Branch", p.region ? `${p.branch}, ${p.region}` : p.branch] as const] : []),
+              ...(p.reportsTo ? [["Reports to", p.reportsTo] as const] : []),
+              ...(p.territory ? [["Territory", p.territory] as const] : []),
             ]}
           />
         </Panel>
@@ -233,6 +237,14 @@ export function ProfilePage({ id }: { id: number }) {
         )}
       </div>
 
+      {mine && p.hasPassword && (
+        <Panel>
+          <PanelHeader title="Password" description="Changing it signs out your other devices." />
+          <div className="max-w-sm p-4">
+            <PasswordForm />
+          </div>
+        </Panel>
+      )}
       {mine && <CalendarPanel />}
       {mine && <Sessions />}
       {editing && <EditDialog profile={p} onClose={() => setEditing(false)} invalidate={keys} />}

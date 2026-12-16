@@ -1,3 +1,4 @@
+import { grantsOf } from "@crm/shared/access";
 import { isActive, NAV, navFor } from "@/components/layout/nav";
 import { cn, formatDay, plural, tagTone, toneOf } from "./utils";
 
@@ -17,10 +18,25 @@ describe("navigation", () => {
       navFor("manager")
         .at(-1)
         ?.items.map((i) => i.to),
-    ).toEqual(["/profile", "/users", "/roles", "/activity-logs"]);
+    ).toEqual(["/profile", "/users", "/branches", "/roles", "/activity-logs"]);
     const fieldSales = navFor("field_sales").flatMap((s) => s.items.map((i) => i.to));
     expect(fieldSales).toContain("/field-visits");
     expect(navFor("telecaller").flatMap((s) => s.items.map((i) => i.to))).not.toContain("/field-visits");
+  });
+
+  test("a branch manager gets the pages for their people, not the company's settings", () => {
+    const role = {
+      level: "telecaller" as const,
+      modules: ["attendance"],
+      reach: "branch",
+      permissions: ["people.manage"],
+    };
+    const menu = (r: typeof role) =>
+      navFor({ role: "telecaller", modules: ["attendance"], grants: grantsOf([r]) }).flatMap((s) =>
+        s.items.map((i) => i.to),
+      );
+    expect(menu(role)).toEqual(["/attendance", "/attendance/team", "/profile", "/users"]);
+    expect(menu({ ...role, reach: "own" })).toEqual(["/attendance", "/profile"]);
   });
 
   test("active item matching", () => {

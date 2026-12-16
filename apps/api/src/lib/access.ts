@@ -1,6 +1,15 @@
-import { isModuleKey, type ModuleKey, presetFor } from "@crm/shared/access";
+import {
+  type Grants,
+  grantsOf,
+  isModuleKey,
+  type ModuleKey,
+  presetFor,
+  type RoleAccess,
+} from "@crm/shared/access";
 import type { Role } from "@crm/shared/enums";
 import { currentTenant } from "../tenancy/context";
+
+export type HeldRole = RoleAccess & { name: string };
 
 /** What someone can open: the union of their roles' modules, within what their company has. */
 export function accessOf(
@@ -16,3 +25,7 @@ export function accessOf(
     roleNames: source.map((r) => r.name),
   };
 }
+
+/** How far their roles reach (packages/shared/src/access.ts). */
+export const heldGrants = (legacy: Role, held: RoleAccess[]): Grants =>
+  grantsOf(held.length ? held : [presetFor(legacy)], currentTenant().modules);

@@ -7,6 +7,7 @@ import type { AppEnv } from "./lib/context";
 import { AppError } from "./lib/errors";
 import { activityRoutes } from "./modules/activity/routes";
 import { attendanceRoutes } from "./modules/attendance/routes";
+import { branchesRoutes } from "./modules/branches/routes";
 import { calendarRoutes } from "./modules/calendar/routes";
 import { syncAfterChanges } from "./modules/calendar/sync";
 import { chatRoutes } from "./modules/chat/routes";
@@ -50,6 +51,7 @@ const protectedApi = new Hono<AppEnv>()
   .use("/chat/*", requireModule("chat"))
   .route("/users", usersRoutes)
   .route("/roles", rolesRoutes)
+  .route("/branches", branchesRoutes)
   .route("/profiles", profileRoutes)
   .route("/calendar", calendarRoutes)
   .route("/dashboard", dashboardRoutes)

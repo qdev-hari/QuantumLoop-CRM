@@ -12,9 +12,10 @@ import { db, type Tx } from "../../db/client";
 import { attendanceDays, attendanceRequests, users } from "../../db/schema";
 import { logActivity } from "../../lib/audit";
 import { badRequest, forbidden, notFound } from "../../lib/errors";
+import { type Ids, within } from "../../lib/scope";
 import { transaction } from "../../lib/tx";
 import { notify } from "../notifications/service";
-import { type Actor, activeManagerIds, changed, hhmm, otherActiveManagers } from "./service";
+import { type Actor, changed, decidersFor, hhmm, mayDecideOwn } from "./service";
 
 type Request = typeof attendanceRequests.$inferSelect;
 
@@ -48,8 +49,7 @@ function describe(r: Pick<Request, "kind" | "day" | "endDay" | "leaveType">) {
 }
 
 async function tellManagers(tx: Tx, person: Actor, r: Request) {
-  for (const id of await activeManagerIds(tx)) {
-    if (id === person.id) continue;
+  for (const id of await decidersFor(person.id, tx)) {
     await notify(tx, {
       userId: id,
       kind: "attendance_request",
@@ -192,13 +192,14 @@ export async function myRequests(userId: number, now = new Date()) {
 }
 
 /** Requests waiting for a manager, oldest first. */
-export async function pendingRequests() {
-  const rows = await db
+export async function pendingRequests(only: Ids = null) {
+  const all = await db
     .select({ r: attendanceRequests, name: users.name })
     .from(attendanceRequests)
     .innerJoin(users, eq(users.id, attendanceRequests.userId))
     .where(eq(attendanceRequests.status, "pending"))
     .orderBy(asc(attendanceRequests.createdAt));
+  const rows = all.filter(({ r }) => within(only, r.userId));
   const days = await Promise.all(
     rows
       .filter(({ r }) => r.kind === "correction")
@@ -229,7 +230,13 @@ export async function pendingRequests() {
   });
 }
 
-export async function decideRequests(manager: Actor, ids: number[], decision: WfhDecision, note: string) {
+export async function decideRequests(
+  manager: Actor,
+  ids: number[],
+  decision: WfhDecision,
+  note: string,
+  only: Ids = null,
+) {
   const unique = [...new Set(ids)];
   if (!unique.length) throw badRequest("Choose the requests to decide.");
   const text = note.trim().slice(0, 500) || null;
@@ -239,8 +246,9 @@ export async function decideRequests(manager: Actor, ids: number[], decision: Wf
       .from(attendanceRequests)
       .where(inArray(attendanceRequests.id, unique))
       .for("update");
-    if (rows.length !== unique.length) throw notFound("Some of those requests no longer exist.");
-    const ownAllowed = (await otherActiveManagers(tx, manager.id)) === 0;
+    if (rows.length !== unique.length || rows.some((r) => !within(only, r.userId)))
+      throw notFound("Some of those requests no longer exist.");
+    const ownAllowed = await mayDecideOwn(tx, manager);
     for (const r of rows) {
       if (r.status !== "pending")
         throw badRequest("Only requests still waiting can be approved or rejected.");
@@ -248,6 +256,9 @@ export async function decideRequests(manager: Actor, ids: number[], decision: Wf
         throw forbidden("Another manager has to decide your own requests.");
     }
     const now = new Date();
+    const names = new Map(
+      (await tx.select({ id: users.id, name: users.name }).from(users)).map((u) => [u.id, u.name]),
+    );
     for (const r of rows) {
       await tx
         .update(attendanceRequests)
@@ -260,8 +271,9 @@ export async function decideRequests(manager: Actor, ids: number[], decision: Wf
         decision === "approved" ? "Approved attendance request" : "Rejected attendance request",
         "attendance",
         r.id,
-        describe(r),
+        `${names.get(r.userId) ?? "Someone"}: ${describe(r)}`,
         text ?? "",
+        { before: { status: "pending" }, after: { status: decision }, reason: text },
       );
       if (r.userId !== manager.id)
         await notify(tx, {
@@ -297,26 +309,25 @@ async function applyCorrection(tx: Tx, manager: Actor, r: Request) {
     .onConflictDoUpdate({ target: [attendanceDays.userId, attendanceDays.day], set: values });
 }
 
-/** How many things wait for a manager: WFH days (not on holidays) and requests. */
-export async function pendingCount(reader: Tx = db) {
-  const [row] = await reader.execute<{ n: number }>(dsql`
-    SELECT
-      (SELECT count(*)::int FROM ${attendanceDays} d
-        WHERE d.mode = 'wfh' AND d.decision IS NULL
-          AND NOT EXISTS (SELECT 1 FROM attendance_holidays h WHERE h.day = d.day))
-      + (SELECT count(*)::int FROM ${attendanceRequests} WHERE status = 'pending') AS n
+/** How many things wait for a decision from someone who reaches `only` (null: everyone). */
+export async function pendingCount(only: Ids = null, reader: Tx = db) {
+  const rows = await reader.execute<{ user_id: number }>(dsql`
+    SELECT d.user_id FROM ${attendanceDays} d
+      WHERE d.mode = 'wfh' AND d.decision IS NULL
+        AND NOT EXISTS (SELECT 1 FROM attendance_holidays h WHERE h.day = d.day)
+    UNION ALL SELECT user_id FROM ${attendanceRequests} WHERE status = 'pending'
   `);
-  return row?.n ?? 0;
+  return rows.filter((r) => within(only, r.user_id)).length;
 }
 
 /** For the dashboard: today's numbers. */
-export async function todaySummary(people: Array<{ status: string }>) {
+export async function todaySummary(people: Array<{ status: string }>, deciding: Ids = null) {
   const count = (...s: string[]) => people.filter((p) => s.includes(p.status)).length;
   return {
     office: count("present"),
     wfh: count("wfh_pending", "wfh_approved"),
     onLeave: count("on_leave", "leave"),
     notIn: count("not_in"),
-    waiting: await pendingCount(),
+    waiting: await pendingCount(deciding),
   };
 }

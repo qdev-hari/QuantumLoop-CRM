@@ -1,5 +1,6 @@
-import { useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, Link, redirect } from "@tanstack/react-router";
+import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
 import { z } from "zod";
 import {
   AuthCard,
@@ -10,6 +11,8 @@ import {
   ShieldCheckIcon,
 } from "@/components/layout/auth-card";
 import { Button } from "@/components/ui/button";
+import { Field, Input } from "@/components/ui/field";
+import { api, call, errorMessage } from "@/lib/api";
 import { meQuery } from "@/lib/auth";
 
 function GoogleMark() {
@@ -53,10 +56,20 @@ function Login() {
     <AuthCard
       eyebrow="Secure CRM access"
       title="Welcome back"
-      subtitle={`Sign in with the Google account approved by your ${data.company.name} manager.`}
+      subtitle={
+        data.passwordEnabled
+          ? `Sign in to ${data.company.name}.`
+          : `Sign in with the Google account approved by your ${data.company.name} manager.`
+      }
       brand={data.company.logo ? undefined : data.company.name}
     >
       {error && <AuthError>{error}</AuthError>}
+      {data.passwordEnabled && (
+        <>
+          <PasswordLogin next={next} />
+          {data.googleEnabled && <AuthDivider>Or</AuthDivider>}
+        </>
+      )}
       {data.googleEnabled ? (
         <>
           <a
@@ -83,7 +96,7 @@ function Login() {
             You’ll stay signed in on this device until you log out.
           </AuthNote>
         </>
-      ) : (
+      ) : data.passwordEnabled ? null : (
         <p className="rounded-control border border-warning/30 bg-warning-soft px-3.5 py-3 text-[13px] font-semibold leading-[1.45] text-warning">
           Google login is waiting for the client ID and client secret to be configured.
         </p>
@@ -104,6 +117,62 @@ function Login() {
       )}
       {data.devLogin && <DevLogin next={next} />}
     </AuthCard>
+  );
+}
+
+/** For people who were given a password instead of using Google. */
+function PasswordLogin({ next }: { next?: string }) {
+  const [login, setLogin] = useState("");
+  const [password, setPassword] = useState("");
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const signIn = useMutation({
+    mutationFn: () => call(api.auth["password-login"].$post({ json: { login, password } })),
+    meta: { silent: true },
+    onSuccess: async () => {
+      await qc.refetchQueries({ queryKey: ["me"] });
+      navigate({ to: next?.startsWith("/") && !next.startsWith("//") ? next : "/" });
+    },
+    onError: () => setPassword(""),
+  });
+  return (
+    <form
+      className="grid gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        signIn.mutate();
+      }}
+    >
+      {signIn.isError && <AuthError>{errorMessage(signIn.error)}</AuthError>}
+      <Field label="Employee ID, phone or email" required>
+        {(p) => (
+          <Input
+            {...p}
+            value={login}
+            onChange={(e) => setLogin(e.target.value)}
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            required
+          />
+        )}
+      </Field>
+      <Field label="Password" hint="Forgotten it? Ask your manager for a new one." required>
+        {(p) => (
+          <Input
+            {...p}
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+            required
+          />
+        )}
+      </Field>
+      <Button type="submit" size="lg" className="h-11 w-full" loading={signIn.isPending}>
+        Sign in
+      </Button>
+    </form>
   );
 }
 

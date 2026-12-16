@@ -6,7 +6,7 @@ import { api } from "./app";
 import { env } from "./env";
 import { startJobs } from "./jobs";
 import { liveSocketHandler } from "./modules/notifications/socket";
-import { ensurePresetRoles } from "./modules/roles/routes";
+import { ensurePresetRoles } from "./modules/roles/service";
 import { platformApi } from "./platform/routes";
 import { tenancy } from "./tenancy/middleware";
 import { adminOrigin, forEachTenant } from "./tenancy/registry";

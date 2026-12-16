@@ -2,9 +2,12 @@
 import { ATTENDANCE_MODES, LEAVE_TYPES, WFH_DECISIONS } from "@crm/shared/attendance";
 import { todayIst } from "@crm/shared/time";
 import { z } from "zod";
-import { managerOnly } from "../../auth/middleware";
+import { managerOnly, overseesIn, requirePermission } from "../../auth/middleware";
+import { db } from "../../db/client";
+import { logActivity } from "../../lib/audit";
 import { router } from "../../lib/context";
 import { forbidden } from "../../lib/errors";
+import { allowedFor, both, seenIn, within } from "../../lib/scope";
 import { idParam, v } from "../../lib/validate";
 import { registerWorkbook } from "./export";
 import {
@@ -46,6 +49,9 @@ const mode = z.object({ mode: z.enum(ATTENDANCE_MODES) });
 const holiday = z.object({ day: z.string().default(""), name: z.string().default("") });
 const thisMonth = () => todayIst().slice(0, 7);
 
+const sees = overseesIn("attendance");
+const decides = requirePermission("attendance.approve");
+
 export const attendanceRoutes = router()
   // ---- everyone: their own attendance ----
   .get("/today", async (c) => c.json(await myToday(c.get("user").id)))
@@ -61,8 +67,8 @@ export const attendanceRoutes = router()
     const user = c.get("user");
     const q = c.req.valid("query");
     const userId = q.userId ?? user.id;
-    if (userId !== user.id && user.role !== "manager")
-      throw forbidden("Only managers can see other people's attendance.");
+    if (userId !== user.id && !within(await seenIn(user, "attendance"), userId))
+      throw forbidden("Only their managers can see other people's attendance.");
     return c.json(await personMonth(userId, q.month ?? thisMonth()));
   })
   .get(
@@ -113,15 +119,22 @@ export const attendanceRoutes = router()
     return c.json({ ok: true, message: "Request cancelled." });
   })
 
-  // ---- managers ----
-  .get("/team", managerOnly, async (c) => c.json(await teamToday()))
-  .get("/approvals", managerOnly, async (c) =>
-    c.json({ items: await pendingApprovals(), requests: await pendingRequests() }),
+  // ---- people who look after others, each limited to whom they reach ----
+  .get("/team", sees, async (c) =>
+    c.json(await teamToday(new Date(), await seenIn(c.get("user"), "attendance"))),
   )
-  .get("/summary", managerOnly, async (c) => c.json(await todaySummary((await teamToday()).people)))
+  .get("/approvals", decides, async (c) => {
+    const only = await allowedFor(c.get("user"), "attendance.approve");
+    return c.json({ items: await pendingApprovals(only), requests: await pendingRequests(only) });
+  })
+  .get("/summary", sees, async (c) => {
+    const me = c.get("user");
+    const team = await teamToday(new Date(), await seenIn(me, "attendance"));
+    return c.json(await todaySummary(team.people, await allowedFor(me, "attendance.approve")));
+  })
   .post(
     "/requests/decide",
-    managerOnly,
+    decides,
     v(
       "json",
       z.object({
@@ -132,23 +145,33 @@ export const attendanceRoutes = router()
     ),
     async (c) => {
       const body = c.req.valid("json");
-      const result = await decideRequests(c.get("user"), body.ids, body.decision, body.note);
+      const result = await decideRequests(
+        c.get("user"),
+        body.ids,
+        body.decision,
+        body.note,
+        await allowedFor(c.get("user"), "attendance.approve"),
+      );
       return c.json({
         ...result,
         message: `${result.decided} ${result.decided === 1 ? "request" : "requests"} ${body.decision}.`,
       });
     },
   )
-  .get("/register.xlsx", managerOnly, v("query", month), async (c) => {
+  .get("/register.xlsx", sees, requirePermission("reports.export"), v("query", month), async (c) => {
+    const me = c.get("user");
     const m = c.req.valid("query").month ?? thisMonth();
-    return c.body(await registerWorkbook(m), 200, {
+    const only = both(await seenIn(me, "attendance"), await allowedFor(me, "reports.export"));
+    const book = await registerWorkbook(m, only);
+    await logActivity(db, me, "Report Exported", "attendance", null, `Attendance register ${m}`);
+    return c.body(book, 200, {
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       "Content-Disposition": `attachment; filename="attendance-${m}.xlsx"`,
     });
   })
   .post(
     "/approvals",
-    managerOnly,
+    decides,
     v(
       "json",
       z.object({
@@ -159,30 +182,48 @@ export const attendanceRoutes = router()
     ),
     async (c) => {
       const body = c.req.valid("json");
-      const result = await decide(c.get("user"), body.ids, body.decision, body.note);
+      const result = await decide(
+        c.get("user"),
+        body.ids,
+        body.decision,
+        body.note,
+        await allowedFor(c.get("user"), "attendance.approve"),
+      );
       return c.json({
         ...result,
         message: `${result.decided} WFH ${result.decided === 1 ? "day" : "days"} ${body.decision}.`,
       });
     },
   )
-  .get("/register", managerOnly, v("query", month), async (c) =>
-    c.json(await register(c.req.valid("query").month ?? thisMonth())),
+  .get("/register", sees, v("query", month), async (c) =>
+    c.json(
+      await register(
+        c.req.valid("query").month ?? thisMonth(),
+        new Date(),
+        await seenIn(c.get("user"), "attendance"),
+      ),
+    ),
   )
   .patch(
     "/days/:id",
-    managerOnly,
+    decides,
     v("param", idParam),
-    v("json", z.object({ punchIn: z.string(), punchOut: z.string().nullish() })),
+    v(
+      "json",
+      z.object({ punchIn: z.string(), punchOut: z.string().nullish(), reason: z.string().default("") }),
+    ),
     async (c) => {
       const body = c.req.valid("json");
-      await correctTimes(c.get("user"), c.req.valid("param").id, {
-        punchIn: body.punchIn,
-        punchOut: body.punchOut ?? null,
-      });
+      await correctTimes(
+        c.get("user"),
+        c.req.valid("param").id,
+        { punchIn: body.punchIn, punchOut: body.punchOut ?? null, reason: body.reason },
+        await allowedFor(c.get("user"), "attendance.approve"),
+      );
       return c.json({ ok: true, message: "Times corrected." });
     },
   )
+  // ---- the whole company: managers ----
   .post("/holidays", managerOnly, v("json", holiday), async (c) =>
     c.json({ holiday: await addHoliday(c.get("user"), c.req.valid("json")), message: "Holiday added." }),
   )

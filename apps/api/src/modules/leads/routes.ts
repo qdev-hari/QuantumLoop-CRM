@@ -286,6 +286,7 @@ export const leadsRoutes = router()
       .leftJoin(followManager, eq(followManager.id, leads.followupManagerId))
       .where(visibleLeads(user))
       .orderBy(desc(leads.createdAt));
+    await logActivity(db, user, "Report Exported", "lead", null, `${rows.length} leads`);
     const head = [
       "company",
       "contact_name",

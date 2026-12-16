@@ -228,7 +228,7 @@ export function Facts({
   items,
   className,
 }: {
-  items: Array<[React.ReactNode, React.ReactNode]>;
+  items: ReadonlyArray<readonly [React.ReactNode, React.ReactNode]>;
   className?: string;
 }) {
   return (

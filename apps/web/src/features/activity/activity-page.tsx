@@ -47,6 +47,46 @@ export const activityQuery = (f: ActivityFilters) =>
 const GRID =
   "lg:grid lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1.6fr)_minmax(0,2fr)] lg:items-center lg:gap-4";
 
+const FIELDS: Record<string, string> = {
+  employeeCode: "Employee ID",
+  reportsTo: "Reports to",
+  alsoBranches: "Also looks after",
+  punchIn: "Punch in",
+  punchOut: "Punch out",
+  joinedOn: "Joined",
+  bloodGroup: "Blood group",
+  emergencyName: "Emergency contact",
+  emergencyPhone: "Emergency phone",
+  dob: "Date of birth",
+};
+const fieldName = (key: string) => FIELDS[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
+function shown(value: unknown) {
+  if (value === null || value === undefined || value === "") return "nothing";
+  if (typeof value === "boolean") return value ? "yes" : "no";
+  if (Array.isArray(value)) return value.length ? value.join(", ") : "nothing";
+  return typeof value === "object" ? JSON.stringify(value) : String(value);
+}
+
+/** What changed, from what to what, and why; or the plain note when nothing was compared. */
+function LogDetail({ entry }: { entry: ActivityPage["items"][number] }) {
+  const after = entry.after as Record<string, unknown> | null;
+  const before = entry.before as Record<string, unknown> | null;
+  if (!after && !entry.reason) return <>{entry.details || "—"}</>;
+  return (
+    <>
+      {after
+        ? Object.keys(after).map((k) => (
+            <span key={k} className="block">
+              {fieldName(k)}: <span className="line-through decoration-1">{shown(before?.[k])}</span> →{" "}
+              <span className="text-ink">{shown(after[k])}</span>
+            </span>
+          ))
+        : entry.details}
+      {entry.reason && <span className="block italic">“{entry.reason}”</span>}
+    </>
+  );
+}
+
 export function ActivityPage() {
   const search = useSearch({ from: "/_app/activity-logs" });
   const navigate = useNavigate({ from: "/activity-logs" });
@@ -65,7 +105,7 @@ export function ActivityPage() {
         title="Activity logs"
         subtitle={
           total === undefined
-            ? "Every login, lead, company, contact and invoice change across the team."
+            ? "Who did what, and when. Nothing here can be edited."
             : `${num.format(total)} ${total === 1 ? "entry" : "entries"}${filtered ? " match these filters" : ""}.`
         }
       />
@@ -147,7 +187,9 @@ export function ActivityPage() {
                       {a.entityType}
                       {a.entityLabel ? ` · ${a.entityLabel}` : ""}
                     </span>
-                    <span className="min-w-0 break-words text-soft">{a.details || "—"}</span>
+                    <span className="min-w-0 break-words text-soft">
+                      <LogDetail entry={a} />
+                    </span>
                   </div>
                   <div className="flex min-w-0 gap-3 lg:hidden">
                     <Avatar name={a.userName ?? "System"} id={a.userId} size="sm" className="mt-0.5" />
@@ -161,7 +203,9 @@ export function ActivityPage() {
                         {a.entityType}
                         {a.entityLabel ? ` · ${a.entityLabel}` : ""}
                       </p>
-                      {a.details && <p className="min-w-0 break-words text-[13px] text-soft">{a.details}</p>}
+                      <div className="min-w-0 break-words text-[13px] text-soft">
+                        <LogDetail entry={a} />
+                      </div>
                       <time dateTime={a.createdAt} className="tabular text-[12px] text-faint">
                         {formatDateTime(a.createdAt)}
                       </time>

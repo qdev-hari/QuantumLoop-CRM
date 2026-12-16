@@ -1,8 +1,11 @@
 // Team Work API (mounted at /api/team-work, behind the Team Work module).
 import { todayIst } from "@crm/shared/time";
 import { z } from "zod";
-import { managerOnly } from "../../auth/middleware";
+import { overseesIn, requirePermission } from "../../auth/middleware";
+import { db } from "../../db/client";
+import { logActivity } from "../../lib/audit";
 import { router } from "../../lib/context";
+import { allowedFor, both, seenIn } from "../../lib/scope";
 import { v } from "../../lib/validate";
 import { hoursWorkbook } from "./export";
 import "./jobs";
@@ -24,6 +27,8 @@ const day = z
   .regex(/^\d{4}-\d{2}-\d{2}$/)
   .optional();
 const range = z.object({ from: day, to: day, projectId: z.coerce.number().int().positive().optional() });
+
+const sees = overseesIn("team_work");
 
 export const teamWorkRoutes = router()
   .get("/board", async (c) => c.json(await board(c.get("user"))))
@@ -71,25 +76,41 @@ export const teamWorkRoutes = router()
     },
   )
 
-  // ---- managers ----
-  .get("/digest", managerOnly, v("query", z.object({ date: day })), async (c) =>
-    c.json(await digest(c.req.valid("query").date ?? todayIst())),
+  // ---- people who look after others ----
+  .get("/digest", sees, v("query", z.object({ date: day })), async (c) =>
+    c.json(
+      await digest(
+        c.req.valid("query").date ?? todayIst(),
+        new Date(),
+        await seenIn(c.get("user"), "team_work"),
+      ),
+    ),
   )
-  .get("/projects", managerOnly, v("query", range), async (c) => {
+  .get("/projects", sees, v("query", range), async (c) => {
     const q = c.req.valid("query");
     const today = todayIst();
     return c.json(
-      await projectReport(q.projectId ?? null, q.from ?? `${today.slice(0, 7)}-01`, q.to ?? today),
+      await projectReport(
+        q.projectId ?? null,
+        q.from ?? `${today.slice(0, 7)}-01`,
+        q.to ?? today,
+        new Date(),
+        await seenIn(c.get("user"), "team_work"),
+      ),
     );
   })
-  .get("/hours.xlsx", managerOnly, v("query", range), async (c) => {
+  .get("/hours.xlsx", sees, requirePermission("reports.export"), v("query", range), async (c) => {
     const q = c.req.valid("query");
     const today = todayIst();
     const from = q.from ?? `${today.slice(0, 7)}-01`;
     const to = q.to ?? today;
-    return c.body(await hoursWorkbook(from, to), 200, {
+    const me = c.get("user");
+    const only = both(await seenIn(me, "team_work"), await allowedFor(me, "reports.export"));
+    const book = await hoursWorkbook(from, to, new Date(), only);
+    await logActivity(db, me, "Report Exported", "team_work", null, `Project hours ${from} to ${to}`);
+    return c.body(book, 200, {
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       "Content-Disposition": `attachment; filename="hours-${from}-to-${to}.xlsx"`,
     });
   })
-  .get("/summary", managerOnly, async (c) => c.json(await workSummary(c.get("user"))));
+  .get("/summary", sees, async (c) => c.json(await workSummary(c.get("user"))));

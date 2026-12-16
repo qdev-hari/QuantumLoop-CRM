@@ -3,12 +3,12 @@ import { Link } from "@tanstack/react-router";
 import { ArrowUpRight } from "lucide-react";
 import { Panel, PanelHeader } from "@/components/ui/display";
 import { api, call } from "@/lib/api";
-import { useMe } from "@/lib/auth";
+import { oversees, useMe } from "@/lib/auth";
 
 /** Managers' dashboard: who is working on what, at a glance. */
 export function TeamWorkToday() {
   const me = useMe();
-  const allowed = me.role === "manager" && me.modules.includes("team_work");
+  const allowed = oversees(me, "team_work");
   const { data } = useQuery({
     queryKey: ["team-work", "summary"],
     queryFn: () => call(api["team-work"].summary.$get()),

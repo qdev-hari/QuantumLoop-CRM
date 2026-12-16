@@ -15,8 +15,11 @@ import {
 } from "../../db/schema";
 import type { CurrentUser } from "../../lib/context";
 import { publish, pushCounts, setCountsProvider } from "../../lib/realtime";
+import { allowedFor } from "../../lib/scope";
 import { afterCommit } from "../../lib/tx";
+import { viewerOf } from "../../lib/viewer";
 import { perTenant } from "../../tenancy/context";
+import { pendingCount } from "../attendance/requests";
 
 export async function liveCounts(
   userId: number,
@@ -30,7 +33,8 @@ export async function liveCounts(
     note_cursor: number;
     reminders: number;
     reminder_first: Date | null;
-    attendance: number;
+    manager: boolean | null;
+    decides: boolean;
   }>(dsql`
     SELECT
       (SELECT count(*)::int FROM ${chatMessages} WHERE recipient_id = ${userId} AND is_read = false)
@@ -47,14 +51,19 @@ export async function liveCounts(
          AND remind_at <= now() AND (snoozed_until IS NULL OR snoozed_until <= now())) AS reminders,
       (SELECT min(remind_at) FROM ${personalReminders} WHERE user_id = ${userId} AND completed = false
          AND remind_at <= now() AND (snoozed_until IS NULL OR snoozed_until <= now())) AS reminder_first,
-      -- Managers: WFH days and attendance requests waiting for a decision.
-      CASE WHEN (SELECT role FROM ${users} WHERE id = ${userId}) = 'manager' THEN
-        (SELECT count(*)::int FROM attendance_days d WHERE d.mode = 'wfh' AND d.decision IS NULL
-           AND NOT EXISTS (SELECT 1 FROM attendance_holidays h WHERE h.day = d.day))
-        + (SELECT count(*)::int FROM attendance_requests WHERE status = 'pending')
-      ELSE 0 END AS attendance
+      -- Whether their roles let them decide attendance; whose is worked out below.
+      (SELECT role = 'manager' FROM ${users} WHERE id = ${userId}) AS manager,
+      EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+        WHERE ur.user_id = ${userId} AND 'attendance.approve' = ANY(r.permissions)) AS decides
   `);
   const r = row!;
+  // WFH days and attendance requests waiting for this person's decision.
+  let attendance = 0;
+  if (r.manager) attendance = await pendingCount();
+  else if (r.decides) {
+    const viewer = await viewerOf(userId);
+    if (viewer) attendance = await pendingCount(await allowedFor(viewer, "attendance.approve"));
+  }
   const first = r.reminder_first ? todayIst(new Date(r.reminder_first)) : null;
   return {
     chat: r.chat,
@@ -63,9 +72,9 @@ export async function liveCounts(
     renewals: r.renewals,
     // "all" deliberately leaves out lead notifications, as in Flask (SPEC 13.3). Attendance items
     // waiting for a manager sit in Workspace, so they count.
-    all: r.chat + r.tasks + r.renewals + r.attendance,
+    all: r.chat + r.tasks + r.renewals + attendance,
     remindersDue: r.reminders,
-    attendance: r.attendance,
+    attendance,
     remindersUrl: r.reminders && first ? `/reminders?day=${first}` : null,
     chatCursor: r.chat_cursor,
     noteCursor: r.note_cursor,

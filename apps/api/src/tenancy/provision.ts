@@ -6,7 +6,7 @@ import { databaseUrl, db } from "../db/client";
 import { controlMigrationsDir, runMigrations } from "../db/migrate";
 import { users } from "../db/schema";
 import { env } from "../env";
-import { ensurePresetRoles, presetRole, setUserRoles } from "../modules/roles/routes";
+import { ensurePresetRoles, presetRole, setUserRoles } from "../modules/roles/service";
 import { runInTenant } from "./context";
 import { control, hostOnly, refreshTenants, toTenant } from "./registry";
 import { tenants } from "./schema";

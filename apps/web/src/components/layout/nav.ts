@@ -1,4 +1,11 @@
-import { type ModuleKey, presetFor } from "@crm/shared/access";
+import {
+  type Grants,
+  grantsOf,
+  type ModuleKey,
+  type PermissionKey,
+  presetFor,
+  seesOthers,
+} from "@crm/shared/access";
 import type { Role } from "@crm/shared/enums";
 import type { Glyph } from "./nav-icons";
 
@@ -8,8 +15,12 @@ export type NavItem = {
   glyph: Glyph;
   /** Shown when the person's roles include this module. */
   module?: ModuleKey;
-  /** Shown only at the Manager level (users and roles administration). */
+  /** Shown only at the Manager level. */
   managerOnly?: boolean;
+  /** Shown to people with this permission. */
+  permission?: PermissionKey;
+  /** Shown to people whose roles show them others in the item's module. */
+  others?: boolean;
   /** Live badge key from LiveCounts */
   badge?: "chat" | "tasks" | "leads" | "renewals" | "remindersDue" | "attendance";
   /** Extra path prefixes that mark this item active */
@@ -60,7 +71,7 @@ export const NAV: NavSection[] = [
         glyph: "users",
         badge: "attendance",
         module: "attendance",
-        managerOnly: true,
+        others: true,
       },
     ],
   },
@@ -100,7 +111,8 @@ export const NAV: NavSection[] = [
     items: [
       // Everyone has a profile, so this section shows for everyone with at least this item.
       { to: "/profile", label: "My profile", glyph: "users" },
-      { to: "/users", label: "Users", glyph: "users", managerOnly: true },
+      { to: "/users", label: "Users", glyph: "users", permission: "people.manage" },
+      { to: "/branches", label: "Branches", glyph: "pin", managerOnly: true },
       { to: "/roles", label: "Roles", glyph: "admin", managerOnly: true },
       { to: "/activity-logs", label: "Activity Logs", glyph: "logs", module: "activity_logs" },
     ],
@@ -108,13 +120,19 @@ export const NAV: NavSection[] = [
 ];
 
 /** Who is looking: their level and the modules their roles switch on. */
-export type Viewer = { role: Role; modules: readonly ModuleKey[] };
+export type Viewer = { role: Role; modules: readonly ModuleKey[]; grants: Grants };
 
 /** The menu for a person. Given just one of the original roles, that role's preset is used. */
 export function navFor(who: Viewer | Role): NavSection[] {
-  const viewer: Viewer = typeof who === "string" ? { role: who, modules: presetFor(who).modules } : who;
+  const viewer: Viewer =
+    typeof who === "string"
+      ? { role: who, modules: presetFor(who).modules, grants: grantsOf([presetFor(who)]) }
+      : who;
   const allowed = (i: NavItem) =>
-    (!i.managerOnly || viewer.role === "manager") && (!i.module || viewer.modules.includes(i.module));
+    (!i.managerOnly || viewer.role === "manager") &&
+    (!i.permission || Boolean(viewer.grants.can[i.permission])) &&
+    (!i.others || !i.module || seesOthers(viewer.grants, i.module)) &&
+    (!i.module || viewer.modules.includes(i.module));
   return NAV.map((s) => ({ ...s, items: s.items.filter(allowed) })).filter((s) => s.items.length);
 }
 

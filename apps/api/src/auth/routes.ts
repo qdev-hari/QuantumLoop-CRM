@@ -1,4 +1,4 @@
-import { and, asc, count, sql as dsql, eq, gte, isNull, lt, or } from "drizzle-orm";
+import { and, asc, count, sql as dsql, eq, gte, isNotNull, isNull, lt, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { deleteCookie, getCookie, getSignedCookie, setCookie, setSignedCookie } from "hono/cookie";
 import { z } from "zod";
@@ -9,9 +9,17 @@ import { logActivity } from "../lib/audit";
 import type { AppEnv } from "../lib/context";
 import { AppError, badRequest, notFound } from "../lib/errors";
 import { isEmail, v } from "../lib/validate";
+import { findByLogin, TEMPORARY_DAYS } from "../modules/users/manage";
 import { currentTenant } from "../tenancy/context";
 import { finishGoogle, startGoogle } from "./google";
-import { cookieOptions, createSession, deleteSession, loadSession, SESSION_COOKIE } from "./sessions";
+import {
+  cookieOptions,
+  createSession,
+  deleteSession,
+  loadSession,
+  PASSWORD_SESSION_DAYS,
+  SESSION_COOKIE,
+} from "./sessions";
 
 const OAUTH_COOKIE = "crm_oauth";
 
@@ -22,6 +30,14 @@ export function safeNext(value: unknown): string | null {
 async function userCount() {
   return (await db.select({ n: count() }).from(users))[0]!.n;
 }
+
+async function anyPassword() {
+  const [row] = await db.select({ id: users.id }).from(users).where(isNotNull(users.passwordHash)).limit(1);
+  return Boolean(row);
+}
+
+// Checked when the person is unknown, so a wrong ID takes as long as a wrong password.
+let decoy: Promise<string> | null = null;
 
 function loginError(message: string) {
   return `/login?error=${encodeURIComponent(message)}`;
@@ -41,6 +57,9 @@ export const authRoutes = new Hono<AppEnv>()
       user: session?.user ?? null,
       // logo: the logo files shipped with the app are the first company's.
       company: { name, modules, logo: ownServer() },
+      // Shown on the sign-in page. The first company has only ever used Google, until someone there
+      // is given a password.
+      passwordEnabled: !ownServer() || (await anyPassword()),
       setupNeeded: ownServer() && (await userCount()) === 0,
       googleEnabled: googleConfigured,
       recoveryEnabled: env.MANUAL_ADMIN_LOGIN_ENABLED && ownServer(),
@@ -278,6 +297,60 @@ export const authRoutes = new Hono<AppEnv>()
         ok: true,
         message: "Admin access granted. You can now assign Google emails to users.",
       });
+    },
+  )
+
+  // Employee ID, phone or email, with a password a manager gave and the person then changed.
+  .post(
+    "/password-login",
+    v("json", z.object({ login: z.string().max(200), password: z.string().max(200) })),
+    async (c) => {
+      const { login, password } = c.req.valid("json");
+      const key = `pw:${login.trim().toLowerCase()}`.slice(0, 200);
+      const remoteAddr = (c.get("remoteAddr") || "unknown").slice(0, 100);
+      const recent = and(
+        eq(adminLoginAttempts.success, false),
+        gte(adminLoginAttempts.attemptedAt, new Date(Date.now() - 15 * 60_000)),
+        dsql`${adminLoginAttempts.username} LIKE 'pw:%'`,
+      );
+      const user = await findByLogin(login);
+      // Counted per person as well, so trying their phone, ID and email in turn gains nothing.
+      const person = user ? `pw:#${user.id}` : key;
+      const [[on], [from]] = await Promise.all([
+        db
+          .select({ n: count() })
+          .from(adminLoginAttempts)
+          .where(and(recent, eq(adminLoginAttempts.username, person))),
+        db
+          .select({ n: count() })
+          .from(adminLoginAttempts)
+          .where(and(recent, eq(adminLoginAttempts.remoteAddr, remoteAddr))),
+      ]);
+      // A whole branch can share one internet address, so that limit is much higher.
+      if (on!.n >= 5 || from!.n >= 60)
+        throw new AppError(429, "Too many wrong passwords. Try again in 15 minutes, or ask for a new one.");
+      decoy ??= Bun.password.hash(crypto.randomUUID(), { algorithm: "argon2id" });
+      const ok = await Bun.password.verify(password, user?.passwordHash ?? (await decoy));
+      if (!ok || !user?.passwordHash) {
+        await db
+          .delete(adminLoginAttempts)
+          .where(lt(adminLoginAttempts.attemptedAt, new Date(Date.now() - 86_400_000)));
+        await db.insert(adminLoginAttempts).values({ username: person, remoteAddr, success: false });
+        if (user) await logActivity(db, null, "Failed Sign-in", "auth", user.id, user.name, "Wrong password");
+        throw new AppError(400, "That ID or password is not right.");
+      }
+      const age = Date.now() - (user.passwordSetAt?.getTime() ?? 0);
+      if (user.mustChangePassword && age > TEMPORARY_DAYS * 86_400_000)
+        throw new AppError(400, "That temporary password has expired. Ask your manager for a new one.");
+      const session = await db.transaction(async (tx) => {
+        await tx.delete(adminLoginAttempts).where(eq(adminLoginAttempts.username, person));
+        await tx.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id));
+        const s = await createSession(tx, user.id, c.req.header("user-agent"), PASSWORD_SESSION_DAYS);
+        await logActivity(tx, user, "Login with Password", "auth", user.id, user.name);
+        return s;
+      });
+      setCookie(c, SESSION_COOKIE, session.token, cookieOptions(session.expiresAt));
+      return c.json({ ok: true });
     },
   )
 

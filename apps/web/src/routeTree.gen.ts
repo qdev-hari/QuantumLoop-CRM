@@ -11,10 +11,12 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AdminLoginRouteImport } from './routes/admin-login'
+import { Route as ChoosePasswordRouteImport } from './routes/choose-password'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppActivityLogsRouteImport } from './routes/_app/activity-logs'
+import { Route as AppBranchesRouteImport } from './routes/_app/branches'
 import { Route as AppChatRouteRouteImport } from './routes/_app/chat/route'
 import { Route as AppMyTasksRouteImport } from './routes/_app/my-tasks'
 import { Route as AppPlannerRouteImport } from './routes/_app/planner'
@@ -67,6 +69,11 @@ const AdminLoginRoute = AdminLoginRouteImport.update({
   path: '/admin-login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ChoosePasswordRoute = ChoosePasswordRouteImport.update({
+  id: '/choose-password',
+  path: '/choose-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
@@ -85,6 +92,11 @@ const AppIndexRoute = AppIndexRouteImport.update({
 const AppActivityLogsRoute = AppActivityLogsRouteImport.update({
   id: '/activity-logs',
   path: '/activity-logs',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppBranchesRoute = AppBranchesRouteImport.update({
+  id: '/branches',
+  path: '/branches',
   getParentRoute: () => AppRoute,
 } as any)
 const AppChatRouteRoute = AppChatRouteRouteImport.update({
@@ -301,11 +313,13 @@ const AppProjectsIdEditRoute = AppProjectsIdEditRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/admin-login': typeof AdminLoginRoute
+  '/choose-password': typeof ChoosePasswordRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/chat': typeof AppChatRouteRouteWithChildren
   '/tasks': typeof AppTasksRouteRouteWithChildren
   '/activity-logs': typeof AppActivityLogsRoute
+  '/branches': typeof AppBranchesRoute
   '/my-tasks': typeof AppMyTasksRoute
   '/planner': typeof AppPlannerRoute
   '/reminders': typeof AppRemindersRoute
@@ -349,9 +363,11 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/admin-login': typeof AdminLoginRoute
+  '/choose-password': typeof ChoosePasswordRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/activity-logs': typeof AppActivityLogsRoute
+  '/branches': typeof AppBranchesRoute
   '/my-tasks': typeof AppMyTasksRoute
   '/planner': typeof AppPlannerRoute
   '/reminders': typeof AppRemindersRoute
@@ -398,11 +414,13 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
   '/admin-login': typeof AdminLoginRoute
+  '/choose-password': typeof ChoosePasswordRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/_app/chat': typeof AppChatRouteRouteWithChildren
   '/_app/tasks': typeof AppTasksRouteRouteWithChildren
   '/_app/activity-logs': typeof AppActivityLogsRoute
+  '/_app/branches': typeof AppBranchesRoute
   '/_app/my-tasks': typeof AppMyTasksRoute
   '/_app/planner': typeof AppPlannerRoute
   '/_app/reminders': typeof AppRemindersRoute
@@ -450,11 +468,13 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/admin-login'
+    | '/choose-password'
     | '/login'
     | '/setup'
     | '/chat'
     | '/tasks'
     | '/activity-logs'
+    | '/branches'
     | '/my-tasks'
     | '/planner'
     | '/reminders'
@@ -498,9 +518,11 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/admin-login'
+    | '/choose-password'
     | '/login'
     | '/setup'
     | '/activity-logs'
+    | '/branches'
     | '/my-tasks'
     | '/planner'
     | '/reminders'
@@ -546,11 +568,13 @@ export interface FileRouteTypes {
     | '__root__'
     | '/_app'
     | '/admin-login'
+    | '/choose-password'
     | '/login'
     | '/setup'
     | '/_app/chat'
     | '/_app/tasks'
     | '/_app/activity-logs'
+    | '/_app/branches'
     | '/_app/my-tasks'
     | '/_app/planner'
     | '/_app/reminders'
@@ -597,6 +621,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   AdminLoginRoute: typeof AdminLoginRoute
+  ChoosePasswordRoute: typeof ChoosePasswordRoute
   LoginRoute: typeof LoginRoute
   SetupRoute: typeof SetupRoute
 }
@@ -615,6 +640,13 @@ declare module '@tanstack/react-router' {
       path: '/admin-login'
       fullPath: '/admin-login'
       preLoaderRoute: typeof AdminLoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/choose-password': {
+      id: '/choose-password'
+      path: '/choose-password'
+      fullPath: '/choose-password'
+      preLoaderRoute: typeof ChoosePasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -643,6 +675,13 @@ declare module '@tanstack/react-router' {
       path: '/activity-logs'
       fullPath: '/activity-logs'
       preLoaderRoute: typeof AppActivityLogsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/branches': {
+      id: '/_app/branches'
+      path: '/branches'
+      fullPath: '/branches'
+      preLoaderRoute: typeof AppBranchesRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/chat': {
@@ -984,6 +1023,7 @@ interface AppRouteChildren {
   AppChatRouteRoute: typeof AppChatRouteRouteWithChildren
   AppTasksRouteRoute: typeof AppTasksRouteRouteWithChildren
   AppActivityLogsRoute: typeof AppActivityLogsRoute
+  AppBranchesRoute: typeof AppBranchesRoute
   AppMyTasksRoute: typeof AppMyTasksRoute
   AppPlannerRoute: typeof AppPlannerRoute
   AppRemindersRoute: typeof AppRemindersRoute
@@ -1022,6 +1062,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppChatRouteRoute: AppChatRouteRouteWithChildren,
   AppTasksRouteRoute: AppTasksRouteRouteWithChildren,
   AppActivityLogsRoute: AppActivityLogsRoute,
+  AppBranchesRoute: AppBranchesRoute,
   AppMyTasksRoute: AppMyTasksRoute,
   AppPlannerRoute: AppPlannerRoute,
   AppRemindersRoute: AppRemindersRoute,
@@ -1061,6 +1102,7 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   AdminLoginRoute: AdminLoginRoute,
+  ChoosePasswordRoute: ChoosePasswordRoute,
   LoginRoute: LoginRoute,
   SetupRoute: SetupRoute,
 }
