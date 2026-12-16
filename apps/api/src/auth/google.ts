@@ -2,6 +2,8 @@
 // Google's token endpoint over TLS using our client secret, so per OIDC Core 3.1.3.7 its signature
 // need not be re-verified; issuer, audience and expiry still are.
 import { env } from "../env";
+import { currentTenant } from "../tenancy/context";
+import { stateFor } from "../tenancy/middleware";
 
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -16,7 +18,7 @@ function b64url(bytes: Uint8Array) {
 }
 
 export async function startGoogle() {
-  const state = b64url(crypto.getRandomValues(new Uint8Array(24)));
+  const state = stateFor(b64url(crypto.getRandomValues(new Uint8Array(24))), currentTenant().slug);
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = b64url(
     new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))),

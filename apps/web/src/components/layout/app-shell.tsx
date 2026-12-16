@@ -9,7 +9,7 @@ import { Avatar } from "@/components/ui/display";
 import { Tip } from "@/components/ui/menu";
 import { StatusChip } from "@/features/teamwork/status-chip";
 import { api, call } from "@/lib/api";
-import { type Me, useMe } from "@/lib/auth";
+import { type Me, useCompany, useMe } from "@/lib/auth";
 import type { Ink } from "@/lib/backgrounds";
 import { directoryQuery } from "@/lib/people";
 import { COUNTS_KEY, type Counts } from "@/lib/realtime";
@@ -93,10 +93,10 @@ function Rail({
       <Link
         to="/"
         onClick={onNavigate}
-        aria-label="Lead Desk home"
+        aria-label="Home"
         className="grid h-[62px] w-full shrink-0 place-items-center border-b border-line-strong"
       >
-        <RailMark />
+        <CompanyMark />
       </Link>
       <div className="grid gap-1.5 pt-3.5">
         {sections.map((s) => {
@@ -172,6 +172,7 @@ function Panel({
 }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const company = useCompany();
   const logout = async () => {
     await call(api.auth.logout.$post()).catch(() => {});
     qc.clear();
@@ -183,16 +184,24 @@ function Panel({
       className="relative flex w-[216px] min-w-0 flex-1 flex-col border-r border-line bg-panel"
     >
       <div className="flex h-[62px] shrink-0 items-center justify-between gap-2 border-b border-line-strong pl-4 pr-3">
-        <img
-          src="/logo.svg"
-          alt="Quantum"
-          className="h-auto w-[104px] max-w-[65%] dark:hidden inkl:hidden inkd:block"
-        />
-        <img
-          src="/logo-light.svg"
-          alt="Quantum"
-          className="hidden h-auto w-[104px] max-w-[65%] dark:block inkl:block inkd:hidden"
-        />
+        {company.logo ? (
+          <>
+            <img
+              src="/logo.svg"
+              alt="Quantum"
+              className="h-auto w-[104px] max-w-[65%] dark:hidden inkl:hidden inkd:block"
+            />
+            <img
+              src="/logo-light.svg"
+              alt="Quantum"
+              className="hidden h-auto w-[104px] max-w-[65%] dark:block inkl:block inkd:hidden"
+            />
+          </>
+        ) : (
+          <span className="min-w-0 truncate text-[15px] font-bold text-ink" title={company.name}>
+            {company.name}
+          </span>
+        )}
         <button
           type="button"
           onClick={onClose}
@@ -333,6 +342,8 @@ function MobileTopBar({
   onOpen: () => void;
   open: boolean;
 }) {
+  const company = useCompany();
+  const leads = useMe().modules.includes("leads");
   return (
     <div className="vt-topbar sticky top-0 z-30 flex items-center gap-3 border-b border-white/80 bg-rail px-3.5 py-3 shadow-[0_8px_24px_rgb(25_30_40/0.08)] nav:hidden dark:border-[#2c3240] dark:bg-[radial-gradient(circle_at_90%_-30%,rgb(227_30_36/0.18),transparent_48%),linear-gradient(90deg,#141820,#0e1117)] dark:shadow-[0_8px_24px_rgb(0_0_0/0.22)]">
       <button
@@ -350,14 +361,18 @@ function MobileTopBar({
         </span>
         <LiveBadge n={counts?.all ?? 0} rail />
       </button>
-      <span className="flex-1 text-[16px] font-extrabold">Lead Desk</span>
-      <Link
-        to="/leads/add"
-        aria-label="Add lead"
-        className="grid size-10 place-items-center rounded-control bg-brand text-white transition-transform active:scale-95 dark:bg-primary"
-      >
-        <Plus className="size-[22px]" strokeWidth={2} />
-      </Link>
+      <span className="min-w-0 flex-1 truncate text-[16px] font-extrabold">
+        {company.logo ? "Lead Desk" : company.name}
+      </span>
+      {leads && (
+        <Link
+          to="/leads/add"
+          aria-label="Add lead"
+          className="grid size-10 place-items-center rounded-control bg-brand text-white transition-transform active:scale-95 dark:bg-primary"
+        >
+          <Plus className="size-[22px]" strokeWidth={2} />
+        </Link>
+      )}
     </div>
   );
 }
@@ -528,6 +543,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 }
 
 /** Standard page heading, as in Flask: 28px title at weight 630, subtitle, actions on the right. */
+/** The top of the rail: the QuantumLoop mark on its own site, another company's first letter on theirs. */
+function CompanyMark() {
+  const company = useCompany();
+  if (company.logo) return <RailMark />;
+  return (
+    <span
+      aria-hidden
+      className="grid size-9 place-items-center rounded-control bg-accent text-[17px] font-bold text-accent-ink"
+    >
+      {company.name.charAt(0).toUpperCase()}
+    </span>
+  );
+}
+
 export function PageHeader({
   title,
   subtitle,

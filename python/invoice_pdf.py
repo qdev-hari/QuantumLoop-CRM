@@ -88,7 +88,8 @@ def build_invoice_pdf(
     received_amount,
     igst_pct=0,
     tax_mode='INTRA',
-    ship_state=''
+    ship_state='',
+    show_logo=True,
 ):
     buf = BytesIO()
     styles = getSampleStyleSheet()
@@ -367,7 +368,7 @@ def build_invoice_pdf(
         'logo.png'
     )
 
-    if os.path.exists(logo_path):
+    if show_logo and os.path.exists(logo_path):
         logo = Image(
             logo_path,
             width=42 * mm,

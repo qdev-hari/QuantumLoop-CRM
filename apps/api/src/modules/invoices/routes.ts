@@ -16,6 +16,7 @@ import {
   assertCompany,
   assertNumberFree,
   DUPLICATE_NUMBER,
+  defaultPrefix,
   getSettings,
   invoiceSummary,
   isUniqueViolation,
@@ -257,7 +258,7 @@ export const settingsRoutes = router()
       upiId: f.upiId,
       defaultTerms: f.defaultTerms,
       defaultNotes: f.defaultNotes,
-      invoicePrefix: f.invoicePrefix.toUpperCase() || "QL",
+      invoicePrefix: f.invoicePrefix.toUpperCase() || defaultPrefix(),
     };
     const saved = await transaction(async (tx) => {
       await getSettings(tx);

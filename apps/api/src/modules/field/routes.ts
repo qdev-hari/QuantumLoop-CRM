@@ -39,7 +39,12 @@ import {
 } from "./service";
 import { activeSession, clock, reconcileFieldSessions } from "./sessions";
 
-registerJob({ name: "field-sessions", everyMinutes: 1, run: () => reconcileFieldSessions(true) });
+registerJob({
+  name: "field-sessions",
+  everyMinutes: 1,
+  module: "field_visits",
+  run: () => reconcileFieldSessions(true),
+});
 
 const executive = alias(users, "executive");
 

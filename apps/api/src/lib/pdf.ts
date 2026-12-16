@@ -3,6 +3,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { env } from "../env";
+import { currentTenant } from "../tenancy/context";
 import { AppError } from "./errors";
 
 const MAX_CONCURRENT = 2;
@@ -36,7 +37,8 @@ function release() {
 
 export type PdfKind = "invoice" | "project-report";
 
-export async function renderPdf(kind: PdfKind, payload: unknown): Promise<Uint8Array> {
+/** The logo file shipped with the app is the first company's, so only its PDFs carry it. */
+export async function renderPdf(kind: PdfKind, payload: Record<string, unknown>): Promise<Uint8Array> {
   const dir = pythonDir();
   await slot();
   try {
@@ -47,7 +49,7 @@ export async function renderPdf(kind: PdfKind, payload: unknown): Promise<Uint8A
       stderr: "pipe",
     });
     const timer = setTimeout(() => proc.kill(), 20_000);
-    proc.stdin.write(JSON.stringify(payload));
+    proc.stdin.write(JSON.stringify({ ...payload, logo: currentTenant().isPrimary }));
     await proc.stdin.end();
     const [out, err, code] = await Promise.all([
       new Response(proc.stdout).arrayBuffer(),

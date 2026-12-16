@@ -1,6 +1,8 @@
 // Google OAuth (for Calendar access) and the few Calendar API calls the sync needs. All HTTP goes
 // through `http.fetch`, which the tests replace with a fake Google.
 import { env } from "../../env";
+import { currentTenant } from "../../tenancy/context";
+import { stateFor } from "../../tenancy/middleware";
 
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -25,7 +27,7 @@ export function calendarRedirectUri() {
 const b64url = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
 
 export async function startConnect(loginHint?: string | null) {
-  const state = b64url(crypto.getRandomValues(new Uint8Array(24)));
+  const state = stateFor(b64url(crypto.getRandomValues(new Uint8Array(24))), currentTenant().slug);
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = b64url(
     new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))),

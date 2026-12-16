@@ -21,6 +21,7 @@ import {
 } from "../../db/schema";
 import { env } from "../../env";
 import type { AppEnv } from "../../lib/context";
+import { perTenant } from "../../tenancy/context";
 import { toWall } from "../reminders/recurrence";
 import { contentHash, eventId, type Kind, leadEvent, reminderEvent, type TaskRow, taskEvent } from "./events";
 import { accessToken, calendarApi, forgetAccessToken, GoogleError, type GoogleEvent } from "./google";
@@ -132,8 +133,8 @@ export type SyncResult = { status: string; created: number; updated: number; rem
 
 class CalendarGone extends Error {}
 
-const inFlight = new Map<number, Promise<SyncResult | null>>();
-const queued = new Map<number, Promise<SyncResult | null>>();
+const inFlightOf = perTenant(() => new Map<number, Promise<SyncResult | null>>());
+const queuedOf = perTenant(() => new Map<number, Promise<SyncResult | null>>());
 
 /**
  * Brings one person's Google calendar up to date. Never throws: problems are saved on the
@@ -142,6 +143,8 @@ const queued = new Map<number, Promise<SyncResult | null>>();
  * which sees whatever changed meanwhile.
  */
 export function syncUser(userId: number, now?: Date): Promise<SyncResult | null> {
+  const inFlight = inFlightOf();
+  const queued = queuedOf();
   const running = inFlight.get(userId);
   if (running) {
     let next = queued.get(userId);
@@ -298,31 +301,31 @@ async function runSync(userId: number, now: Date): Promise<SyncResult | null> {
   return result;
 }
 
-let jobRunning = false;
-let runAgain = false;
+const job = perTenant(() => ({ running: false, again: false }));
 
 /**
  * Every connection that is not waiting for its owner to reconnect: the minute job, and the run a
  * change in the CRM asks for. A request while a run is going gets one more pass after it.
  */
 export async function syncAll() {
-  if (jobRunning) {
-    runAgain = true;
+  const state = job();
+  if (state.running) {
+    state.again = true;
     return;
   }
-  jobRunning = true;
+  state.running = true;
   try {
     do {
-      runAgain = false;
+      state.again = false;
       const conns = await db
         .select({ userId: calendarConnections.userId })
         .from(calendarConnections)
         .innerJoin(users, eq(users.id, calendarConnections.userId))
         .where(and(inArray(calendarConnections.status, ["active", "error"]), isNull(users.deactivatedAt)));
       for (const c of conns) await syncUser(c.userId);
-    } while (runAgain);
+    } while (state.again);
   } finally {
-    jobRunning = false;
+    state.running = false;
   }
 }
 
@@ -334,13 +337,14 @@ export const autoSync = {
   enabled: env.NODE_ENV !== "test",
   delayMs: 2000,
 };
-let timer: ReturnType<typeof setTimeout> | null = null;
+const soon = perTenant(() => ({ timer: null as ReturnType<typeof setTimeout> | null }));
 
 /** Sync soon. Calls within the delay share one run, so a burst of edits costs one pass. */
 export function requestSync() {
-  if (!autoSync.enabled || timer) return;
-  timer = setTimeout(() => {
-    timer = null;
+  const state = soon();
+  if (!autoSync.enabled || state.timer) return;
+  state.timer = setTimeout(() => {
+    state.timer = null;
     void syncAll().catch((err) => console.error("calendar sync after a change failed", err));
   }, autoSync.delayMs);
 }

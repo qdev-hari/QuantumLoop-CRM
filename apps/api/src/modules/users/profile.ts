@@ -16,6 +16,7 @@ import { broadcast, isOnline, onPresenceChange } from "../../lib/realtime";
 import { storage } from "../../lib/storage";
 import { idParam, optDate, str, v } from "../../lib/validate";
 import { rolesOf } from "../roles/routes";
+import { assertSeat } from "./seats";
 
 export const AVATAR_MAX_BYTES = 2 * 1024 * 1024;
 export const BLOOD_GROUPS = ["", "A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"] as const;
@@ -315,6 +316,7 @@ export const profileRoutes = router()
     const user = await userById(id);
     if (!user.deactivatedAt) return c.json({ ok: true, message: `${user.name} is already active.` });
     await db.transaction(async (tx) => {
+      await assertSeat(tx);
       await tx.update(users).set({ deactivatedAt: null }).where(eq(users.id, id));
       await logActivity(tx, me, "User Reactivated", "user", id, user.name, user.email ?? "");
     });

@@ -11,11 +11,31 @@ const bool = z
     ),
   );
 
+const name = (label: string, pattern: RegExp, fallback: string) =>
+  z
+    .string()
+    .default(fallback)
+    .transform((v) => v.trim() || fallback)
+    .refine((v) => pattern.test(v), `${label} is not valid`);
+
 const schema = z.object({
   NODE_ENV: z.string().default("development"),
   PORT: z.coerce.number().int().positive().default(3000),
   APP_URL: z.string().url().default("http://localhost:5173"),
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
+  // The list of companies and super admins. Empty: next to DATABASE_URL, named <database>_control.
+  CONTROL_DB_NAME: z.string().default(""),
+  // Companies live at <name>.PLATFORM_DOMAIN and super admins at admin.PLATFORM_DOMAIN.
+  // Empty: the host in APP_URL.
+  PLATFORM_DOMAIN: z
+    .string()
+    .default("")
+    .transform((v) => v.trim().toLowerCase()),
+  // The company the app ran for before it had companies: the one in DATABASE_URL, at APP_URL.
+  PRIMARY_COMPANY_NAME: name("PRIMARY_COMPANY_NAME", /^.{1,80}$/, "QuantumLoop"),
+  PRIMARY_COMPANY_SLUG: name("PRIMARY_COMPANY_SLUG", /^[a-z][a-z0-9-]{1,29}$/, "quantumloop"),
+  // Most connections held for one company at a time.
+  TENANT_DB_POOL: z.coerce.number().int().min(2).default(5),
   SESSION_SECRET: z.string().min(32, "SESSION_SECRET must be at least 32 characters"),
   SESSION_COOKIE_SECURE: z
     .string()
@@ -51,7 +71,7 @@ const schema = z.object({
   DATA_DIR: z.string().default("./data"),
   PYTHON_BIN: z.string().default(process.platform === "win32" ? "python" : "python3"),
   TRUST_PROXY_HEADERS: bool,
-  REALTIME_MAX_SOCKETS: z.coerce.number().int().positive().default(200),
+  REALTIME_MAX_SOCKETS: z.coerce.number().int().positive().default(2000),
   DEV_LOGIN: bool,
 });
 
@@ -68,7 +88,10 @@ function load(): Env {
     console.error("DEV_LOGIN must not be enabled in production.");
     process.exit(1);
   }
-  return parsed.data;
+  const data = parsed.data;
+  data.CONTROL_DB_NAME ||= `${decodeURIComponent(new URL(data.DATABASE_URL).pathname.slice(1))}_control`;
+  data.PLATFORM_DOMAIN ||= new URL(data.APP_URL).hostname;
+  return data;
 }
 
 export const env = load();

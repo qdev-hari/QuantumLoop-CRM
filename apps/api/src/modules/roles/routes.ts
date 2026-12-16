@@ -21,6 +21,7 @@ import { badRequest, conflict, found } from "../../lib/errors";
 import { publishMany } from "../../lib/realtime";
 import { afterCommit, type Tx, transaction } from "../../lib/tx";
 import { idParam, str, v } from "../../lib/validate";
+import { currentTenant } from "../../tenancy/context";
 
 export const ROLE_NAME_MAX = 60;
 type RoleRow = typeof roles.$inferSelect;
@@ -74,6 +75,9 @@ function roleInput(body: { name: string; description: string; level: string; mod
   const unknown = body.modules.filter((m) => !isModuleKey(m));
   if (unknown.length) throw badRequest("That role includes a module this app does not have.");
   const modules = withRequiredModules(body.modules as ModuleKey[]);
+  const company = currentTenant().modules;
+  if (modules.some((m) => !company.includes(m)))
+    throw badRequest("That role includes a module your company does not have.");
   if (!modules.length) throw badRequest("Choose at least one module.");
   if (modules.includes("field_visits") && body.level === "telecaller")
     throw badRequest('Field Sales needs the "Own records and field visits" or "Manager" data access level.');
@@ -93,7 +97,7 @@ const view = (r: RoleRow, userCount = 0) => ({
   name: r.name,
   description: r.description,
   level: r.level as Role,
-  modules: r.modules as ModuleKey[],
+  modules: (r.modules as ModuleKey[]).filter((m) => currentTenant().modules.includes(m)),
   preset: r.isPreset,
   userCount,
 });
@@ -161,8 +165,15 @@ export const rolesRoutes = router()
     if (role.isPreset) throw badRequest("Preset roles cannot be changed. Duplicate it to make your own.");
     const input = roleInput(c.req.valid("json"));
     if (await nameTaken(input.name, id)) throw conflict(`A role called "${input.name}" already exists.`);
+    // Modules the company does not have right now are not shown, so they are kept as they were.
+    const company = currentTenant().modules as string[];
+    const hidden = role.modules.filter((m) => !company.includes(m));
     const row = await transaction(async (tx) => {
-      const [saved] = await tx.update(roles).set(input).where(eq(roles.id, id)).returning();
+      const [saved] = await tx
+        .update(roles)
+        .set({ ...input, modules: [...input.modules, ...hidden] })
+        .where(eq(roles.id, id))
+        .returning();
       // Everyone holding the role may now be on a different level.
       const ids = await holders(tx, id, null);
       for (const userId of ids) {

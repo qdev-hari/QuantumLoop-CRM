@@ -9,6 +9,7 @@ import { logActivity } from "../lib/audit";
 import type { AppEnv } from "../lib/context";
 import { AppError, badRequest, notFound } from "../lib/errors";
 import { isEmail, v } from "../lib/validate";
+import { currentTenant } from "../tenancy/context";
 import { finishGoogle, startGoogle } from "./google";
 import { cookieOptions, createSession, deleteSession, loadSession, SESSION_COOKIE } from "./sessions";
 
@@ -26,14 +27,23 @@ function loginError(message: string) {
   return `/login?error=${encodeURIComponent(message)}`;
 }
 
+/**
+ * First-run setup, the start-up emails and the recovery password come from this server's own settings
+ * and belong to the company that runs it. They must never open another company.
+ */
+const ownServer = () => currentTenant().isPrimary;
+
 export const authRoutes = new Hono<AppEnv>()
   .get("/me", async (c) => {
     const session = await loadSession(getCookie(c, SESSION_COOKIE) ?? "");
+    const { name, modules } = currentTenant();
     return c.json({
       user: session?.user ?? null,
-      setupNeeded: (await userCount()) === 0,
+      // logo: the logo files shipped with the app are the first company's.
+      company: { name, modules, logo: ownServer() },
+      setupNeeded: ownServer() && (await userCount()) === 0,
       googleEnabled: googleConfigured,
-      recoveryEnabled: env.MANUAL_ADMIN_LOGIN_ENABLED,
+      recoveryEnabled: env.MANUAL_ADMIN_LOGIN_ENABLED && ownServer(),
       devLogin: env.DEV_LOGIN,
     });
   })
@@ -42,6 +52,7 @@ export const authRoutes = new Hono<AppEnv>()
     "/setup",
     v("json", z.object({ name: z.string().default(""), email: z.string().default("") })),
     async (c) => {
+      if (!ownServer()) throw notFound();
       const name = c.req.valid("json").name.trim();
       const email = c.req.valid("json").email.trim().toLowerCase();
       if ((await userCount()) > 0) throw new AppError(409, "Setup is already complete.");
@@ -93,7 +104,7 @@ export const authRoutes = new Hono<AppEnv>()
     const { email, sub } = profile;
     if (!email || !sub || !profile.emailVerified)
       return c.redirect(loginError("Google did not provide a verified email address."));
-    const domain = env.GOOGLE_ALLOWED_DOMAIN;
+    const domain = currentTenant().emailDomain;
     if (domain && email.split("@").pop() !== domain)
       return c.redirect(loginError(`Use your @${domain} Google account.`));
 
@@ -109,7 +120,7 @@ export const authRoutes = new Hono<AppEnv>()
       if (user?.googleSub && user.googleSub !== sub)
         return c.redirect(loginError("That CRM email is already linked to another Google account."));
     }
-    if (!user && env.GOOGLE_BOOTSTRAP_EMAILS.includes(email)) {
+    if (!user && ownServer() && env.GOOGLE_BOOTSTRAP_EMAILS.includes(email)) {
       user = (
         await db
           .select()
@@ -136,7 +147,7 @@ export const authRoutes = new Hono<AppEnv>()
     if (!user)
       return c.redirect(
         loginError(
-          "This Google account is not authorized for QuantumLoop CRM. Ask a manager to add its email.",
+          `This Google account is not authorized for ${currentTenant().name}. Ask a manager to add its email.`,
         ),
       );
 
@@ -169,7 +180,7 @@ export const authRoutes = new Hono<AppEnv>()
     "/recovery-login",
     v("json", z.object({ username: z.string().default(""), password: z.string().default("") })),
     async (c) => {
-      if (!env.MANUAL_ADMIN_LOGIN_ENABLED) throw notFound();
+      if (!env.MANUAL_ADMIN_LOGIN_ENABLED || !ownServer()) throw notFound();
       const username = c.req.valid("json").username.trim().toLowerCase();
       const { password } = c.req.valid("json");
       const remoteAddr = (c.get("remoteAddr") || "unknown").slice(0, 100);

@@ -1,12 +1,8 @@
 import { sql as dsql } from "drizzle-orm";
-import { type Context, Hono } from "hono";
-import { getConnInfo } from "hono/bun";
-import { csrf } from "hono/csrf";
+import { type ErrorHandler, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { requireAuth, requireModule } from "./auth/middleware";
 import { authRoutes } from "./auth/routes";
-import { db } from "./db/client";
-import { env } from "./env";
 import type { AppEnv } from "./lib/context";
 import { AppError } from "./lib/errors";
 import { activityRoutes } from "./modules/activity/routes";
@@ -29,20 +25,8 @@ import { tasksRoutes } from "./modules/tasks/routes";
 import { teamWorkRoutes } from "./modules/teamwork/routes";
 import { profileRoutes } from "./modules/users/profile";
 import { usersRoutes } from "./modules/users/routes";
-
-const appOrigin = new URL(env.APP_URL).origin;
-
-function clientAddress(c: Context<AppEnv>) {
-  if (env.TRUST_PROXY_HEADERS) {
-    const forwarded = c.req.header("x-forwarded-for")?.split(",")[0]?.trim();
-    if (forwarded) return forwarded;
-  }
-  try {
-    return getConnInfo(c as unknown as Context).remote.address ?? "unknown";
-  } catch {
-    return "unknown";
-  }
-}
+import { clientAddress, sameSiteOnly } from "./tenancy/middleware";
+import { control } from "./tenancy/registry";
 
 const protectedApi = new Hono<AppEnv>()
   .use(requireAuth)
@@ -91,21 +75,15 @@ export const api = new Hono<AppEnv>()
     c.set("remoteAddr", clientAddress(c));
     await next();
   })
-  // JSON bodies cannot be sent cross-site without a CORS preflight, which this API never grants;
-  // the origin check covers form and multipart posts (SPEC S5).
-  .use(
-    csrf({
-      origin: (origin, c) => origin === appOrigin || origin === new URL(c.req.url).origin,
-    }),
-  )
+  .use(sameSiteOnly)
   .get("/health", async (c) => {
-    await db.execute(dsql`select 1`);
+    await control.execute(dsql`select 1`);
     return c.json({ ok: true });
   })
   .route("/auth", authRoutes)
   .route("/", protectedApi);
 
-api.onError((err, c) => {
+export const onError: ErrorHandler<any> = (err, c) => {
   if (err instanceof AppError) {
     return c.json(
       {
@@ -126,7 +104,8 @@ api.onError((err, c) => {
   }
   console.error(err);
   return c.json({ error: { code: "server_error", message: "Something went wrong. Please try again." } }, 500);
-});
+};
+api.onError(onError);
 
 api.notFound((c) => c.json({ error: { code: "not_found", message: "Not found." } }, 404));
 

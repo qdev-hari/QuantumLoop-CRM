@@ -12,7 +12,7 @@ function lifetimeMs() {
   return env.LOGIN_SESSION_DAYS * 86_400_000;
 }
 
-function randomToken() {
+export function randomToken() {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   return Buffer.from(bytes).toString("base64url");
 }

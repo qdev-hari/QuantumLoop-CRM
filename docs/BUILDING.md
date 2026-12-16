@@ -4,6 +4,28 @@ Read this before writing code. The product spec is `../../docs/rewrite/SPEC.md` 
 strings, decisions) and `../../docs/rewrite/PLAN.md` (stack, rules). The Flask app (`../../app.py`,
 `../../templates/`, `../../static/`) is the behaviour reference: read the module's code before porting.
 
+## Companies (read this first)
+
+One server runs many companies, each with its own database. The address of a request decides which
+(`apps/api/src/tenancy/middleware.ts`), and everything below that runs inside `runInTenant()`.
+
+- `db` is always the current company's database. There is no company id in any table and none is needed.
+- **Never keep per-user or per-record state in a plain module-level `Map` or variable.** Ids repeat
+  between companies. Use `perTenant(() => new Map())` from `tenancy/context.ts`.
+- `registerJob({ run })` runs once for every active company. Give it a `module` if it belongs to one.
+- Callbacks that start outside a request (a socket event) must be put back with `runInTenant`.
+- Files go through `storage`, which adds the company's folder. Links to the app use `tenantOrigin()`.
+- Nothing may say "QuantumLoop" or use its details for other companies: use `currentTenant().name`.
+- Anything taken from this server's settings (`env`) that grants access belongs to the first company only.
+- Tables for companies and super admins live in the control database: `tenancy/schema.ts`, then
+  `bun run db:generate:control` in `apps/api`.
+- `tenancy/tenancy.test.ts` runs two companies with the same ids side by side. Add to it when you add
+  something that is shared between requests.
+
+Locally: `http://localhost:5173` is the first company, `http://<name>.localhost:5173` the others and
+`http://admin.localhost:5173` the super admin site (`bun run create-admin you@example.com "Your Name"` in
+`apps/api` prints the first setup link).
+
 ## Ground rules
 
 - **Git:** work on a branch and open a pull request into `main` (see `CONTRIBUTING.md`). Merging to

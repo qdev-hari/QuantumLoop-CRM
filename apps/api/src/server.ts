@@ -7,6 +7,9 @@ import { env } from "./env";
 import { startJobs } from "./jobs";
 import { liveSocketHandler } from "./modules/notifications/socket";
 import { ensurePresetRoles } from "./modules/roles/routes";
+import { platformApi } from "./platform/routes";
+import { tenancy } from "./tenancy/middleware";
+import { adminOrigin, forEachTenant } from "./tenancy/registry";
 
 function publicDir() {
   const candidates = [
@@ -19,6 +22,8 @@ function publicDir() {
 
 export function buildServer() {
   const root = new Hono();
+  root.use("/api/*", tenancy);
+  root.route("/api/platform", platformApi);
   root.get("/api/live", upgradeWebSocket(liveSocketHandler));
   root.route("/api", api);
 
@@ -47,7 +52,9 @@ export function buildServer() {
 
 export function serve() {
   const root = buildServer();
-  ensurePresetRoles().catch((err) => console.error("preset roles could not be written", err));
+  forEachTenant("writing preset roles", ensurePresetRoles).catch((err) =>
+    console.error("The company list could not be read. Run `crm migrate` (bun run db:migrate) first.", err),
+  );
   const server = Bun.serve({
     port: env.PORT,
     fetch: root.fetch,
@@ -57,5 +64,6 @@ export function serve() {
   });
   startJobs();
   console.log(`QuantumLoop CRM listening on http://localhost:${server.port}`);
+  console.log(`Super admin site: ${adminOrigin()}`);
   return server;
 }

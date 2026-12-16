@@ -1,0 +1,468 @@
+// Two real companies, each with its own database, built through the super admin API. Their user and
+// record ids are the same on purpose: any state or query that forgot the company would mix them up.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { eq } from "drizzle-orm";
+import postgres from "postgres";
+import { createSession, SESSION_COOKIE } from "../auth/sessions";
+import { databaseUrl, db } from "../db/client";
+import { leads, users } from "../db/schema";
+import { env } from "../env";
+import { registerJob, runJob } from "../jobs";
+import { addSocket, broadcast, closeAllSockets, connectedUserIds, publish } from "../lib/realtime";
+import { storage } from "../lib/storage";
+import { inviteAdmin } from "../platform/admins";
+import { codeAt, stepAt } from "../platform/totp";
+import { buildServer } from "../server";
+import { currentTenant, perTenant, runInTenant, setTestTenant, type Tenant } from "./context";
+import { dbNameFor } from "./provision";
+import { allTenants, control, tenantOrigin as origin, refreshTenants, slugProblem } from "./registry";
+import { platformAdmins, platformAudit, platformLoginAttempts, tenants } from "./schema";
+
+const server = buildServer();
+const ADMIN = "http://admin.localhost:5173";
+const PASSWORD = "a-long-test-password";
+const companies: Record<string, Tenant> = {};
+let primary: Tenant;
+let adminCookie = "";
+
+type Opts = { cookie?: string; origin?: string | null; body?: unknown; method?: string };
+/** One request the way a browser sends it through the proxy: Host and Origin from the address. */
+async function ask(base: string, path: string, o: Opts = {}) {
+  const url = new URL(base);
+  const headers: Record<string, string> = { host: url.host };
+  if (o.origin !== null) headers.origin = o.origin ?? url.origin;
+  if (o.cookie) headers.cookie = o.cookie;
+  if (o.body !== undefined) headers["content-type"] = "application/json";
+  return server.request(`${url.protocol}//${url.host}${path}`, {
+    method: o.method ?? (o.body === undefined ? "GET" : "POST"),
+    headers,
+    body: o.body === undefined ? undefined : JSON.stringify(o.body),
+  });
+}
+const platform = (path: string, body?: unknown, method?: string) =>
+  ask(ADMIN, `/api/platform${path}`, { cookie: adminCookie, body, method });
+const cookieOf = (res: Response) => (res.headers.get("set-cookie") ?? "").split(";")[0]!;
+
+async function dropCompanies() {
+  const rows = await control.select().from(tenants).where(eq(tenants.isPrimary, false));
+  const admin = postgres(databaseUrl("postgres"), { max: 1, onnotice: () => {} });
+  for (const t of rows) {
+    if (!t.dbName.startsWith(dbNameFor(""))) throw new Error(`Refusing to drop ${t.dbName}`);
+    await admin.unsafe(`DROP DATABASE IF EXISTS "${t.dbName}" WITH (FORCE)`);
+  }
+  await admin.end();
+  await control.delete(tenants).where(eq(tenants.isPrimary, false));
+  await control.delete(platformAudit);
+  await control.delete(platformAdmins);
+  await control.delete(platformLoginAttempts);
+  await refreshTenants();
+}
+
+const newCompany = (slug: string, extra: Record<string, unknown> = {}) => ({
+  name: slug[0]!.toUpperCase() + slug.slice(1),
+  slug,
+  modules: ["dashboard", "leads", "companies", "tasks", "projects", "chat", "invoices", "invoice_settings"],
+  maxUsers: null,
+  emailDomain: "",
+  notes: "",
+  adminName: `${slug} boss`,
+  adminEmail: `boss@${slug}.test`,
+  ...extra,
+});
+
+/** A signed-in cookie for a user of one company. */
+async function signInAs(tenant: Tenant, userId = 1) {
+  const { token } = await runInTenant(tenant, () => createSession(db, userId));
+  return `${SESSION_COOKIE}=${token}`;
+}
+
+beforeAll(async () => {
+  await dropCompanies();
+  primary = (await allTenants()).find((t) => t.isPrimary)!;
+  // From here on, anything that reaches for a database outside a company must fail loudly.
+  setTestTenant(null);
+
+  const { link } = await inviteAdmin("root@platform.test", "Root");
+  const token = link.split("#setup=")[1]!;
+  const start = await (await platform("/setup/start", { token })).json();
+  const done = await platform("/setup/finish", {
+    token,
+    secret: start.secret,
+    password: PASSWORD,
+    code: codeAt(start.secret, stepAt(new Date())),
+  });
+  expect(done.status).toBe(200);
+  adminCookie = cookieOf(done);
+
+  for (const slug of ["acme", "zenith"]) {
+    const res = await platform("/tenants", newCompany(slug));
+    expect(res.status).toBe(200);
+    expect((await res.json()).tenant).toMatchObject({ slug, status: "active", lastError: null });
+  }
+  for (const t of await allTenants()) companies[t.slug] = t;
+}, 60_000);
+
+afterAll(async () => {
+  await dropCompanies();
+  setTestTenant(primary);
+}, 60_000);
+
+describe("addresses", () => {
+  test("each address opens its own company", async () => {
+    for (const slug of ["acme", "zenith"]) {
+      const me = await (await ask(origin(companies[slug]!), "/api/auth/me")).json();
+      expect(me.company.name.toLowerCase()).toBe(slug);
+      expect(me).toMatchObject({ user: null, setupNeeded: false, recoveryEnabled: false });
+    }
+  });
+
+  test("an unknown address opens nothing", async () => {
+    // "quantumloop" has a full address of its own, so its short one is not used.
+    for (const host of ["nobody", "a.acme", "www", "quantumloop"]) {
+      const res = await ask(`http://${host}.localhost:5173`, "/api/auth/me");
+      expect(res.status).toBe(404);
+      expect((await res.json()).error.code).toBe("unknown_company");
+    }
+  });
+
+  test("the super admin API exists only on the admin address, and company APIs do not", async () => {
+    expect((await ask(origin(companies.acme!), "/api/platform/me", { cookie: adminCookie })).status).toBe(
+      404,
+    );
+    expect((await ask(origin(primary), "/api/platform/tenants", { cookie: adminCookie })).status).toBe(404);
+    expect((await ask(ADMIN, "/api/auth/me")).status).toBe(404);
+    expect((await ask(ADMIN, "/api/leads", { cookie: adminCookie })).status).toBe(404);
+  });
+
+  test("the health check needs no company", async () => {
+    expect((await ask("http://127.0.0.1:3000", "/api/health", { origin: null })).status).toBe(200);
+  });
+
+  test("addresses that would clash or mislead are refused", () => {
+    for (const bad of ["admin", "www", "a", "1st", "a--b", "a-", "A b", "x.y", "a_b"])
+      expect(slugProblem(bad)).not.toBeNull();
+    expect(slugProblem("ratnam-services")).toBeNull();
+  });
+});
+
+describe("one company cannot reach another", () => {
+  test("a session works only in its own company, even with the same user id", async () => {
+    const cookie = await signInAs(companies.acme!);
+    const own = await (await ask(origin(companies.acme!), "/api/auth/me", { cookie })).json();
+    expect(own.user).toMatchObject({ id: 1, email: "boss@acme.test" });
+    const other = await (await ask(origin(companies.zenith!), "/api/auth/me", { cookie })).json();
+    expect(other.user).toBeNull();
+    expect((await ask(origin(companies.zenith!), "/api/leads", { cookie })).status).toBe(401);
+    expect((await ask(origin(primary), "/api/leads", { cookie })).status).toBe(401);
+  });
+
+  test("records with the same id stay apart", async () => {
+    const made: Record<string, number> = {};
+    for (const slug of ["acme", "zenith"])
+      made[slug] = await runInTenant(companies[slug]!, async () => {
+        const [row] = await db
+          .insert(leads)
+          .values({ name: `Secret of ${slug}`, phone: "9000000000", ownerId: 1 })
+          .returning({ id: leads.id });
+        return row!.id;
+      });
+    expect(made.acme).toBe(made.zenith!);
+    for (const [slug, other] of [
+      ["acme", "zenith"],
+      ["zenith", "acme"],
+    ] as const) {
+      const cookie = await signInAs(companies[slug]!);
+      const base = origin(companies[slug]!);
+      for (const path of ["/api/leads", `/api/leads/${made[slug]}`, "/api/search?q=Secret"]) {
+        const text = await (await ask(base, path, { cookie })).text();
+        expect(text).toContain(`Secret of ${slug}`);
+        expect(text).not.toContain(`Secret of ${other}`);
+      }
+    }
+  });
+
+  test("requests running at the same time keep their own company", async () => {
+    const cookies = { acme: await signInAs(companies.acme!), zenith: await signInAs(companies.zenith!) };
+    const asked = Array.from({ length: 40 }, (_, i) => (i % 2 ? "acme" : "zenith") as keyof typeof cookies);
+    const got = await Promise.all(
+      asked.map(async (slug) =>
+        (await ask(origin(companies[slug]!), "/api/auth/me", { cookie: cookies[slug] })).json(),
+      ),
+    );
+    expect(got.map((g) => g.user.email)).toEqual(asked.map((s) => `boss@${s}.test`));
+  });
+
+  test("another company's site cannot post here", async () => {
+    const form = new FormData();
+    form.set("x", "1");
+    const post = (from: string) =>
+      server.request(`${origin(companies.acme!)}/api/auth/logout`, {
+        method: "POST",
+        headers: { host: new URL(origin(companies.acme!)).host, origin: from },
+        body: form,
+      });
+    expect((await post(origin(companies.zenith!))).status).toBe(403);
+    expect((await post(origin(primary))).status).toBe(403);
+    expect((await post(origin(companies.acme!))).status).toBe(200);
+  });
+
+  test("files are kept in separate folders", async () => {
+    const bytes = (s: string) => new TextEncoder().encode(s);
+    for (const slug of ["acme", "zenith"])
+      await runInTenant(companies[slug]!, () => storage.put("avatars/1.webp", bytes(slug)));
+    expect(await runInTenant(companies.acme!, () => storage.file("avatars/1.webp").text())).toBe("acme");
+    expect(await runInTenant(companies.zenith!, () => storage.file("avatars/1.webp").text())).toBe("zenith");
+    runInTenant(primary, () => {
+      expect(storage.exists("avatars/1.webp")).toBe(false);
+      expect(() => storage.exists(`tenants/${companies.acme!.id}/avatars/1.webp`)).toThrow();
+    });
+    runInTenant(companies.acme!, () => {
+      expect(() => storage.exists(`../${companies.zenith!.id}/avatars/1.webp`)).toThrow();
+    });
+    expect(existsSync(join(env.DATA_DIR, "tenants"))).toBe(true);
+    expect(readdirSync(join(env.DATA_DIR, "tenants")).length).toBe(2);
+  });
+
+  test("live updates reach only the same company", () => {
+    const got: Record<string, string[]> = { acme: [], zenith: [] };
+    const closed: string[] = [];
+    for (const slug of ["acme", "zenith"])
+      runInTenant(companies[slug]!, () =>
+        addSocket(1, { send: (d) => got[slug]!.push(d), close: () => closed.push(slug) }),
+      );
+    runInTenant(companies.acme!, () => {
+      publish(1, { type: "invalidate", keys: ["one"] });
+      broadcast({ type: "invalidate", keys: ["all"] });
+      expect(connectedUserIds()).toEqual([1]);
+    });
+    expect(got.acme!.filter((m) => m.includes("invalidate"))).toHaveLength(2);
+    expect(got.zenith!.filter((m) => m.includes("invalidate"))).toHaveLength(0);
+    runInTenant(companies.acme!, closeAllSockets);
+    expect(closed).toEqual(["acme"]);
+  });
+
+  test("the company survives timers and callbacks", async () => {
+    const box = perTenant(() => ({ n: 0 }));
+    const seen = await Promise.all(
+      ["acme", "zenith"].map((slug) =>
+        runInTenant(companies[slug]!, async () => {
+          box().n += 1;
+          await new Promise((r) => setTimeout(r, 5));
+          return [currentTenant().slug, box().n];
+        }),
+      ),
+    );
+    expect(seen).toEqual([
+      ["acme", 1],
+      ["zenith", 1],
+    ]);
+  });
+
+  test("outside a company there is no database at all", () => {
+    expect(() => db.select()).toThrow("No company in context");
+  });
+});
+
+describe("background jobs", () => {
+  test("run once per active company that has the module, and one failure stops nobody else", async () => {
+    const ran: string[] = [];
+    registerJob({
+      name: "test-leads",
+      everyMinutes: 999_999,
+      module: "leads",
+      run: async () => {
+        const { slug } = currentTenant();
+        if (slug === "acme") throw new Error("expected in this test");
+        const [me] = await db.select({ email: users.email }).from(users).limit(1);
+        ran.push(`${slug}:${me?.email}`);
+      },
+    });
+    registerJob({
+      name: "test-renewals",
+      everyMinutes: 999_999,
+      module: "renewals",
+      run: async () => ran.push(`renewals:${currentTenant().slug}`),
+    });
+    await runJob("test-leads");
+    expect(ran).toContain("zenith:boss@zenith.test");
+    expect(ran.some((r) => r.startsWith("acme"))).toBe(false);
+    ran.length = 0;
+    await runJob("test-renewals");
+    expect(ran).toEqual(["renewals:quantumloop"]);
+  });
+});
+
+describe("the plan", () => {
+  test("a module the company lacks is closed to its managers too", async () => {
+    const cookie = await signInAs(companies.acme!);
+    const base = origin(companies.acme!);
+    const me = await (await ask(base, "/api/auth/me", { cookie })).json();
+    expect(me.user.modules).not.toContain("renewals");
+    expect((await ask(base, "/api/renewals", { cookie })).status).toBe(403);
+    expect((await ask(base, "/api/leads", { cookie })).status).toBe(200);
+    const role = { name: "Sneaky", description: "", level: "manager", modules: ["renewals"] };
+    expect((await ask(base, "/api/roles", { cookie, body: role })).status).toBe(400);
+  });
+
+  test("a new company's invoices do not carry the first company's details", async () => {
+    const cookie = await signInAs(companies.acme!);
+    const text = await (await ask(origin(companies.acme!), "/api/settings/company", { cookie })).text();
+    expect(text).toContain("Acme");
+    expect(text.toLowerCase()).not.toContain("quantumloop");
+    expect(text).not.toContain("36AABCQ");
+    expect(JSON.parse(text).settings.invoicePrefix).toBe("ACM");
+  });
+
+  test("the user limit stops new people and reactivation", async () => {
+    const t = companies.zenith!;
+    const cookie = await signInAs(t);
+    const add = (n: number) =>
+      ask(origin(t), "/api/users", { cookie, body: { name: `P${n}`, email: `p${n}@zenith.test` } });
+    const plan = (maxUsers: number | null) =>
+      platform(`/tenants/${t.id}`, { ...newCompany("zenith"), maxUsers }, "PATCH");
+    expect((await plan(2)).status).toBe(200);
+    expect((await add(1)).status).toBe(200);
+    const full = await add(2);
+    expect(full.status).toBe(409);
+    expect((await full.json()).error.message).toContain("Your plan includes 2 active users");
+    expect((await ask(origin(t), "/api/profiles/2/deactivate", { cookie, body: {} })).status).toBe(200);
+    expect((await add(3)).status).toBe(200);
+    expect((await ask(origin(t), "/api/profiles/2/reactivate", { cookie, body: {} })).status).toBe(409);
+    expect((await plan(null)).status).toBe(200);
+  });
+});
+
+describe("Google sign-in", () => {
+  test("the shared callback passes the visit to the company that started it", async () => {
+    const back = await ask(origin(primary), "/api/auth/google/callback?code=abc&state=rnd.acme", {
+      origin: null,
+    });
+    expect(back.status).toBe(302);
+    expect(back.headers.get("location")).toBe(
+      "http://acme.localhost:5173/api/auth/google/callback?code=abc&state=rnd.acme",
+    );
+    // At its own address it is handled there; without the cookie from the start it goes nowhere.
+    const own = await ask(origin(companies.acme!), "/api/auth/google/callback?code=abc&state=rnd.acme", {
+      origin: null,
+    });
+    expect(own.headers.get("location")).toStartWith("/login?error=");
+  });
+
+  test("an unlisted company in the state is never redirected to", async () => {
+    for (const state of ["rnd.evil", "rnd.evil.com", "rnd", ""]) {
+      const res = await ask(origin(primary), `/api/auth/google/callback?code=abc&state=${state}`, {
+        origin: null,
+      });
+      expect(res.headers.get("location")).toStartWith("/login?error=");
+    }
+  });
+
+  test("the server's own setup and recovery sign-in do not open other companies", async () => {
+    const base = origin(companies.acme!);
+    const setup = await ask(base, "/api/auth/setup", { body: { name: "X", email: "x@x.test" } });
+    expect(setup.status).toBe(404);
+    const recovery = await ask(base, "/api/auth/recovery-login", {
+      body: { username: "admin", password: "x" },
+    });
+    expect(recovery.status).toBe(404);
+  });
+});
+
+describe("super admin", () => {
+  test("every page needs a signed-in super admin", async () => {
+    for (const path of ["/tenants", "/audit", "/admins"])
+      expect((await ask(ADMIN, `/api/platform${path}`)).status).toBe(401);
+    expect((await ask(ADMIN, "/api/platform/tenants", { body: newCompany("sneak") })).status).toBe(401);
+    // A company manager's cookie means nothing here.
+    const cookie = await signInAs(companies.acme!);
+    expect((await ask(ADMIN, "/api/platform/tenants", { cookie })).status).toBe(401);
+  });
+
+  test("sign-in needs the password and an unused code", async () => {
+    const { link } = await inviteAdmin("two@platform.test", "Two");
+    const token = link.split("#setup=")[1]!;
+    const { secret } = await (await ask(ADMIN, "/api/platform/setup/start", { body: { token } })).json();
+    const now = stepAt(new Date());
+    const finish = (password: string, code: string) =>
+      ask(ADMIN, "/api/platform/setup/finish", { body: { token, secret, password, code } });
+    expect((await finish("short", codeAt(secret, now))).status).toBe(400);
+    expect((await finish(PASSWORD, "000000")).status).toBe(400);
+    expect((await finish(PASSWORD, codeAt(secret, now))).status).toBe(200);
+    // The link works once.
+    expect((await finish(PASSWORD, codeAt(secret, now))).status).toBe(400);
+
+    const login = (password: string, code: string, email = "two@platform.test") =>
+      ask(ADMIN, "/api/platform/login", { body: { email, password, code } });
+    expect((await login(PASSWORD, codeAt(secret, now))).status).toBe(400); // code already used
+    expect((await login("wrong-password", codeAt(secret, now + 1))).status).toBe(400);
+    expect((await login(PASSWORD, "")).status).toBe(400);
+    const ok = await login(PASSWORD, codeAt(secret, now + 1));
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("set-cookie")).toContain("SameSite=Strict");
+
+    // Removing access ends the open session at once.
+    const cookie = cookieOf(ok);
+    expect((await ask(ADMIN, "/api/platform/tenants", { cookie })).status).toBe(200);
+    const { admins } = await (await platform("/admins")).json();
+    const two = admins.find((a: { email: string }) => a.email === "two@platform.test");
+    expect((await platform(`/admins/${two.id}/access`, { enabled: false })).status).toBe(200);
+    expect((await ask(ADMIN, "/api/platform/tenants", { cookie })).status).toBe(401);
+  });
+
+  test("five wrong sign-ins lock that address out", async () => {
+    await control.delete(platformLoginAttempts);
+    const wrong = () =>
+      ask(ADMIN, "/api/platform/login", {
+        body: { email: "root@platform.test", password: "nope", code: "123456" },
+      });
+    for (let i = 0; i < 5; i++) expect((await wrong()).status).toBe(400);
+    expect((await wrong()).status).toBe(429);
+    await control.delete(platformLoginAttempts);
+  });
+
+  test("pausing closes a company and leaves the others alone", async () => {
+    const t = companies.acme!;
+    const cookie = await signInAs(t);
+    const paused = await platform(`/tenants/${t.id}/suspend`, { reason: "Unpaid" });
+    expect(paused.status).toBe(200);
+    const res = await ask(origin(t), "/api/leads", { cookie });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.code).toBe("company_suspended");
+    expect((await ask(origin(companies.zenith!), "/api/auth/me")).status).toBe(200);
+    expect((await platform(`/tenants/${t.id}/resume`, {})).status).toBe(200);
+    expect((await ask(origin(t), "/api/leads", { cookie })).status).toBe(200);
+    expect((await platform(`/tenants/${primary.id}/suspend`, { reason: "x" })).status).toBe(400);
+  });
+
+  test("a company that failed halfway can be finished", async () => {
+    const t = companies.zenith!;
+    await control.update(tenants).set({ status: "failed", lastError: "boom" }).where(eq(tenants.id, t.id));
+    await refreshTenants();
+    expect((await ask(origin(t), "/api/auth/me")).status).toBe(404);
+    const retried = await platform(`/tenants/${t.id}/retry`, {});
+    expect((await retried.json()).tenant).toMatchObject({ status: "active", lastError: null });
+    // Nothing was added twice.
+    const people = await runInTenant(t, () =>
+      db.select().from(users).where(eq(users.email, "boss@zenith.test")),
+    );
+    expect(people).toHaveLength(1);
+  });
+
+  test("a taken address is refused, and what was done is on record", async () => {
+    expect((await platform("/tenants", newCompany("acme"))).status).toBe(409);
+    expect((await platform("/tenants", newCompany("admin"))).status).toBe(400);
+    const { entries } = await (await platform("/audit")).json();
+    const actions = entries.map((e: { action: string }) => e.action);
+    for (const a of ["Company created", "Company changed", "Company paused", "Company resumed"])
+      expect(actions).toContain(a);
+  });
+
+  test("the company list shows counts, never records", async () => {
+    const text = await (await platform("/tenants")).text();
+    expect(text).not.toContain("Secret of");
+    const acme = JSON.parse(text).tenants.find((t: { slug: string }) => t.slug === "acme");
+    expect(acme.usage.activeUsers).toBe(1);
+  });
+});

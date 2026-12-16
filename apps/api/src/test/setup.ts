@@ -26,5 +26,9 @@ const exists = await sql`SELECT 1 FROM pg_database WHERE datname = ${dbName}`;
 if (!exists.length) await sql.unsafe(`CREATE DATABASE "${dbName}"`);
 await sql.end();
 
-const { runMigrations } = await import("../db/migrate");
-await runMigrations(url.toString());
+const { prepareControl, migrateAll } = await import("../tenancy/provision");
+const { setTestTenant } = await import("../tenancy/context");
+const failed = await migrateAll(() => {});
+if (failed.length) throw new Error(`Migrations failed for ${failed.join(", ")}`);
+// Tests that query the database directly do it as the first company, at http://localhost.
+setTestTenant((await prepareControl()).find((t) => t.isPrimary)!);

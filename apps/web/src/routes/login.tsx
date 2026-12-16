@@ -53,7 +53,8 @@ function Login() {
     <AuthCard
       eyebrow="Secure CRM access"
       title="Welcome back"
-      subtitle="Sign in with the Google account approved by your QuantumLoop manager."
+      subtitle={`Sign in with the Google account approved by your ${data.company.name} manager.`}
+      brand={data.company.logo ? undefined : data.company.name}
     >
       {error && <AuthError>{error}</AuthError>}
       {data.googleEnabled ? (

@@ -31,11 +31,14 @@ export function AuthCard({
   eyebrow,
   title,
   subtitle,
+  brand,
   children,
 }: {
   eyebrow?: string;
   title: string;
   subtitle?: React.ReactNode;
+  /** Shown instead of the QuantumLoop logo, on sites that are not QuantumLoop's. */
+  brand?: string;
   children: React.ReactNode;
 }) {
   const [background] = useBackground();
@@ -60,22 +63,28 @@ export function AuthCard({
                 "max-[520px]:mb-6 max-[520px]:pr-10 max-[520px]:pb-4",
               )}
             >
-              <img
-                src="/logo.svg"
-                alt="QuantumLoop"
-                className={cn(
-                  "h-auto max-h-[54px] w-auto max-w-[290px] dark:hidden",
-                  "max-[520px]:max-h-[46px] max-[520px]:max-w-[235px]",
-                )}
-              />
-              <img
-                src="/logo-light.svg"
-                alt="QuantumLoop"
-                className={cn(
-                  "hidden h-auto max-h-[54px] w-auto max-w-[290px] dark:block",
-                  "max-[520px]:max-h-[46px] max-[520px]:max-w-[235px]",
-                )}
-              />
+              {brand ? (
+                <span className="break-words text-[22px] font-bold leading-tight">{brand}</span>
+              ) : (
+                <>
+                  <img
+                    src="/logo.svg"
+                    alt="QuantumLoop"
+                    className={cn(
+                      "h-auto max-h-[54px] w-auto max-w-[290px] dark:hidden",
+                      "max-[520px]:max-h-[46px] max-[520px]:max-w-[235px]",
+                    )}
+                  />
+                  <img
+                    src="/logo-light.svg"
+                    alt="QuantumLoop"
+                    className={cn(
+                      "hidden h-auto max-h-[54px] w-auto max-w-[290px] dark:block",
+                      "max-[520px]:max-h-[46px] max-[520px]:max-w-[235px]",
+                    )}
+                  />
+                </>
+              )}
             </div>
             <div className="mb-6">
               {eyebrow && (

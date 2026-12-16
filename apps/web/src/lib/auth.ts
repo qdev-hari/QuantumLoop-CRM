@@ -15,6 +15,11 @@ export function useMe(): Me {
   return data.user;
 }
 
+/** The company this address belongs to. */
+export function useCompany() {
+  return useSuspenseQuery(meQuery).data.company;
+}
+
 export const isManager = (u: { role: Role } | null | undefined) => u?.role === "manager";
 export const isFieldOrManager = (u: { role: Role } | null | undefined) =>
   u?.role === "manager" || u?.role === "field_sales";

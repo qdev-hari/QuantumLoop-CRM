@@ -15,7 +15,7 @@ import {
   updateReminder,
 } from "./service";
 
-registerJob({ name: "reminders-due", everyMinutes: 1, run: () => pushDueReminders() });
+registerJob({ name: "reminders-due", everyMinutes: 1, module: "reminders", run: () => pushDueReminders() });
 
 const text = z
   .string()

@@ -3,7 +3,8 @@
 
 import { createHash } from "node:crypto";
 import { addDays, daysInMonth } from "@crm/shared/time";
-import { env } from "../../env";
+import { currentTenant } from "../../tenancy/context";
+import { tenantOrigin } from "../../tenancy/registry";
 import { type GoogleEvent, TIME_ZONE } from "./google";
 
 export type Kind = "task" | "reminder" | "lead";
@@ -17,7 +18,7 @@ export function contentHash(event: GoogleEvent) {
   return createHash("sha256").update(JSON.stringify(event)).digest("base64url");
 }
 
-const link = (path: string) => `${env.APP_URL.replace(/\/$/, "")}${path}`;
+const link = (path: string) => `${tenantOrigin(currentTenant())}${path}`;
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /** "YYYY-MM-DDTHH:MM" plus some minutes, on the wall clock. */

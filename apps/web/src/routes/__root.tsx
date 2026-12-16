@@ -1,12 +1,20 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { createRootRouteWithContext, Link, Outlet } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { Toaster } from "sonner";
 import { ConfirmHost } from "@/components/ui/confirm";
 import { TipProvider } from "@/components/ui/menu";
+import { ApiError, errorMessage } from "@/lib/api";
+import { meQuery } from "@/lib/auth";
 import { useTheme } from "@/lib/theme";
 
 function Root() {
   const [theme] = useTheme();
+  // Read from the cache only: each page loads it. Other companies see their own name on the tab.
+  const company = useQuery({ ...meQuery, enabled: false }).data?.company;
+  useEffect(() => {
+    if (company && !company.logo) document.title = company.name;
+  }, [company]);
   return (
     <TipProvider>
       <Outlet />
@@ -44,7 +52,33 @@ function NotFound() {
   );
 }
 
+const COMPANY_PROBLEMS: Record<string, string> = {
+  unknown_company: "No company here",
+  company_suspended: "This account is paused",
+};
+
+/** The address belongs to no company, its account is paused, or a page failed to load. */
+function LoadError({ error }: { error: unknown }) {
+  const company = error instanceof ApiError ? COMPANY_PROBLEMS[error.code] : undefined;
+  return (
+    <div className="grid min-h-[60dvh] place-items-center px-6 text-center">
+      <div>
+        <h1 className="text-[22px] font-bold">{company ?? "This page could not be loaded"}</h1>
+        <p className="mt-1 text-soft">{errorMessage(error)}</p>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="mt-4 font-semibold text-link hover:underline"
+        >
+          Try again
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   component: Root,
   notFoundComponent: NotFound,
+  errorComponent: LoadError,
 });

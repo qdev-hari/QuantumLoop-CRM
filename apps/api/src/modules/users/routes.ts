@@ -10,6 +10,7 @@ import { badRequest, conflict, found } from "../../lib/errors";
 import { idParam, isEmail, v } from "../../lib/validate";
 import { chosenRoles, presetRole, roleNamesByUser, setUserRoles } from "../roles/routes";
 import { directory } from "./profile";
+import { assertSeat } from "./seats";
 
 const publicUser = {
   id: users.id,
@@ -66,6 +67,7 @@ export const usersRoutes = router()
         ? await chosenRoles(body.roleIds)
         : [await presetRole(body.role as Role)];
       const created = await db.transaction(async (tx) => {
+        await assertSeat(tx);
         const [row] = await tx
           .insert(users)
           .values({ username: email, name, role: body.role, email })

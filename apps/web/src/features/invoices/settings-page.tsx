@@ -91,7 +91,7 @@ export function CompanySettingsPage() {
                 {text("name", "Company name", "Registered company name", { required: true })}
                 {text("invoicePrefix", "Invoice prefix", "e.g. QL", {
                   upper: true,
-                  hint: `New numbers look like ${form.invoicePrefix.trim() || "QL"}/${financialYear()}/00001.`,
+                  hint: `New numbers look like ${form.invoicePrefix.trim() || data.settings.invoicePrefix}/${financialYear()}/00001.`,
                 })}
               </FormGrid>
               <Field label="Registered address">

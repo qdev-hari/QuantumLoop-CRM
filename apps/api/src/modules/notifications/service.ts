@@ -16,6 +16,7 @@ import {
 import type { CurrentUser } from "../../lib/context";
 import { publish, pushCounts, setCountsProvider } from "../../lib/realtime";
 import { afterCommit } from "../../lib/tx";
+import { perTenant } from "../../tenancy/context";
 
 export async function liveCounts(
   userId: number,
@@ -235,13 +236,13 @@ export async function markRead(tx: Tx, userId: number, target: { taskId?: number
 
 // ---- due-date reminders (SPEC 13.3) ----
 
-const dueCheckedOn = new Map<number, string>();
+const dueCheckedOn = perTenant(() => new Map<number, string>());
 
 /** Remind a user about open tasks due tomorrow, today, or overdue by at most 3 days. Once per IST day. */
 export async function checkDueTasks(userId: number, force = false) {
   const today = todayIst();
-  if (!force && dueCheckedOn.get(userId) === today) return 0;
-  dueCheckedOn.set(userId, today);
+  if (!force && dueCheckedOn().get(userId) === today) return 0;
+  dueCheckedOn().set(userId, today);
   const rows = await db
     .select({ id: workTasks.id, title: workTasks.title, dueDate: workTasks.dueDate })
     .from(workTasks)
@@ -276,7 +277,7 @@ export async function checkDueTasks(userId: number, force = false) {
 }
 
 export function resetDueCheck() {
-  dueCheckedOn.clear();
+  dueCheckedOn().clear();
 }
 
 export async function onSocketOpen(userId: number) {

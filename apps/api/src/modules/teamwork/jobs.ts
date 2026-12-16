@@ -90,6 +90,7 @@ export async function sendDigest(now = new Date()) {
 registerJob({
   name: "team-work-notes",
   everyMinutes: 5,
+  module: "team_work",
   run: async () => {
     await sendReminders();
     await sendDigest();

@@ -1,3 +1,4 @@
+import type { ModuleKey } from "@crm/shared/access";
 import { STAGES } from "@crm/shared/enums";
 import { dueView, shortDate } from "@crm/shared/time";
 import { useSuspenseQuery } from "@tanstack/react-query";
@@ -6,6 +7,8 @@ import { ArrowUpRight, CalendarCheck, Phone, TrendingUp } from "lucide-react";
 import { motion } from "motion/react";
 import { useState } from "react";
 import { PageHeader } from "@/components/layout/app-shell";
+import { navFor } from "@/components/layout/nav";
+import { NavIcon } from "@/components/layout/nav-icons";
 import { CountUp, quick, Stagger, StaggerItem, useReducedMotion } from "@/components/motion";
 import { Button } from "@/components/ui/button";
 import { Badge, EmptyState, Panel, PanelHeader, StageBadge } from "@/components/ui/display";
@@ -14,7 +17,7 @@ import { AttendanceToday } from "@/features/attendance/dashboard-card";
 import { Celebrations } from "@/features/profile/celebrations";
 import { RenewalsAttention } from "@/features/renewals/extras";
 import { TeamWorkToday } from "@/features/teamwork/dashboard-card";
-import { useMe } from "@/lib/auth";
+import { useCompany, useMe } from "@/lib/auth";
 import { cn, formatTime, plural } from "@/lib/utils";
 import { type Dashboard, dashboardQuery } from "./queries";
 
@@ -262,120 +265,150 @@ function FollowUps({ data }: { data: Dashboard }) {
 }
 
 function ManagerBlocks({ m }: { m: NonNullable<Dashboard["manager"]> }) {
+  const { modules } = useMe();
+  const has = (m: ModuleKey) => modules.includes(m);
+  if (!has("leads") && !has("field_visits")) return null;
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[repeat(2,minmax(0,1fr))] 2xl:grid-cols-[repeat(3,minmax(0,1fr))]">
-      <Panel>
-        <PanelHeader title="Telecaller team" description="Today's calls and the leads each person owns" />
-        {m.team.length === 0 ? (
-          <EmptyState title="No telecallers yet" className="py-8" />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[460px] text-[13.5px]">
-              <thead>
-                <tr className="text-left text-[12px] font-semibold text-faint">
-                  <th className="px-4 py-2">Name</th>
-                  <th className="px-2 py-2 text-right">Calls today</th>
-                  <th className="px-2 py-2 text-right">Leads owned</th>
-                  <th className="px-2 py-2 text-right">Interested</th>
-                  <th className="px-2 py-2 text-right">Qualified</th>
-                  <th className="px-4 py-2 text-right">Won</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {m.team.map((t) => (
-                  <tr key={t.id} className="tabular">
-                    <td className="px-4 py-2.5 font-semibold">{t.name}</td>
-                    <td className="px-2 py-2.5 text-right">{t.callsToday}</td>
-                    <td className="px-2 py-2.5 text-right">{t.leadsOwned}</td>
-                    <td className="px-2 py-2.5 text-right">{t.interested}</td>
-                    <td className="px-2 py-2.5 text-right">{t.qualified}</td>
-                    <td className="px-4 py-2.5 text-right font-bold text-success">{t.won}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Panel>
-      <Panel>
-        <PanelHeader title="This month" description="All leads created since the 1st" />
-        <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-px bg-line">
-          {[
-            ["Leads", m.month.total, ""],
-            ["Interested", m.month.interestedPct, "%"],
-            ["Qualified", m.month.qualifiedPct, "%"],
-            ["Won", m.month.wonPct, "%"],
-          ].map(([label, value, suffix]) => (
-            <div key={label as string} className="bg-panel p-4">
-              <p className="text-[12.5px] font-semibold text-soft">{label}</p>
-              <p className="tabular mt-0.5 text-[24px] font-bold">
-                <CountUp
-                  value={value as number}
-                  format={(n) => (suffix ? `${n.toFixed(1)}%` : Math.round(n).toString())}
-                />
-              </p>
+      {has("leads") && (
+        <>
+          <Panel>
+            <PanelHeader title="Telecaller team" description="Today's calls and the leads each person owns" />
+            {m.team.length === 0 ? (
+              <EmptyState title="No telecallers yet" className="py-8" />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[460px] text-[13.5px]">
+                  <thead>
+                    <tr className="text-left text-[12px] font-semibold text-faint">
+                      <th className="px-4 py-2">Name</th>
+                      <th className="px-2 py-2 text-right">Calls today</th>
+                      <th className="px-2 py-2 text-right">Leads owned</th>
+                      <th className="px-2 py-2 text-right">Interested</th>
+                      <th className="px-2 py-2 text-right">Qualified</th>
+                      <th className="px-4 py-2 text-right">Won</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {m.team.map((t) => (
+                      <tr key={t.id} className="tabular">
+                        <td className="px-4 py-2.5 font-semibold">{t.name}</td>
+                        <td className="px-2 py-2.5 text-right">{t.callsToday}</td>
+                        <td className="px-2 py-2.5 text-right">{t.leadsOwned}</td>
+                        <td className="px-2 py-2.5 text-right">{t.interested}</td>
+                        <td className="px-2 py-2.5 text-right">{t.qualified}</td>
+                        <td className="px-4 py-2.5 text-right font-bold text-success">{t.won}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Panel>
+          <Panel>
+            <PanelHeader title="This month" description="All leads created since the 1st" />
+            <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-px bg-line">
+              {[
+                ["Leads", m.month.total, ""],
+                ["Interested", m.month.interestedPct, "%"],
+                ["Qualified", m.month.qualifiedPct, "%"],
+                ["Won", m.month.wonPct, "%"],
+              ].map(([label, value, suffix]) => (
+                <div key={label as string} className="bg-panel p-4">
+                  <p className="text-[12.5px] font-semibold text-soft">{label}</p>
+                  <p className="tabular mt-0.5 text-[24px] font-bold">
+                    <CountUp
+                      value={value as number}
+                      format={(n) => (suffix ? `${n.toFixed(1)}%` : Math.round(n).toString())}
+                    />
+                  </p>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      </Panel>
-      <Panel>
-        <PanelHeader
-          title="Field sales today"
-          actions={
-            <Button asChild variant="ghost" size="sm">
-              <Link to="/field-visits">
-                Open <ArrowUpRight />
-              </Link>
-            </Button>
-          }
-        />
-        <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-px border-b border-line bg-line">
-          {[
-            ["Scheduled today", m.visits.scheduledToday],
-            ["Completed today", m.visits.completedToday],
-            ["Awaiting review", m.visits.reviewPending],
-            ["Follow-ups due", m.visits.followupsDue],
-          ].map(([label, value]) => (
-            <div key={label as string} className="bg-panel p-4">
-              <p className="text-[12.5px] font-semibold text-soft">{label}</p>
-              <p className="tabular mt-0.5 text-[24px] font-bold">
-                <CountUp value={value as number} />
-              </p>
-            </div>
-          ))}
-        </div>
-        {m.sessions.length > 0 && (
-          <ul className="divide-y divide-line">
-            {m.sessions.map((s) => (
-              <li key={s.id} className="flex items-center gap-3 px-4 py-2.5 text-[13.5px]">
-                <span
-                  className={cn(
-                    "size-2 rounded-full",
-                    s.status === "active" ? "bg-success" : "bg-line-strong",
-                  )}
-                  aria-hidden
-                />
-                <span className="min-w-0 flex-1 truncate font-semibold">
-                  {s.executiveName ?? "Former user"}
-                </span>
-                <span className="tabular text-soft">
-                  {formatTime(s.startedAt)}–{s.endedAt ? formatTime(s.endedAt) : "now"}
-                </span>
-                <Badge>{plural(s.visitCount, "visit")}</Badge>
-              </li>
-            ))}
-          </ul>
-        )}
-        {m.outcomes.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 border-t border-line px-4 py-3">
-            {m.outcomes.map((o) => (
-              <Badge key={o.outcome ?? ""} tone="accent">
-                {o.outcome} · {o.count}
-              </Badge>
+          </Panel>
+        </>
+      )}
+      {has("field_visits") && (
+        <Panel>
+          <PanelHeader
+            title="Field sales today"
+            actions={
+              <Button asChild variant="ghost" size="sm">
+                <Link to="/field-visits">
+                  Open <ArrowUpRight />
+                </Link>
+              </Button>
+            }
+          />
+          <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-px border-b border-line bg-line">
+            {[
+              ["Scheduled today", m.visits.scheduledToday],
+              ["Completed today", m.visits.completedToday],
+              ["Awaiting review", m.visits.reviewPending],
+              ["Follow-ups due", m.visits.followupsDue],
+            ].map(([label, value]) => (
+              <div key={label as string} className="bg-panel p-4">
+                <p className="text-[12.5px] font-semibold text-soft">{label}</p>
+                <p className="tabular mt-0.5 text-[24px] font-bold">
+                  <CountUp value={value as number} />
+                </p>
+              </div>
             ))}
           </div>
-        )}
-      </Panel>
+          {m.sessions.length > 0 && (
+            <ul className="divide-y divide-line">
+              {m.sessions.map((s) => (
+                <li key={s.id} className="flex items-center gap-3 px-4 py-2.5 text-[13.5px]">
+                  <span
+                    className={cn(
+                      "size-2 rounded-full",
+                      s.status === "active" ? "bg-success" : "bg-line-strong",
+                    )}
+                    aria-hidden
+                  />
+                  <span className="min-w-0 flex-1 truncate font-semibold">
+                    {s.executiveName ?? "Former user"}
+                  </span>
+                  <span className="tabular text-soft">
+                    {formatTime(s.startedAt)}–{s.endedAt ? formatTime(s.endedAt) : "now"}
+                  </span>
+                  <Badge>{plural(s.visitCount, "visit")}</Badge>
+                </li>
+              ))}
+            </ul>
+          )}
+          {m.outcomes.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 border-t border-line px-4 py-3">
+              {m.outcomes.map((o) => (
+                <Badge key={o.outcome ?? ""} tone="accent">
+                  {o.outcome} · {o.count}
+                </Badge>
+              ))}
+            </div>
+          )}
+        </Panel>
+      )}
+    </div>
+  );
+}
+
+/** For people without Leads: where they can go, instead of an empty pipeline. */
+function Shortcuts() {
+  const items = navFor(useMe())
+    .flatMap((s) => s.items)
+    .filter((i) => i.to !== "/");
+  return (
+    <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-3 sm:gap-4 lg:grid-cols-[repeat(4,minmax(0,1fr))]">
+      {items.map((i) => (
+        <Link
+          key={i.to}
+          to={i.to as "/"}
+          className="flex min-w-0 items-center gap-3 rounded-panel border border-line bg-panel p-4 font-semibold shadow-card transition-colors hover:bg-panel-tint"
+        >
+          <NavIcon name={i.glyph} />
+          <span className="min-w-0 truncate">{i.label}</span>
+        </Link>
+      ))}
     </div>
   );
 }
@@ -383,47 +416,57 @@ function ManagerBlocks({ m }: { m: NonNullable<Dashboard["manager"]> }) {
 export function DashboardPage() {
   const { data } = useSuspenseQuery(dashboardQuery);
   const me = useMe();
+  const company = useCompany();
+  const sales = me.modules.includes("leads");
   const followFirst = me.role === "telecaller"; // telecallers see follow-ups above the chart (SPEC 4)
 
   return (
     <>
       <PageHeader
         title="Dashboard"
-        subtitle="Here's where your pipeline stands today."
+        subtitle={sales ? "Here's where your pipeline stands today." : `Today at ${company.name}.`}
         actions={
-          <>
-            <Button asChild>
-              <Link to="/leads/add">+ Add Lead</Link>
-            </Button>
-            <Button asChild variant="secondary">
-              <Link to="/leads">All leads</Link>
-            </Button>
-          </>
+          sales && (
+            <>
+              <Button asChild>
+                <Link to="/leads/add">+ Add Lead</Link>
+              </Button>
+              <Button asChild variant="secondary">
+                <Link to="/leads">All leads</Link>
+              </Button>
+            </>
+          )
         }
       />
       <div className="grid gap-4">
-        <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-3 sm:gap-4 lg:grid-cols-[repeat(4,minmax(0,1fr))]">
-          <Stat label="Open leads" value={data.open} hint={`${data.total} in total`} />
-          <Stat label="Added today" value={data.addedToday} />
-          <Stat label="Last 7 days" value={data.addedWeek} hint="Leads added" />
-          <Stat
-            label="Conversion"
-            value={data.conversionRate}
-            suffix="%"
-            hint={
-              <span className="inline-flex items-center gap-1">
-                <TrendingUp className="size-3.5" /> Won ÷ all leads
-              </span>
-            }
-          />
-        </div>
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <div className={cn("grid gap-4", followFirst && "order-2 lg:order-none")}>
-            {followFirst ? <FollowUps data={data} /> : <TrendChart trend={data.trend} />}
-            {followFirst ? <TrendChart trend={data.trend} /> : <FollowUps data={data} />}
-          </div>
-          <Pipeline data={data} />
-        </div>
+        {sales ? (
+          <>
+            <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-3 sm:gap-4 lg:grid-cols-[repeat(4,minmax(0,1fr))]">
+              <Stat label="Open leads" value={data.open} hint={`${data.total} in total`} />
+              <Stat label="Added today" value={data.addedToday} />
+              <Stat label="Last 7 days" value={data.addedWeek} hint="Leads added" />
+              <Stat
+                label="Conversion"
+                value={data.conversionRate}
+                suffix="%"
+                hint={
+                  <span className="inline-flex items-center gap-1">
+                    <TrendingUp className="size-3.5" /> Won ÷ all leads
+                  </span>
+                }
+              />
+            </div>
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+              <div className={cn("grid gap-4", followFirst && "order-2 lg:order-none")}>
+                {followFirst ? <FollowUps data={data} /> : <TrendChart trend={data.trend} />}
+                {followFirst ? <TrendChart trend={data.trend} /> : <FollowUps data={data} />}
+              </div>
+              <Pipeline data={data} />
+            </div>
+          </>
+        ) : (
+          <Shortcuts />
+        )}
         <AttendanceToday />
         <TeamWorkToday />
         {data.manager && <ManagerBlocks m={data.manager} />}

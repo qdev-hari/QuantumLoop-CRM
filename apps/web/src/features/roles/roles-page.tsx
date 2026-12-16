@@ -17,6 +17,7 @@ import { Badge, Panel } from "@/components/ui/display";
 import { Checkbox, Field, Input, Select } from "@/components/ui/field";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { api, call } from "@/lib/api";
+import { meQuery } from "@/lib/auth";
 import { useOptimistic } from "@/lib/query";
 import { cn } from "@/lib/utils";
 
@@ -25,7 +26,6 @@ export const ROLES_KEY = ["roles"] as const;
 export const rolesQuery = queryOptions({ queryKey: ROLES_KEY, queryFn: fetchRoles, staleTime: 30_000 });
 export type RoleItem = Awaited<ReturnType<typeof fetchRoles>>["roles"][number];
 
-const GROUPS = [...new Set(MODULES.map((m) => m.group))];
 const levelLabel = (level: Role) => ACCESS_LEVELS.find((l) => l.key === level)?.label ?? level;
 const LEVEL_TONES: Record<Role, "neutral" | "warning" | "accent"> = {
   telecaller: "neutral",
@@ -205,6 +205,8 @@ function RoleDialog({ draft, onClose }: { draft: Draft; onClose: () => void }) {
     setForm({ ...form, modules: withRequiredModules(next) });
     setError(null);
   };
+  const { data: me } = useSuspenseQuery(meQuery);
+  const available = MODULES.filter((m) => me.company.modules.includes(m.key));
 
   const save = useOptimistic({
     mutationFn: () => {
@@ -291,43 +293,47 @@ function RoleDialog({ draft, onClose }: { draft: Draft; onClose: () => void }) {
               Modules <span className="tabular font-normal text-soft">· {form.modules.length} on</span>
             </legend>
             <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
-              {GROUPS.map((group) => (
+              {[...new Set(available.map((m) => m.group))].map((group) => (
                 <div key={group} className="min-w-0 rounded-control border border-line">
                   <p className="border-b border-line bg-panel-tint px-3 py-1.5 text-[12px] font-bold uppercase tracking-wide text-faint">
                     {group}
                   </p>
-                  {MODULES.filter((m) => m.group === group).map((m) => {
-                    const locked = needed.has(m.key);
-                    const blocked = m.key === "field_visits" && fieldBlocked;
-                    return (
-                      <label
-                        key={m.key}
-                        className={cn(
-                          "flex min-h-11 min-w-0 items-center gap-3 border-b border-line px-3 py-1.5 last:border-b-0",
-                          locked || blocked ? "cursor-not-allowed" : "cursor-pointer hover:bg-panel-tint",
-                        )}
-                      >
-                        <Checkbox
-                          checked={chosen.has(m.key)}
-                          disabled={locked || blocked}
-                          onChange={() => toggle(m.key)}
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className={cn("block text-[14px]", blocked && "text-faint")}>{m.label}</span>
-                          {locked && (
-                            <span className="block text-[12px] text-soft">
-                              Needed by another module you chose
-                            </span>
+                  {available
+                    .filter((m) => m.group === group)
+                    .map((m) => {
+                      const locked = needed.has(m.key);
+                      const blocked = m.key === "field_visits" && fieldBlocked;
+                      return (
+                        <label
+                          key={m.key}
+                          className={cn(
+                            "flex min-h-11 min-w-0 items-center gap-3 border-b border-line px-3 py-1.5 last:border-b-0",
+                            locked || blocked ? "cursor-not-allowed" : "cursor-pointer hover:bg-panel-tint",
                           )}
-                          {blocked && (
-                            <span className="block text-[12px] text-soft">
-                              Needs a field or manager data access
+                        >
+                          <Checkbox
+                            checked={chosen.has(m.key)}
+                            disabled={locked || blocked}
+                            onChange={() => toggle(m.key)}
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className={cn("block text-[14px]", blocked && "text-faint")}>
+                              {m.label}
                             </span>
-                          )}
-                        </span>
-                      </label>
-                    );
-                  })}
+                            {locked && (
+                              <span className="block text-[12px] text-soft">
+                                Needed by another module you chose
+                              </span>
+                            )}
+                            {blocked && (
+                              <span className="block text-[12px] text-soft">
+                                Needs a field or manager data access
+                              </span>
+                            )}
+                          </span>
+                        </label>
+                      );
+                    })}
                 </div>
               ))}
             </div>

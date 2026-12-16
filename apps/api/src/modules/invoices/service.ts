@@ -6,6 +6,7 @@ import type { z } from "zod";
 import type { Tx } from "../../db/client";
 import { companies, companySettings, invoices } from "../../db/schema";
 import { badRequest, conflict } from "../../lib/errors";
+import { currentTenant } from "../../tenancy/context";
 import type { invoiceBody } from "./schemas";
 
 /** Injectable clock so numbering can be tested across the 31 March / 1 April boundary. */
@@ -215,7 +216,8 @@ export function invoiceSummary(
 
 // ---------- Company settings ----------
 
-const DEFAULT_SETTINGS = {
+/** The first company's details. Every other company starts blank, with its own name. */
+const PRIMARY_SETTINGS = {
   id: 1,
   name: "QUANTUMLOOP PRIVATE LIMITED",
   addressLines:
@@ -241,12 +243,27 @@ const DEFAULT_SETTINGS = {
   invoicePrefix: "QL",
 };
 
+/** Used until a company sets its own: the first letters of its address. */
+export function defaultPrefix() {
+  const { isPrimary, slug } = currentTenant();
+  return isPrimary
+    ? PRIMARY_SETTINGS.invoicePrefix
+    : slug
+        .replace(/[^a-z]/g, "")
+        .slice(0, 3)
+        .toUpperCase();
+}
+
 /** The single settings row; created with these defaults if it is missing. Bank, PAN and UPI details
  * are entered in Settings (they are not kept in this public repository). */
 export async function getSettings(tx: Tx) {
   const row = (await tx.select().from(companySettings).where(eq(companySettings.id, 1)))[0];
   if (row) return row;
-  await tx.insert(companySettings).values(DEFAULT_SETTINGS).onConflictDoNothing();
+  const company = currentTenant();
+  const defaults = company.isPrimary
+    ? PRIMARY_SETTINGS
+    : { id: 1, name: company.name, invoicePrefix: defaultPrefix() };
+  await tx.insert(companySettings).values(defaults).onConflictDoNothing();
   return (await tx.select().from(companySettings).where(eq(companySettings.id, 1)))[0]!;
 }
 
@@ -265,7 +282,7 @@ export function settingsView(s: typeof companySettings.$inferSelect) {
     upiId: s.upiId ?? "",
     defaultTerms: s.defaultTerms ?? "",
     defaultNotes: s.defaultNotes ?? "",
-    invoicePrefix: s.invoicePrefix || "QL",
+    invoicePrefix: s.invoicePrefix || defaultPrefix(),
   };
 }
 
