@@ -19,12 +19,12 @@ describe("navigation", () => {
       navFor("telecaller")
         .at(-1)
         ?.items.map((i) => i.to),
-    ).toEqual(["/profile"]);
+    ).toEqual(["/profile", "/appearance"]);
     expect(
       navFor("manager")
         .at(-1)
         ?.items.map((i) => i.to),
-    ).toEqual(["/profile", "/users", "/branches", "/roles", "/customize", "/activity-logs"]);
+    ).toEqual(["/profile", "/appearance", "/users", "/branches", "/roles", "/customize", "/activity-logs"]);
     const fieldSales = navFor("field_sales").flatMap((s) => s.items.map((i) => i.to));
     expect(fieldSales).toContain("/field-visits");
     expect(navFor("telecaller").flatMap((s) => s.items.map((i) => i.to))).not.toContain("/field-visits");
@@ -41,8 +41,15 @@ describe("navigation", () => {
       navFor({ role: "telecaller", modules: ["attendance"], grants: grantsOf([r]) }).flatMap((s) =>
         s.items.map((i) => i.to),
       );
-    expect(menu(role)).toEqual(["/attendance", "/attendance/team", "/reports", "/profile", "/users"]);
-    expect(menu({ ...role, reach: "own" })).toEqual(["/attendance", "/profile"]);
+    expect(menu(role)).toEqual([
+      "/attendance",
+      "/attendance/team",
+      "/reports",
+      "/profile",
+      "/appearance",
+      "/users",
+    ]);
+    expect(menu({ ...role, reach: "own" })).toEqual(["/attendance", "/profile", "/appearance"]);
   });
 
   test("active item matching", () => {

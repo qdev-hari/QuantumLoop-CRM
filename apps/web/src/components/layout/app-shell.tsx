@@ -9,12 +9,12 @@ import { Avatar } from "@/components/ui/display";
 import { Tip } from "@/components/ui/menu";
 import { StatusChip } from "@/features/teamwork/status-chip";
 import { api, call } from "@/lib/api";
+import { useBackground, useSidebarGradient } from "@/lib/appearance";
 import { type Me, useCompany, useMe } from "@/lib/auth";
 import type { Ink } from "@/lib/backgrounds";
 import { directoryQuery } from "@/lib/people";
 import { COUNTS_KEY, type Counts } from "@/lib/realtime";
 import { useLeadNames, useNames } from "@/lib/setup";
-import { useBackground, useSidebarGradient } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { BackgroundCanvas } from "./background-canvas";
 import { CommandPalette, openCommandPalette } from "./command-palette";
@@ -144,7 +144,7 @@ function Rail({
           </button>
         </NotificationsMenu>
         <ThemeMenu>
-          <button type="button" className={railButton} aria-label="Theme">
+          <button type="button" className={railButton} aria-label="Light or dark">
             <NavIcon name="theme" />
           </button>
         </ThemeMenu>
@@ -392,8 +392,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const current = currentSection(sections, pathname);
   const [collapsed, toggleCollapsed] = useCollapsed();
   const [drawer, setDrawer] = useState(false);
-  const [gradient] = useSidebarGradient();
-  const [background] = useBackground();
+  const gradient = useSidebarGradient();
+  const background = useBackground();
   const railInk = gradient ? background.railInk : undefined;
   const panelInk = gradient ? background.panelInk : undefined;
   const wide = useWide();

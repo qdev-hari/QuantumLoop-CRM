@@ -105,6 +105,16 @@ cases as it does for leads.
 - `transaction()` joins one that is already running; an inner failure you catch undoes only itself.
 - `src/test/ratnam.test.ts` is the client's acceptance checklist, run in a company of its own.
 
+## How the app looks
+
+- `styles/globals.css` holds the standard colours. A person's own background, text, button colour and font
+  come from fixed lists in `packages/shared/src/appearance.ts` and replace those variables, so use the
+  variables (`bg-panel`, `text-soft`, `bg-primary`...) and never a colour of your own.
+- To add a choice, add it to a list there, in light and dark. The test refuses one that is hard to read.
+- It is saved in `users.appearance` (null: standard). `index.html` draws it before anything loads.
+- The sidebar button switches light and dark only; the rest is on the Appearance page.
+- No hairlines: the line colours are transparent. Set things apart by surface, fill or space.
+
 ## Ground rules
 
 - **Git:** work on a branch and open a pull request into `main` (see `CONTRIBUTING.md`). Merging to

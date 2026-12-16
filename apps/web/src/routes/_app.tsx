@@ -1,10 +1,12 @@
 import { moduleForPath } from "@crm/shared/access";
+import { cleanAppearance } from "@crm/shared/appearance";
 import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { AppShell } from "@/components/layout/app-shell";
 import { LiveToasts } from "@/components/layout/live-toasts";
 import { navFor } from "@/components/layout/nav";
+import { applyAppearance, deviceStandard } from "@/lib/appearance";
 import { meQuery, useMe } from "@/lib/auth";
 import { startRealtime, stopRealtime } from "@/lib/realtime";
 import { setupQuery } from "@/lib/setup";
@@ -33,6 +35,9 @@ function Authenticated() {
     startRealtime(qc, me.id);
     return () => stopRealtime();
   }, [me.id]);
+  // Theirs, not whoever used this device before. Compared as text: it is a new object on every fetch.
+  const look = JSON.stringify(me.appearance ?? deviceStandard());
+  useEffect(() => applyAppearance(cleanAppearance(JSON.parse(look))), [me.id, look]);
   return (
     <AppShell>
       <Outlet />

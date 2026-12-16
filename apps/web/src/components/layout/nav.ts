@@ -122,6 +122,7 @@ export const NAV: NavSection[] = [
     items: [
       // Everyone has a profile, so this section shows for everyone with at least this item.
       { to: "/profile", label: "My profile", glyph: "users" },
+      { to: "/appearance", label: "Appearance", glyph: "theme" },
       { to: "/users", label: "Users", glyph: "users", permission: "people.manage" },
       { to: "/branches", label: "Branches", glyph: "pin", managerOnly: true },
       { to: "/roles", label: "Roles", glyph: "admin", managerOnly: true },

@@ -2,6 +2,7 @@
 // schema (app.py L184-653, L4128-4270, L5707-5724) so the import stays mechanical. Type changes
 // follow PLAN section 5.2.
 import { REACHES } from "@crm/shared/access";
+import type { Appearance } from "@crm/shared/appearance";
 import type { LayoutItem } from "@crm/shared/dashboard";
 import { PROJECT_STATUSES, ROLES, TASK_STATUSES, VISIT_STATUSES } from "@crm/shared/enums";
 import type { CustomValues, RecordConfig, VisitRules } from "@crm/shared/records";
@@ -73,6 +74,8 @@ export const users = pgTable(
     passwordHash: text("password_hash"),
     passwordSetAt: ts("password_set_at"),
     mustChangePassword: boolean("must_change_password").notNull().default(false),
+    // How they chose to see the app; null for the standard look.
+    appearance: jsonb("appearance").$type<Appearance>(),
     // When their last live connection closed (shown as "last seen").
     lastSeenAt: ts("last_seen_at"),
   },

@@ -1,5 +1,6 @@
 // Employee profiles: picture, personal details, deactivation, the user's own sign-in sessions,
 // upcoming birthdays and work anniversaries, and who is online.
+import { cleanAppearance, STANDARD } from "@crm/shared/appearance";
 import type { Role } from "@crm/shared/enums";
 import { addDays, todayIst } from "@crm/shared/time";
 import { and, asc, desc, eq, gt, isNull, ne } from "drizzle-orm";
@@ -213,6 +214,18 @@ export const profileRoutes = router()
       return c.json({ ok: true });
     },
   )
+
+  // ---- how I see the app ----
+  .put("/me/appearance", v("json", z.record(z.string().max(20), z.unknown())), async (c) => {
+    // Only choices from the lists are kept, and the standard look is kept as none at all.
+    const look = cleanAppearance(c.req.valid("json"));
+    const standard = JSON.stringify(look) === JSON.stringify(STANDARD);
+    await db
+      .update(users)
+      .set({ appearance: standard ? null : look })
+      .where(eq(users.id, c.get("user").id));
+    return c.json({ appearance: look });
+  })
 
   // ---- my password (for people who sign in without Google) ----
   .put(

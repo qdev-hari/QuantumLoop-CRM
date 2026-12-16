@@ -16,6 +16,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppActivityLogsRouteImport } from './routes/_app/activity-logs'
+import { Route as AppAppearanceRouteImport } from './routes/_app/appearance'
 import { Route as AppBranchesRouteImport } from './routes/_app/branches'
 import { Route as AppChatRouteRouteImport } from './routes/_app/chat/route'
 import { Route as AppCustomizeRouteImport } from './routes/_app/customize'
@@ -98,6 +99,11 @@ const AppIndexRoute = AppIndexRouteImport.update({
 const AppActivityLogsRoute = AppActivityLogsRouteImport.update({
   id: '/activity-logs',
   path: '/activity-logs',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppAppearanceRoute = AppAppearanceRouteImport.update({
+  id: '/appearance',
+  path: '/appearance',
   getParentRoute: () => AppRoute,
 } as any)
 const AppBranchesRoute = AppBranchesRouteImport.update({
@@ -355,6 +361,7 @@ export interface FileRoutesByFullPath {
   '/chat': typeof AppChatRouteRouteWithChildren
   '/tasks': typeof AppTasksRouteRouteWithChildren
   '/activity-logs': typeof AppActivityLogsRoute
+  '/appearance': typeof AppAppearanceRoute
   '/branches': typeof AppBranchesRoute
   '/customize': typeof AppCustomizeRoute
   '/my-tasks': typeof AppMyTasksRoute
@@ -409,6 +416,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/activity-logs': typeof AppActivityLogsRoute
+  '/appearance': typeof AppAppearanceRoute
   '/branches': typeof AppBranchesRoute
   '/customize': typeof AppCustomizeRoute
   '/my-tasks': typeof AppMyTasksRoute
@@ -468,6 +476,7 @@ export interface FileRoutesById {
   '/_app/chat': typeof AppChatRouteRouteWithChildren
   '/_app/tasks': typeof AppTasksRouteRouteWithChildren
   '/_app/activity-logs': typeof AppActivityLogsRoute
+  '/_app/appearance': typeof AppAppearanceRoute
   '/_app/branches': typeof AppBranchesRoute
   '/_app/customize': typeof AppCustomizeRoute
   '/_app/my-tasks': typeof AppMyTasksRoute
@@ -528,6 +537,7 @@ export interface FileRouteTypes {
     | '/chat'
     | '/tasks'
     | '/activity-logs'
+    | '/appearance'
     | '/branches'
     | '/customize'
     | '/my-tasks'
@@ -582,6 +592,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/setup'
     | '/activity-logs'
+    | '/appearance'
     | '/branches'
     | '/customize'
     | '/my-tasks'
@@ -640,6 +651,7 @@ export interface FileRouteTypes {
     | '/_app/chat'
     | '/_app/tasks'
     | '/_app/activity-logs'
+    | '/_app/appearance'
     | '/_app/branches'
     | '/_app/customize'
     | '/_app/my-tasks'
@@ -747,6 +759,13 @@ declare module '@tanstack/react-router' {
       path: '/activity-logs'
       fullPath: '/activity-logs'
       preLoaderRoute: typeof AppActivityLogsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/appearance': {
+      id: '/_app/appearance'
+      path: '/appearance'
+      fullPath: '/appearance'
+      preLoaderRoute: typeof AppAppearanceRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/branches': {
@@ -1137,6 +1156,7 @@ interface AppRouteChildren {
   AppChatRouteRoute: typeof AppChatRouteRouteWithChildren
   AppTasksRouteRoute: typeof AppTasksRouteRouteWithChildren
   AppActivityLogsRoute: typeof AppActivityLogsRoute
+  AppAppearanceRoute: typeof AppAppearanceRoute
   AppBranchesRoute: typeof AppBranchesRoute
   AppCustomizeRoute: typeof AppCustomizeRoute
   AppMyTasksRoute: typeof AppMyTasksRoute
@@ -1182,6 +1202,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppChatRouteRoute: AppChatRouteRouteWithChildren,
   AppTasksRouteRoute: AppTasksRouteRouteWithChildren,
   AppActivityLogsRoute: AppActivityLogsRoute,
+  AppAppearanceRoute: AppAppearanceRoute,
   AppBranchesRoute: AppBranchesRoute,
   AppCustomizeRoute: AppCustomizeRoute,
   AppMyTasksRoute: AppMyTasksRoute,

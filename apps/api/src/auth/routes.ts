@@ -1,3 +1,4 @@
+import { cleanAppearance } from "@crm/shared/appearance";
 import { and, asc, count, sql as dsql, eq, gte, isNotNull, isNull, lt, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { deleteCookie, getCookie, getSignedCookie, setCookie, setSignedCookie } from "hono/cookie";
@@ -55,8 +56,12 @@ export const authRoutes = new Hono<AppEnv>()
   .get("/me", async (c) => {
     const session = await loadSession(getCookie(c, SESSION_COOKIE) ?? "");
     const { name, modules, logo, icon } = currentTenant();
+    const user = session?.user;
+    const [own] = user
+      ? await db.select({ appearance: users.appearance }).from(users).where(eq(users.id, user.id))
+      : [];
     return c.json({
-      user: session?.user ?? null,
+      user: user ? { ...user, appearance: own?.appearance ? cleanAppearance(own.appearance) : null } : null,
       // logo: the logo files shipped with the app are the first company's.
       company: {
         name,

@@ -12,6 +12,9 @@
 @custom-variant inkd (&:where([data-ink="dark"], [data-ink="dark"] *));
 
 :root {
+  /* A person's own background, text, accent and font replace some of these (lib/appearance.ts). Keep the
+     colours in step with shared/appearance.ts; a test compares them. */
+  --app-font: "Inter Tight", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --brand-blue: #293358;
   --canvas: #f7fafe;
   --panel: #ffffff;
@@ -119,7 +122,7 @@
 }
 
 @theme inline {
-  --font-sans: "Inter Tight", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: var(--app-font);
   --color-canvas: var(--canvas);
   /* No hairlines: the app's thin lines are drawn with these, so they take up their space but are not
      seen. Cards stand apart by colour and shadow, fields by their fill. Lines that mean something

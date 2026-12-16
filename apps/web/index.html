@@ -22,6 +22,20 @@
         }
         const dark = saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
         document.documentElement.dataset.theme = dark ? "dark" : "light";
+        // The person's own background, colours and font (lib/appearance.ts).
+        try {
+          const paint = JSON.parse(localStorage.getItem("appearance-paint") ?? "null");
+          if (paint?.css)
+            document.head.append(
+              Object.assign(document.createElement("style"), { id: "appearance", textContent: paint.css }),
+            );
+          if (paint?.font)
+            document.head.append(
+              Object.assign(document.createElement("link"), { rel: "stylesheet", href: paint.font }),
+            );
+        } catch {
+          // storage blocked, or not ours: the standard look
+        }
       })();
     </script>
   </head>

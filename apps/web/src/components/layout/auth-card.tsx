@@ -1,6 +1,7 @@
 import { AlertCircle } from "lucide-react";
 import { FadeIn } from "@/components/motion";
-import { useBackground, useTheme } from "@/lib/theme";
+import { useBackground } from "@/lib/appearance";
+import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { BackgroundCanvas } from "./background-canvas";
 import { CompanyLogo } from "./company-logo";
@@ -45,7 +46,7 @@ export function AuthCard({
   logoUrl?: string | null;
   children: React.ReactNode;
 }) {
-  const [background] = useBackground();
+  const background = useBackground();
   return (
     <div className="grid min-h-dvh grid-rows-[140px_minmax(0,1fr)] bg-panel nav:grid-cols-2 nav:grid-rows-1">
       <div className="relative overflow-hidden">
