@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { spring, useReducedMotion } from "@/components/motion";
 import { Avatar } from "@/components/ui/display";
 import { Tip } from "@/components/ui/menu";
+import { StatusChip } from "@/features/teamwork/status-chip";
 import { api, call } from "@/lib/api";
 import { type Me, useMe } from "@/lib/auth";
 import type { Ink } from "@/lib/backgrounds";
@@ -233,6 +234,7 @@ function Panel({
         })}
       </nav>
       <div className="px-3 pb-2 empty:hidden">
+        <StatusChip />
         <TimerChip />
       </div>
       <div className="mt-auto flex items-center justify-between gap-2 border-t border-line-strong py-3 pl-4 pr-3">

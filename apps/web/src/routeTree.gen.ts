@@ -22,6 +22,7 @@ import { Route as AppRemindersRouteImport } from './routes/_app/reminders'
 import { Route as AppRolesRouteImport } from './routes/_app/roles'
 import { Route as AppSearchRouteImport } from './routes/_app/search'
 import { Route as AppTasksRouteRouteImport } from './routes/_app/tasks/route'
+import { Route as AppTeamWorkRouteImport } from './routes/_app/team-work'
 import { Route as AppUsersRouteImport } from './routes/_app/users'
 import { Route as AppAttendanceIndexRouteImport } from './routes/_app/attendance/index'
 import { Route as AppAttendanceTeamRouteImport } from './routes/_app/attendance/team'
@@ -119,6 +120,11 @@ const AppSearchRoute = AppSearchRouteImport.update({
 const AppTasksRouteRoute = AppTasksRouteRouteImport.update({
   id: '/tasks',
   path: '/tasks',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppTeamWorkRoute = AppTeamWorkRouteImport.update({
+  id: '/team-work',
+  path: '/team-work',
   getParentRoute: () => AppRoute,
 } as any)
 const AppUsersRoute = AppUsersRouteImport.update({
@@ -305,6 +311,7 @@ export interface FileRoutesByFullPath {
   '/reminders': typeof AppRemindersRoute
   '/roles': typeof AppRolesRoute
   '/search': typeof AppSearchRoute
+  '/team-work': typeof AppTeamWorkRoute
   '/users': typeof AppUsersRoute
   '/attendance/team': typeof AppAttendanceTeamRoute
   '/chat/$peerId': typeof AppChatPeerIdRoute
@@ -350,6 +357,7 @@ export interface FileRoutesByTo {
   '/reminders': typeof AppRemindersRoute
   '/roles': typeof AppRolesRoute
   '/search': typeof AppSearchRoute
+  '/team-work': typeof AppTeamWorkRoute
   '/users': typeof AppUsersRoute
   '/': typeof AppIndexRoute
   '/attendance/team': typeof AppAttendanceTeamRoute
@@ -400,6 +408,7 @@ export interface FileRoutesById {
   '/_app/reminders': typeof AppRemindersRoute
   '/_app/roles': typeof AppRolesRoute
   '/_app/search': typeof AppSearchRoute
+  '/_app/team-work': typeof AppTeamWorkRoute
   '/_app/users': typeof AppUsersRoute
   '/_app/': typeof AppIndexRoute
   '/_app/attendance/team': typeof AppAttendanceTeamRoute
@@ -451,6 +460,7 @@ export interface FileRouteTypes {
     | '/reminders'
     | '/roles'
     | '/search'
+    | '/team-work'
     | '/users'
     | '/attendance/team'
     | '/chat/$peerId'
@@ -496,6 +506,7 @@ export interface FileRouteTypes {
     | '/reminders'
     | '/roles'
     | '/search'
+    | '/team-work'
     | '/users'
     | '/'
     | '/attendance/team'
@@ -545,6 +556,7 @@ export interface FileRouteTypes {
     | '/_app/reminders'
     | '/_app/roles'
     | '/_app/search'
+    | '/_app/team-work'
     | '/_app/users'
     | '/_app/'
     | '/_app/attendance/team'
@@ -680,6 +692,13 @@ declare module '@tanstack/react-router' {
       path: '/tasks'
       fullPath: '/tasks'
       preLoaderRoute: typeof AppTasksRouteRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/team-work': {
+      id: '/_app/team-work'
+      path: '/team-work'
+      fullPath: '/team-work'
+      preLoaderRoute: typeof AppTeamWorkRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/users': {
@@ -970,6 +989,7 @@ interface AppRouteChildren {
   AppRemindersRoute: typeof AppRemindersRoute
   AppRolesRoute: typeof AppRolesRoute
   AppSearchRoute: typeof AppSearchRoute
+  AppTeamWorkRoute: typeof AppTeamWorkRoute
   AppUsersRoute: typeof AppUsersRoute
   AppIndexRoute: typeof AppIndexRoute
   AppAttendanceTeamRoute: typeof AppAttendanceTeamRoute
@@ -1007,6 +1027,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppRemindersRoute: AppRemindersRoute,
   AppRolesRoute: AppRolesRoute,
   AppSearchRoute: AppSearchRoute,
+  AppTeamWorkRoute: AppTeamWorkRoute,
   AppUsersRoute: AppUsersRoute,
   AppIndexRoute: AppIndexRoute,
   AppAttendanceTeamRoute: AppAttendanceTeamRoute,

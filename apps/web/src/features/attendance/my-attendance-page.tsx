@@ -1,9 +1,10 @@
 import { type AttendanceMode, DAY_STATUS, hoursLabel, REQUEST_DAYS_BACK } from "@crm/shared/attendance";
 import { addDays, todayIst } from "@crm/shared/time";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { Building2, House, LogIn, LogOut, Users } from "lucide-react";
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/app-shell";
 import { Button } from "@/components/ui/button";
 import { Panel, PanelHeader, Skeleton } from "@/components/ui/display";
@@ -47,6 +48,8 @@ function useElapsed(since: string | null | undefined) {
 }
 
 function TodayCard() {
+  const me = useMe();
+  const navigate = useNavigate();
   const { data } = useQuery(todayQuery);
   const [mode, setMode] = useState<AttendanceMode>("office");
   const record = data?.record ?? null;
@@ -63,6 +66,14 @@ function TodayCard() {
     mutationFn: () => call(api.attendance["punch-out"].$post()),
     invalidate: keys,
     success: "Punched out. See you tomorrow.",
+    // Punching out is the moment to write the day's summary.
+    onSuccess: () => {
+      if (me.modules.includes("team_work"))
+        toast("Write today's work summary?", {
+          action: { label: "Open", onClick: () => navigate({ to: "/team-work", search: { tab: "day" } }) },
+          duration: 8000,
+        });
+    },
   });
   const switchMode = useOptimistic({
     mutationFn: (m: AttendanceMode) => call(api.attendance.mode.$post({ json: { mode: m } })),

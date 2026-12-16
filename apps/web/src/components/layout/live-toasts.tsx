@@ -60,8 +60,12 @@ export function LiveToasts() {
           else if (n.kind === "attendance_wfh" || n.kind === "attendance_request")
             navigate({ to: "/attendance/team", search: { tab: "approvals" } });
           else if (n.kind?.startsWith("attendance")) navigate({ to: "/attendance" });
+          else if (n.kind === "teamwork_digest") navigate({ to: "/team-work", search: { tab: "digest" } });
+          else if (n.kind === "teamwork_reminder") navigate({ to: "/team-work", search: { tab: "day" } });
         };
-        const canOpen = Boolean(n.lead || n.task || n.renewal || n.kind?.startsWith("attendance"));
+        const canOpen = Boolean(
+          n.lead || n.task || n.renewal || n.kind?.startsWith("attendance") || n.kind?.startsWith("teamwork"),
+        );
         const tag = `note-${n.id}`;
         playChime(tag);
         if (!attending() && showDesktop(n.title, { body: n.body ?? undefined, tag }, open)) return;
