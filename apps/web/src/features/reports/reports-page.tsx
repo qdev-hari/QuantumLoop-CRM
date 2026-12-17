@@ -14,7 +14,7 @@ import { Input, Select } from "@/components/ui/field";
 import { Segmented } from "@/components/ui/segmented";
 import { FilterBar } from "@/features/dashboard/filter-bar";
 import { asQuery } from "@/features/dashboard/queries";
-import { api, call, errorMessage } from "@/lib/api";
+import { api, call, errorMessage, send } from "@/lib/api";
 import { can, useMe } from "@/lib/auth";
 import { useSetup } from "@/lib/setup";
 import { cn, formatDay, formatMoney } from "@/lib/utils";
@@ -259,7 +259,7 @@ function Downloads({ report, query }: { report: string; query: Record<string, st
   const get = async (format: "xlsx" | "csv") => {
     setBusy(format);
     try {
-      const res = await fetch(`/api/reports/${report}/file?${new URLSearchParams({ ...query, format })}`);
+      const res = await send(`/api/reports/${report}/file?${new URLSearchParams({ ...query, format })}`);
       if (!res.ok) throw new Error((await res.json()).error?.message ?? "The file could not be made.");
       const name = /filename\*=UTF-8''([^;]+)/.exec(res.headers.get("content-disposition") ?? "")?.[1];
       saveFile(await res.blob(), name ? decodeURIComponent(name) : `report.${format}`);

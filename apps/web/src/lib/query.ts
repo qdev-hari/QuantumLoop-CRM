@@ -16,6 +16,8 @@ export const queryClient = new QueryClient({
       refetchOnWindowFocus: true,
       retry: (count, err) => !(err instanceof ApiError && err.status >= 400 && err.status < 500) && count < 2,
     },
+    // Offline, fail at once and say so. The default is to wait without a word and send it later.
+    mutations: { networkMode: "always" },
   },
   mutationCache: new MutationCache({
     onError: (err, _vars, _ctx, mutation) => {

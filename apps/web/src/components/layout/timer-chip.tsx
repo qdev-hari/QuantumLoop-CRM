@@ -4,13 +4,13 @@ import { Link } from "@tanstack/react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { spring } from "@/components/motion";
-import { call } from "@/lib/api";
+import { call, send } from "@/lib/api";
 
 export type RunningTimer = { id: number; taskId: number; title: string; startedAt: string } | null;
 
 export const timerQuery = {
   queryKey: ["timer"],
-  queryFn: () => call(fetch("/api/tasks/timer")) as Promise<{ running: RunningTimer }>,
+  queryFn: () => call(send("/api/tasks/timer")) as Promise<{ running: RunningTimer }>,
   staleTime: 60_000,
 };
 

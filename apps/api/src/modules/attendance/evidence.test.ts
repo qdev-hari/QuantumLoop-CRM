@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { todayIst } from "@crm/shared/time";
 import { eq } from "drizzle-orm";
 import { db } from "../../db/client";
-import { attendanceDays, attendancePunches } from "../../db/schema";
+import { attendanceDays, attendancePunches, notifications } from "../../db/schema";
 import { client, makeUser, resetDb, type TestUser } from "../../test/helpers";
 
 let boss: TestUser;
@@ -52,6 +52,7 @@ describe("punching with a selfie and location", () => {
     expect((await client(me).post("/api/attendance/punch-out")).status).toBe(400);
     expect((await punch("out", { photo: JPEG, ...HERE })).status).toBe(200);
     const rows = await db.select().from(attendancePunches).orderBy(attendancePunches.id);
+    expect(await db.select().from(notifications)).toHaveLength(0);
     expect(rows.map((r) => [r.kind, r.lat, r.accuracy, r.needsReview])).toEqual([
       ["in", 16.5062, 15, false],
       ["out", 16.5062, 15, false],
@@ -65,6 +66,10 @@ describe("punching with a selfie and location", () => {
     expect((await punch("in", { ...HERE, note: " " })).status).toBe(400);
     expect((await punch("in", { photo: JPEG, note: "GPS is broken" })).status).toBe(200);
     const queue = async () => (await client(boss).json("GET", "/api/attendance/approvals")).punches;
+    const told = await db.select().from(notifications).where(eq(notifications.kind, "attendance_missing"));
+    expect(told.map((n) => [n.userId, n.title, n.body])).toEqual([
+      [boss.id, "Farah punched in without a location", "GPS is broken"],
+    ]);
     const [item] = await queue();
     expect(item).toMatchObject({
       name: "Farah",

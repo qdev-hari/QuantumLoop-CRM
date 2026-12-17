@@ -1,12 +1,15 @@
 import type { PlatformType } from "@crm/api/src/platform/routes";
 import { queryOptions } from "@tanstack/react-query";
 import { hc } from "hono/client";
-import { call } from "@/lib/api";
+import { call, send } from "@/lib/api";
 
 /** The super admin site runs on its own address; a company's address never shows it. */
 export const isAdminSite = window.location.hostname.startsWith("admin.");
 
-export const platform = hc<PlatformType>("/api/platform", { init: { credentials: "same-origin" } });
+export const platform = hc<PlatformType>("/api/platform", {
+  init: { credentials: "same-origin" },
+  fetch: send,
+});
 
 const fetchMe = () => call(platform.me.$get());
 const fetchTenants = () => call(platform.tenants.$get());

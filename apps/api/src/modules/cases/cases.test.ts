@@ -6,7 +6,15 @@ import { checkPlace, maskAccount, metresBetween } from "@crm/shared/records";
 import { addDays, istToDate, todayIst } from "@crm/shared/time";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "../../db/client";
-import { activityLogs, borrowers, caseEvents, caseVisits, notifications, recordFiles } from "../../db/schema";
+import {
+  activityLogs,
+  borrowers,
+  caseEvents,
+  cases,
+  caseVisits,
+  notifications,
+  recordFiles,
+} from "../../db/schema";
 import { client, makeUser, resetDb, type TestUser } from "../../test/helpers";
 import { clearUnusedFiles } from "../files/service";
 import { sendCaseReminders } from "./jobs";
@@ -547,6 +555,28 @@ describe("photos as proof", () => {
     await start(next);
     await snap(next);
     expect(await status(submit(next))).toBe(200);
+    const bare = await newVisit(id);
+    await start(bare, null, "No signal");
+    expect(await status(submit(bare, { at: null, photoReason: "Camera broke" }))).toBe(200);
+    const told = (who: string) =>
+      db
+        .select()
+        .from(notifications)
+        .where(and(eq(notifications.userId, p[who]!.id), eq(notifications.kind, "case_result")))
+        .orderBy(notifications.id);
+    const rows = await told("Vani");
+    expect(rows.map((n) => n.title)).toEqual([
+      "C-000001: visit completed, no photo",
+      "C-000001: visit completed",
+      "C-000001: visit completed, no photo or location",
+    ]);
+    expect(rows[2]!.body).not.toContain("Camera broke"); // it shows on lock screens
+    // Nobody in charge of the case: the company's managers hear about it instead.
+    await db.update(cases).set({ managerId: null }).where(eq(cases.id, id));
+    const last = await newVisit(id);
+    await start(last);
+    expect(await status(submit(last, { photoReason: "Camera broke" }))).toBe(200);
+    expect((await told("Boss")).map((n) => n.title)).toEqual(["C-000001: visit completed, no photo"]);
   }, 30_000);
 });
 

@@ -4,6 +4,7 @@ import { Copy, Link2, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Toaster, toast } from "sonner";
 import { PageHeader } from "@/components/layout/app-shell";
+import { OfflineNotice } from "@/components/layout/offline-notice";
 import { Button } from "@/components/ui/button";
 import { ConfirmHost, confirmAction } from "@/components/ui/confirm";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
@@ -103,6 +104,7 @@ export function PlatformApp() {
   return (
     <>
       {content}
+      <OfflineNotice />
       <ConfirmHost />
       <Toaster theme={theme} position="bottom-right" duration={5000} />
     </>

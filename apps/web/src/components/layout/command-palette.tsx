@@ -4,7 +4,7 @@ import { Command } from "cmdk";
 import { Building2, FileText, Landmark, Loader2, Search, User, UserRound } from "lucide-react";
 import { Dialog as D } from "radix-ui";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { call } from "@/lib/api";
+import { call, send } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { useLeadNames, useMenuNames, useNames } from "@/lib/setup";
 import { navFor } from "./nav";
@@ -74,7 +74,7 @@ export function CommandPalette() {
   const companyNames = useNames("company");
   const { data, isFetching } = useQuery({
     queryKey: ["search", term],
-    queryFn: () => call(fetch(`/api/search?q=${encodeURIComponent(term)}`)) as Promise<Results>,
+    queryFn: () => call(send(`/api/search?q=${encodeURIComponent(term)}`)) as Promise<Results>,
     enabled: isOpen && term.length >= 2,
     staleTime: 15_000,
   });

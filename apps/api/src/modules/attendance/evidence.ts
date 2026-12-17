@@ -13,7 +13,17 @@ import { type Ids, within } from "../../lib/scope";
 import { storage } from "../../lib/storage";
 import { transaction } from "../../lib/tx";
 import { cleanFix, type Fix } from "../cases/visits";
-import { type Actor, changed, getSettings, mayDecideOwn, myToday, punchIn, punchOut } from "./service";
+import { notify } from "../notifications/service";
+import {
+  type Actor,
+  changed,
+  decidersFor,
+  getSettings,
+  mayDecideOwn,
+  myToday,
+  punchIn,
+  punchOut,
+} from "./service";
 
 export const PHOTO_MAX_BYTES = 4 * 1024 * 1024;
 export const punchPhotoKey = (file: string) => `attendance/${file}`;
@@ -77,6 +87,18 @@ export async function punch(
         note: missing.length ? note : null,
         needsReview: missing.length > 0,
       });
+      if (!missing.length) return;
+      const without = [need.selfie && !input.photo && "a selfie", need.location && !fix && "a location"]
+        .filter(Boolean)
+        .join(" or ");
+      for (const userId of await decidersFor(me.id, tx))
+        await notify(tx, {
+          userId,
+          kind: "attendance_missing",
+          actorId: me.id,
+          title: `${me.name} punched ${input.kind} without ${without}`,
+          body: note,
+        });
     });
   } catch (err) {
     if (file) await storage.delete(punchPhotoKey(file));

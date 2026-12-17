@@ -30,7 +30,7 @@ import { isJpeg, reencodePhoto, sha256Hex } from "../../lib/images";
 import { storage } from "../../lib/storage";
 import { afterCommit, transaction } from "../../lib/tx";
 import { currentTenant } from "../../tenancy/context";
-import { leaveMap } from "../attendance/service";
+import { activeManagerIds, leaveMap } from "../attendance/service";
 import { caseConfig } from "../customize/service";
 import { assertAssignable, type CaseRow, caseFor, mayOnCase, mayWork, visibleCase } from "./policy";
 import {
@@ -476,15 +476,27 @@ export async function submitVisit(me: CurrentUser, id: number, r: Result) {
         priority: visit.priority,
       });
     const no = caseNumber(row.id);
-    await tell(
-      tx,
-      row.managerId,
-      me,
-      row.id,
-      "case_result",
-      `${no}: visit ${done ? "completed" : "unsuccessful"}`,
-      outcome,
-    );
+    // Proof the company expects. The reason given stays on the visit: notifications show on lock screens.
+    const missing = [
+      rules.photo && !photos!.n && "photo",
+      visit.startLat === null && !fix && "location",
+    ].filter(Boolean);
+    const without = missing.length ? `, no ${missing.join(" or ")}` : "";
+    // With nobody else in charge of the case, missing proof goes to the company's managers.
+    const tellTo =
+      missing.length && (!row.managerId || row.managerId === me.id)
+        ? await activeManagerIds(tx)
+        : [row.managerId];
+    for (const userId of tellTo)
+      await tell(
+        tx,
+        userId,
+        me,
+        row.id,
+        "case_result",
+        `${no}: visit ${done ? "completed" : "unsuccessful"}${without}`,
+        missing.length ? `${outcome}. Open the case to see why.` : outcome,
+      );
     changed();
     return { ok: true, message: "Visit submitted." };
   });

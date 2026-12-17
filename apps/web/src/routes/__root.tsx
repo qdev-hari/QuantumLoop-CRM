@@ -2,14 +2,17 @@ import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { createRootRouteWithContext, Link, Outlet } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { Toaster } from "sonner";
+import { OfflineNotice } from "@/components/layout/offline-notice";
 import { ConfirmHost } from "@/components/ui/confirm";
 import { TipProvider } from "@/components/ui/menu";
 import { ApiError, errorMessage } from "@/lib/api";
 import { meQuery } from "@/lib/auth";
+import { useOffline } from "@/lib/online";
 import { useTheme } from "@/lib/theme";
 
 function Root() {
   const [theme] = useTheme();
+  const offline = useOffline();
   // Read from the cache only: each page loads it. Other companies see their own name on the tab.
   const company = useQuery({ ...meQuery, enabled: false }).data?.company;
   useEffect(() => {
@@ -35,13 +38,14 @@ function Root() {
   return (
     <TipProvider>
       <Outlet />
+      <OfflineNotice />
       <ConfirmHost />
       <Toaster
         theme={theme}
         position="bottom-right"
         visibleToasts={4}
         duration={4500}
-        offset={{ bottom: 20 }}
+        offset={{ bottom: offline ? 72 : 20 }}
         mobileOffset={{ bottom: 76 }}
         toastOptions={{
           classNames: {
