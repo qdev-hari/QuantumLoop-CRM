@@ -17,6 +17,7 @@ process.env.SESSION_SECRET ??= "test-secret-test-secret-test-secret-123";
 process.env.APP_URL = "http://localhost:5173";
 process.env.SESSION_COOKIE_SECURE = "false";
 process.env.DEV_LOGIN = "false";
+process.env.DEV_ADMIN_CODE = "";
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "crm-test-data-"));
 
 const admin = new URL(url.toString());

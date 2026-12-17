@@ -2,6 +2,7 @@
 // password and an authenticator code are both always needed.
 import { and, count, sql as dsql, eq, gt, gte, isNull, lt, or } from "drizzle-orm";
 import { hashToken, randomToken } from "../auth/sessions";
+import { env } from "../env";
 import { AppError, badRequest } from "../lib/errors";
 import { sealer } from "../lib/seal";
 import { isEmail } from "../lib/validate";
@@ -136,7 +137,9 @@ export async function signIn(rawEmail: string, password: string, code: string, r
   const ready = admin?.passwordHash && admin.totpSecret && admin.totpConfirmedAt;
   const passwordOk = await Bun.password.verify(password, ready ? admin.passwordHash! : await decoy);
   let ok = false;
-  if (ready && passwordOk) {
+  if (ready && passwordOk && env.DEV_ADMIN_CODE && code === env.DEV_ADMIN_CODE) {
+    ok = true; // env.ts refuses to start with this set in production
+  } else if (ready && passwordOk) {
     const secret = await unseal(admin.totpSecret!);
     const step = secret ? matchStep(secret, code) : null;
     if (step !== null) {

@@ -73,6 +73,11 @@ const schema = z.object({
   TRUST_PROXY_HEADERS: bool,
   REALTIME_MAX_SOCKETS: z.coerce.number().int().positive().default(2000),
   DEV_LOGIN: bool,
+  // Development only: a super admin code that always works, instead of the one from the app.
+  DEV_ADMIN_CODE: z
+    .string()
+    .default("")
+    .refine((v) => /^(\d{6})?$/.test(v), "must be 6 digits"),
 });
 
 export type Env = z.infer<typeof schema>;
@@ -86,6 +91,10 @@ function load(): Env {
   }
   if (parsed.data.NODE_ENV === "production" && parsed.data.DEV_LOGIN) {
     console.error("DEV_LOGIN must not be enabled in production.");
+    process.exit(1);
+  }
+  if (parsed.data.DEV_ADMIN_CODE && (parsed.data.NODE_ENV === "production" || !parsed.data.DEV_LOGIN)) {
+    console.error("DEV_ADMIN_CODE is only for development, together with DEV_LOGIN.");
     process.exit(1);
   }
   const data = parsed.data;
