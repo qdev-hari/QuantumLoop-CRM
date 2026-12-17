@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Panel, PanelHeader } from "@/components/ui/display";
 import { Field, FormGrid, Input, Textarea } from "@/components/ui/field";
 import { api, call } from "@/lib/api";
+import { isManager, useMe } from "@/lib/auth";
 import { useOptimistic } from "@/lib/query";
 import { type CompanySettings, settingsQuery } from "./queries";
 
@@ -20,6 +21,7 @@ function financialYear() {
 }
 
 export function CompanySettingsPage() {
+  const manager = isManager(useMe());
   const { data } = useSuspenseQuery(settingsQuery);
   const [form, setForm] = useState<CompanySettings>(data.settings);
   const set = (key: keyof CompanySettings, value: string) => setForm((f) => ({ ...f, [key]: value }));
@@ -40,7 +42,7 @@ export function CompanySettingsPage() {
     key: keyof CompanySettings,
     label: string,
     placeholder: string,
-    extra: { upper?: boolean; required?: boolean; hint?: string } = {},
+    extra: { upper?: boolean; required?: boolean; hint?: string; locked?: boolean } = {},
   ) => (
     <Field label={label} required={extra.required} hint={extra.hint}>
       {(p) => (
@@ -50,6 +52,7 @@ export function CompanySettingsPage() {
           onChange={(e) => set(key, extra.upper ? e.target.value.toUpperCase() : e.target.value)}
           placeholder={placeholder}
           required={extra.required}
+          readOnly={extra.locked}
           autoCapitalize={extra.upper ? "characters" : undefined}
         />
       )}
@@ -88,7 +91,11 @@ export function CompanySettingsPage() {
             />
             <div className="grid gap-4 p-4">
               <FormGrid cols={2}>
-                {text("name", "Company name", "Registered company name", { required: true })}
+                {text("name", "Company name", "Registered company name", {
+                  required: true,
+                  locked: !manager,
+                  hint: manager ? undefined : "Only a manager can change this.",
+                })}
                 {text("invoicePrefix", "Invoice prefix", "e.g. QL", {
                   upper: true,
                   hint: `New numbers look like ${form.invoicePrefix.trim() || data.settings.invoicePrefix}/${financialYear()}/00001.`,

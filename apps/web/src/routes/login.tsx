@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { z } from "zod";
 import {
   AuthCard,
@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { api, call, errorMessage } from "@/lib/api";
+import { applyAppearance } from "@/lib/appearance";
 import { meQuery } from "@/lib/auth";
 
 function GoogleMark() {
@@ -51,6 +52,10 @@ export const Route = createFileRoute("/login")({
 function Login() {
   const { data } = useSuspenseQuery(meQuery);
   const { next, error } = Route.useSearch();
+  const companyLook = data.company.look;
+  useEffect(() => {
+    if (companyLook) applyAppearance(companyLook);
+  }, [companyLook]);
   const href = `/api/auth/google${next ? `?next=${encodeURIComponent(next)}` : ""}`;
   return (
     <AuthCard

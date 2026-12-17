@@ -3,6 +3,7 @@
 // only ever touch the company whose address the request came in on.
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { ModuleKey } from "@crm/shared/access";
+import type { CompanyTheme } from "@crm/shared/appearance";
 
 export type TenantStatus = "creating" | "active" | "suspended" | "failed";
 
@@ -25,6 +26,8 @@ export type Tenant = {
   logo: string | null;
   /** The small square one, for the menu rail and the browser tab. In the same folder. */
   icon: string | null;
+  /** Set by its managers; null is the standard look. */
+  theme: CompanyTheme | null;
   maxUsers: number | null;
   /** When set, only Google accounts on this email domain can sign in. */
   emailDomain: string | null;

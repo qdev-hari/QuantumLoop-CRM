@@ -8,7 +8,7 @@ import { TipProvider } from "@/components/ui/menu";
 import { ApiError, errorMessage } from "@/lib/api";
 import { meQuery } from "@/lib/auth";
 import { useOffline } from "@/lib/online";
-import { useTheme } from "@/lib/theme";
+import { followCompany, useTheme } from "@/lib/theme";
 
 function Root() {
   const [theme] = useTheme();
@@ -18,6 +18,10 @@ function Root() {
   useEffect(() => {
     if (company && !company.logo) document.title = company.name;
   }, [company]);
+  const mode = company?.mode;
+  useEffect(() => {
+    if (mode !== undefined) followCompany(mode);
+  }, [mode]);
   const icon = company?.iconUrl;
   useEffect(() => {
     if (!icon) return;

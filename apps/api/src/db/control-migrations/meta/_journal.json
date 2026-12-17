@@ -36,6 +36,13 @@
       "when": 1797489018265,
       "tag": "0004_templates_deletion_support",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797498877593,
+      "tag": "0005_company_theme",
+      "breakpoints": true
     }
   ]
 }

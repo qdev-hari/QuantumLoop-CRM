@@ -51,6 +51,8 @@ function stored(): Appearance {
 }
 
 let current = stored();
+/** A choice is on its way to the server, so what the server says meanwhile is old. */
+export const saving = { on: false };
 const listeners = new Set<() => void>();
 
 /** Add a font to the page, once. */

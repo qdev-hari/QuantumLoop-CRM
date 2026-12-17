@@ -16,7 +16,7 @@
       (() => {
         let saved = null;
         try {
-          saved = localStorage.getItem("leaddesk-theme");
+          saved = localStorage.getItem("leaddesk-theme") ?? localStorage.getItem("company-theme-mode");
         } catch {
           // storage blocked (private mode)
         }

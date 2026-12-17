@@ -1,6 +1,6 @@
 // Employee profiles: picture, personal details, deactivation, the user's own sign-in sessions,
 // upcoming birthdays and work anniversaries, and who is online.
-import { cleanAppearance, STANDARD } from "@crm/shared/appearance";
+import { type Appearance, cleanAppearance } from "@crm/shared/appearance";
 import type { Role } from "@crm/shared/enums";
 import { addDays, todayIst } from "@crm/shared/time";
 import { and, asc, desc, eq, gt, isNull, ne } from "drizzle-orm";
@@ -18,6 +18,8 @@ import { isJpeg, reencodePhoto } from "../../lib/images";
 import { broadcast, isOnline, onPresenceChange } from "../../lib/realtime";
 import { storage } from "../../lib/storage";
 import { idParam, optDate, str, v } from "../../lib/validate";
+import { currentTenant } from "../../tenancy/context";
+import { updateCompany } from "../customize/routes";
 import { rolesOf } from "../roles/service";
 import { assertFreeLogins, canManagePerson, digitsOf, MIN_PASSWORD, manageable } from "./manage";
 import { assertSeat } from "./seats";
@@ -37,6 +39,13 @@ const hidePrivate = (side: Record<string, unknown> | undefined) =>
   Object.fromEntries(
     Object.entries(side).map(([k, value]) => [k, PRIVATE.includes(k) ? "(private)" : value]),
   );
+
+/** A manager's look is the company's. Everyone else's is only their own. */
+async function saveLook(me: CurrentUser, look: Appearance | null) {
+  if (me.role === "manager")
+    await updateCompany({ theme: { look, mode: currentTenant().theme?.mode ?? null } });
+  else await db.update(users).set({ appearance: look }).where(eq(users.id, me.id));
+}
 
 const roleNames = async (u: UserRow) => (await rolesOf(db, u.id, u.role as Role)).map((r) => r.name);
 
@@ -217,14 +226,14 @@ export const profileRoutes = router()
 
   // ---- how I see the app ----
   .put("/me/appearance", v("json", z.record(z.string().max(20), z.unknown())), async (c) => {
-    // Only choices from the lists are kept, and the standard look is kept as none at all.
-    const look = cleanAppearance(c.req.valid("json"));
-    const standard = JSON.stringify(look) === JSON.stringify(STANDARD);
-    await db
-      .update(users)
-      .set({ appearance: standard ? null : look })
-      .where(eq(users.id, c.get("user").id));
+    const look = cleanAppearance(c.req.valid("json")); // only choices from the lists are kept
+    await saveLook(c.get("user"), look);
     return c.json({ appearance: look });
+  })
+  /** Back to the company's look, or for a manager the company back to the standard one. */
+  .delete("/me/appearance", async (c) => {
+    await saveLook(c.get("user"), null);
+    return c.json({ appearance: null });
   })
 
   // ---- my password (for people who sign in without Google) ----

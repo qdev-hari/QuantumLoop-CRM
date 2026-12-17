@@ -29,7 +29,7 @@ const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const typeParam = z.object({ type: z.enum(RECORD_TYPES) });
 
 /** The company's own row in the control database. Nothing here can reach another company's. */
-async function updateCompany(set: Partial<typeof tenants.$inferInsert>) {
+export async function updateCompany(set: Partial<typeof tenants.$inferInsert>) {
   await control
     .update(tenants)
     .set({ ...set, updatedAt: new Date() })
@@ -146,6 +146,13 @@ export const customizeRoutes = router()
       );
     broadcast({ type: "invalidate", keys: ["tasks", "task", "customize"] });
     return c.json({ strict, message: "Task rules saved." });
+  })
+
+  // ---- light or dark for everyone who has not picked one; the rest of the look is in users/profile.ts ----
+  .put("/mode", managerOnly, v("json", z.object({ mode: z.enum(["light", "dark"]) })), async (c) => {
+    const { mode } = c.req.valid("json");
+    await updateCompany({ theme: { look: currentTenant().theme?.look ?? null, mode } });
+    return c.json({ mode });
   })
 
   // ---- the company itself ----

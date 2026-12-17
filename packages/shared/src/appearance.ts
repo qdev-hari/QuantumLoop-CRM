@@ -259,6 +259,12 @@ export type Appearance = {
   /** One of the web app's sidebar backgrounds (lib/backgrounds.ts). */
   background: string;
 };
+/** A company's look, set by its managers: what everyone sees until they choose their own. */
+export type CompanyTheme = {
+  look: Appearance | null;
+  /** Null follows each device. */
+  mode: "light" | "dark" | null;
+};
 export const STANDARD: Appearance = {
   surface: "standard",
   ink: "standard",

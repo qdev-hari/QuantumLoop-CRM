@@ -56,13 +56,19 @@ const ownServer = () => currentTenant().isPrimary;
 export const authRoutes = new Hono<AppEnv>()
   .get("/me", async (c) => {
     const session = await loadSession(getCookie(c, SESSION_COOKIE) ?? "");
-    const { name, modules, logo, icon } = currentTenant();
+    const { name, modules, logo, icon, theme } = currentTenant();
     const user = session?.user;
     const [own] = user
       ? await db.select({ appearance: users.appearance }).from(users).where(eq(users.id, user.id))
       : [];
     return c.json({
-      user: user ? { ...user, appearance: own?.appearance ? cleanAppearance(own.appearance) : null } : null,
+      // Null follows the company. A manager's look is the company's, so they never have one apart.
+      user: user
+        ? {
+            ...user,
+            appearance: own?.appearance && user.role !== "manager" ? cleanAppearance(own.appearance) : null,
+          }
+        : null,
       // logo: the logo files shipped with the app are the first company's.
       company: {
         name,
@@ -70,6 +76,8 @@ export const authRoutes = new Hono<AppEnv>()
         logo: ownServer() && !logo,
         logoUrl: pictureUrl(logo),
         iconUrl: pictureUrl(icon),
+        look: theme?.look ? cleanAppearance(theme.look) : null,
+        mode: theme?.mode ?? null,
       },
       // Shown on the sign-in page. The first company has only ever used Google, until someone there
       // is given a password.

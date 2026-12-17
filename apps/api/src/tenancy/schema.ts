@@ -1,5 +1,6 @@
 // The control database: the list of companies, the super admins and what they did. It holds no
 // company data. Its migrations are in db/control-migrations (bun run db:generate:control).
+import type { CompanyTheme } from "@crm/shared/appearance";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -32,6 +33,7 @@ export const tenants = pgTable(
     displayName: text("display_name"),
     logo: text("logo"),
     icon: text("icon"),
+    theme: jsonb("theme").$type<CompanyTheme>(),
     modulesOff: text("modules_off").array().notNull().default(sql`'{}'::text[]`),
     maxUsers: integer("max_users"),
     emailDomain: text("email_domain"),

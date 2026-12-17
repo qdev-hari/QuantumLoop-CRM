@@ -1,4 +1,5 @@
-// Choosing how the app looks. Everything applies at once, for this person only, and is saved by itself.
+// Choosing how the app looks. Everything applies at once and is saved by itself. A manager chooses for the
+// company; anyone else for themself, starting from the company's look.
 import {
   ACCENTS,
   type Appearance,
@@ -23,10 +24,17 @@ import { Panel, PanelHeader } from "@/components/ui/display";
 import { Checkbox } from "@/components/ui/field";
 import { Segmented } from "@/components/ui/segmented";
 import { api, call, errorMessage } from "@/lib/api";
-import { applyAppearance, forgetOldSettings, loadFont, useAppearance } from "@/lib/appearance";
-import { meQuery } from "@/lib/auth";
+import {
+  applyAppearance,
+  deviceStandard,
+  forgetOldSettings,
+  loadFont,
+  saving,
+  useAppearance,
+} from "@/lib/appearance";
+import { isManager, meQuery, useCompany, useMe } from "@/lib/auth";
 import { BACKGROUNDS, type Background, backgroundById, backgroundCss } from "@/lib/backgrounds";
-import { useTheme } from "@/lib/theme";
+import { forgetTheme, pickedTheme, type Theme, useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
 const same = (a: Appearance, b: Appearance) =>
@@ -36,15 +44,20 @@ const same = (a: Appearance, b: Appearance) =>
 function useSaveAppearance() {
   const qc = useQueryClient();
   const timer = useRef<number>(undefined);
-  const waiting = useRef<Appearance | null>(null);
+  // Null goes back to the company's look (a manager: to the standard one).
+  const waiting = useRef<Appearance | null>(undefined);
   const send = async () => {
     const look = waiting.current;
-    if (!look) return;
-    waiting.current = null;
+    if (look === undefined) return;
+    waiting.current = undefined;
     try {
-      await call(api.profiles.me.appearance.$put({ json: look }));
+      await (look
+        ? call(api.profiles.me.appearance.$put({ json: look }))
+        : call(api.profiles.me.appearance.$delete()));
     } catch (err) {
       toast.error(`This look is not saved yet. ${errorMessage(err)}`);
+    } finally {
+      if (waiting.current === undefined) saving.on = false;
     }
   };
   // Leaving the page straight after a choice still saves it.
@@ -55,13 +68,15 @@ function useSaveAppearance() {
     },
     [],
   );
-  return (next: Appearance) => {
+  return (next: Appearance | null) => {
     forgetOldSettings();
-    applyAppearance(next);
-    qc.setQueryData(
-      meQuery.queryKey,
-      (old) => old && { ...old, user: old.user && { ...old.user, appearance: next } },
-    );
+    saving.on = true;
+    qc.setQueryData(meQuery.queryKey, (old) => {
+      if (!old?.user) return old;
+      if (isManager(old.user)) return { ...old, company: { ...old.company, look: next } };
+      return { ...old, user: { ...old.user, appearance: next } };
+    });
+    applyAppearance(next ?? qc.getQueryData(meQuery.queryKey)?.company.look ?? deviceStandard());
     waiting.current = next;
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(send, 500);
@@ -71,7 +86,19 @@ function useSaveAppearance() {
 export function AppearancePage() {
   const look = useAppearance();
   const save = useSaveAppearance();
-  const [mode, setMode] = useTheme();
+  const me = useMe();
+  const company = useCompany();
+  const manager = isManager(me);
+  const [mode, setTheme] = useTheme();
+  const setMode = (next: Theme) => {
+    setTheme(next);
+    if (manager)
+      call(api.customize.mode.$put({ json: { mode: next } })).catch((err) => toast.error(errorMessage(err)));
+  };
+  const reset = () => {
+    save(null);
+    if (!manager) forgetTheme(company.mode);
+  };
   const set = (patch: Partial<Appearance>) => save({ ...look, ...patch });
 
   // The browser fetches a font's letters only once something is written in it.
@@ -83,7 +110,11 @@ export function AppearancePage() {
     <>
       <PageHeader
         title="Appearance"
-        subtitle="Only for you. Changes apply at once and follow you to your other devices."
+        subtitle={
+          manager
+            ? "For the whole company. Everyone sees it, except people who have chosen their own."
+            : "Only for you. It starts as your company's theme and changes nothing for anyone else."
+        }
         actions={
           <>
             <Segmented
@@ -95,8 +126,12 @@ export function AppearancePage() {
                 { value: "dark", label: "Dark" },
               ]}
             />
-            <Button variant="secondary" disabled={same(look, STANDARD)} onClick={() => save(STANDARD)}>
-              <RotateCcw /> Standard look
+            <Button
+              variant="secondary"
+              disabled={manager ? same(look, STANDARD) : !me.appearance && !pickedTheme()}
+              onClick={reset}
+            >
+              <RotateCcw /> {manager ? "Standard look" : "Use company theme"}
             </Button>
           </>
         }
@@ -214,7 +249,7 @@ export function AppearancePage() {
         </div>
 
         <Panel>
-          <PanelHeader title="Sidebar" description="Also used on the sign-in page on this device." />
+          <PanelHeader title="Sidebar" description={manager ? "Also used on the sign-in page." : undefined} />
           <div className="grid gap-4 p-4">
             <Checkbox
               label="Show a background behind the sidebar"

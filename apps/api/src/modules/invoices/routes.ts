@@ -5,7 +5,7 @@ import { db } from "../../db/client";
 import { companies, companySettings, invoiceItems, invoices, users } from "../../db/schema";
 import { logActivity } from "../../lib/audit";
 import { router } from "../../lib/context";
-import { badRequest, conflict, found } from "../../lib/errors";
+import { badRequest, conflict, forbidden, found } from "../../lib/errors";
 import { attachment, renderPdf } from "../../lib/pdf";
 import { countInt, ilike } from "../../lib/sqlx";
 import { transaction } from "../../lib/tx";
@@ -261,7 +261,9 @@ export const settingsRoutes = router()
       invoicePrefix: f.invoicePrefix.toUpperCase() || defaultPrefix(),
     };
     const saved = await transaction(async (tx) => {
-      await getSettings(tx);
+      const before = await getSettings(tx);
+      if (values.name !== before.name && user.role !== "manager")
+        throw forbidden("Only a manager can change the company name.");
       const [row] = await tx.update(companySettings).set(values).where(eq(companySettings.id, 1)).returning();
       // v2: Flask does not log settings changes.
       await logActivity(tx, user, "Company Settings Updated", "company_settings", 1, values.name);

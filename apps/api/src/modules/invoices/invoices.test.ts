@@ -308,6 +308,22 @@ describe("access and PDF", () => {
     expect(log).toHaveLength(1);
   });
 
+  test("staff with the invoice settings may change everything there but the company name", async () => {
+    const m = await makeUser("manager");
+    const t = await makeUser("telecaller");
+    const made = await client(m).json("POST", "/api/roles", {
+      name: "Accounts",
+      level: "telecaller",
+      modules: ["invoices", "invoice_settings"],
+    });
+    await client(m).json("PUT", `/api/roles/users/${t.id}`, { roleIds: [made.role.id] });
+    const { settings } = await client(t).json("GET", "/api/settings/company");
+    const save = async (change: object) =>
+      (await client(t).put("/api/settings/company", { ...settings, ...change })).status;
+    expect(await save({ bankName: "Indian Bank" })).toBe(200);
+    expect(await save({ name: "Mine" })).toBe(403);
+  });
+
   test("terms split into lines like Python splitlines", () => {
     expect(splitLines("")).toEqual([]);
     expect(splitLines("a\r\nb\n\nc\n")).toEqual(["a", "b", "", "c"]);

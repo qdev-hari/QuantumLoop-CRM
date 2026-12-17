@@ -57,6 +57,7 @@ export function toTenant(row: typeof schema.tenants.$inferSelect): Tenant {
     planModules,
     logo: row.logo,
     icon: row.icon,
+    theme: row.theme,
     maxUsers: row.maxUsers,
     emailDomain: row.isPrimary ? env.GOOGLE_ALLOWED_DOMAIN || null : row.emailDomain,
   };

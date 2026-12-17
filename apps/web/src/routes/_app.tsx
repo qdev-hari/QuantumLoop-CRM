@@ -6,8 +6,8 @@ import { useEffect } from "react";
 import { AppShell } from "@/components/layout/app-shell";
 import { LiveToasts } from "@/components/layout/live-toasts";
 import { navFor } from "@/components/layout/nav";
-import { applyAppearance, deviceStandard } from "@/lib/appearance";
-import { meQuery, useMe } from "@/lib/auth";
+import { applyAppearance, deviceStandard, saving } from "@/lib/appearance";
+import { meQuery, useCompany, useMe } from "@/lib/auth";
 import { startRealtime, stopRealtime } from "@/lib/realtime";
 import { setupQuery } from "@/lib/setup";
 
@@ -37,9 +37,13 @@ function Authenticated() {
     startRealtime(qc, me.id);
     return () => stopRealtime();
   }, [me.id, me.support]);
-  // Theirs, not whoever used this device before. Compared as text: it is a new object on every fetch.
-  const look = JSON.stringify(me.appearance ?? deviceStandard());
-  useEffect(() => applyAppearance(cleanAppearance(JSON.parse(look))), [me.id, look]);
+  // Theirs or the company's, not that of whoever used this device before. Compared as text: it is a new
+  // object on every fetch.
+  const company = useCompany();
+  const look = JSON.stringify(me.appearance ?? company.look ?? deviceStandard());
+  useEffect(() => {
+    if (!saving.on) applyAppearance(cleanAppearance(JSON.parse(look)));
+  }, [me.id, look]);
   return (
     <AppShell>
       <Outlet />
