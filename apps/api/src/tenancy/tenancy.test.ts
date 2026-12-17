@@ -3,6 +3,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { ROLE_TEMPLATES } from "@crm/shared/access";
+import { COMPANY_TEMPLATES } from "@crm/shared/templates";
 import { eq } from "drizzle-orm";
 import postgres from "postgres";
 import { createSession, SESSION_COOKIE } from "../auth/sessions";
@@ -16,6 +18,7 @@ import { inviteAdmin } from "../platform/admins";
 import { codeAt, stepAt } from "../platform/totp";
 import { buildServer } from "../server";
 import { currentTenant, perTenant, runInTenant, setTestTenant, type Tenant } from "./context";
+import { purgeDeleted } from "./deletion";
 import { dbNameFor } from "./provision";
 import { allTenants, control, tenantOrigin as origin, refreshTenants, slugProblem } from "./registry";
 import { platformAdmins, platformAudit, platformLoginAttempts, tenants } from "./schema";
@@ -552,4 +555,133 @@ describe("super admin", () => {
     const acme = JSON.parse(text).tenants.find((t: { slug: string }) => t.slug === "acme");
     expect(acme.usage.activeUsers).toBe(1);
   });
+});
+
+describe("support access", () => {
+  const reason = "Their report shows no visits";
+  const look = () => platform(`/tenants/${companies.acme!.id}/support`, { reason });
+
+  test("is refused until a manager there allows it, then is view only, and ends on their word", async () => {
+    const base = origin(companies.acme!);
+    const boss = await signInAs(companies.acme!);
+    expect((await look()).status).toBe(409);
+    expect((await ask(base, "/api/customize/support", { cookie: boss, body: { hours: 500 } })).status).toBe(
+      400,
+    );
+    expect((await ask(base, "/api/customize/support", { cookie: boss, body: { hours: 1 } })).status).toBe(
+      200,
+    );
+    expect((await platform(`/tenants/${companies.zenith!.id}/support`, { reason })).status).toBe(409);
+    expect((await platform(`/tenants/${companies.acme!.id}/support`, { reason: "" })).status).toBe(400);
+
+    const { url } = await (await look()).json();
+    const path = url.slice(base.length);
+    // The pass is for that company alone, and works once.
+    const wrong = await ask(origin(companies.zenith!), path);
+    expect(wrong.headers.get("set-cookie") ?? "").not.toContain(SESSION_COOKIE);
+    const opened = await ask(base, path);
+    expect(opened.headers.get("location")).toBe("/");
+    const cookie = cookieOf(opened);
+    expect((await ask(base, path)).headers.get("location")).toContain("/login");
+
+    const { user } = await (await ask(base, "/api/auth/me", { cookie })).json();
+    expect(user).toMatchObject({ id: 1, support: "Root" });
+    expect(user.modules).not.toContain("chat");
+    expect((await ask(base, "/api/leads", { cookie })).status).toBe(200);
+    expect((await ask(base, "/api/leads", { cookie, body: { name: "x", phone: "9000000001" } })).status).toBe(
+      403,
+    );
+    expect((await ask(base, "/api/customize/support", { cookie, method: "DELETE" })).status).toBe(403);
+    for (const closed of [
+      "/api/leads/export",
+      "/api/leads/template.xlsx",
+      "/api/chat/conversations",
+      "/api/live/state",
+    ])
+      expect([closed, (await ask(base, closed, { cookie })).status]).toEqual([closed, 403]);
+
+    const said = await (await ask(base, "/api/customize/support", { cookie: boss })).json();
+    expect(said.visits[0]).toMatchObject({ who: "Support: Root", why: reason });
+    expect((await ask(base, "/api/customize/support", { cookie: boss, method: "DELETE" })).status).toBe(200);
+    expect((await ask(base, "/api/leads", { cookie })).status).toBe(401);
+    expect((await look()).status).toBe(409);
+    const log = await (await platform("/audit")).json();
+    expect(JSON.stringify(log)).toContain(reason);
+  });
+
+  test("ends by itself when the time is up", async () => {
+    const base = origin(companies.acme!);
+    await ask(base, "/api/customize/support", {
+      cookie: await signInAs(companies.acme!),
+      body: { hours: 1 },
+    });
+    const { url } = await (await look()).json();
+    const cookie = cookieOf(await ask(base, url.slice(base.length)));
+    expect((await ask(base, "/api/leads", { cookie })).status).toBe(200);
+    await runInTenant(companies.acme!, () =>
+      db.execute("UPDATE sessions SET expires_at = now() - interval '1 second' WHERE support IS NOT NULL"),
+    );
+    expect((await ask(base, "/api/leads", { cookie })).status).toBe(401);
+  });
+});
+
+describe("a ready-made setup", () => {
+  test("Field Recovery brings the roles, the rules and the evidence, and can be repeated", async () => {
+    const modules = COMPANY_TEMPLATES.field_recovery.modules;
+    const res = await platform("/tenants", newCompany("recov", { modules, template: "field_recovery" }));
+    const { tenant } = await res.json();
+    expect(tenant).toMatchObject({ status: "active", lastError: null });
+    const t = (await allTenants()).find((x) => x.slug === "recov")!;
+    const { applyTemplate } = await import("./templates");
+    await runInTenant(t, () => applyTemplate("field_recovery"));
+    const cookie = await signInAs(t);
+    const get = async (path: string) => (await ask(origin(t), path, { cookie })).json();
+    expect((await get("/api/roles")).roles.map((r: { name: string }) => r.name)).toEqual(
+      expect.arrayContaining(ROLE_TEMPLATES.map((r) => r.name)),
+    );
+    expect((await get("/api/customize/tasks")).strict).toBe(true);
+    expect((await get("/api/attendance/settings")).selfieIn).toBe(true);
+    expect((await get("/api/cases/options")).rules.photo).toBe(true);
+    // A company without it stays as it was.
+    const plain = await signInAs(companies.acme!);
+    const strict = await ask(origin(companies.acme!), "/api/customize/tasks", { cookie: plain });
+    expect((await strict.json()).strict).toBe(false);
+  }, 30_000);
+});
+
+describe("deleting a company", () => {
+  test("takes a pause, its name and a week, can be undone, and leaves the others alone", async () => {
+    const made = await (await platform("/tenants", newCompany("gone"))).json();
+    const id = made.tenant.id as number;
+    const t = (await allTenants()).find((x) => x.slug === "gone")!;
+    await runInTenant(t, () => storage.put("branding/x.txt", new Uint8Array([1])));
+    const folder = runInTenant(t, () => storage.pathFor("branding/x.txt"));
+    const erase = (name: string) => platform(`/tenants/${id}/delete`, { name, reason: "Left us" });
+
+    expect((await erase("Gone")).status).toBe(409); // still active
+    await platform(`/tenants/${id}/suspend`, { reason: "Left us" });
+    expect((await erase("gone")).status).toBe(400); // not its exact name
+    expect((await platform(`/tenants/${primary.id}/delete`, { name: "x", reason: "x" })).status).toBe(400);
+    expect((await erase("Gone")).status).toBe(200);
+    expect((await platform(`/tenants/${id}/resume`, {})).status).toBe(409);
+
+    const days = (n: number) => new Date(Date.now() + n * 86_400_000);
+    expect(await purgeDeleted(days(6))).toBe(0);
+    await platform(`/tenants/${id}/keep`, {});
+    expect(await purgeDeleted(days(30))).toBe(0);
+    expect(existsSync(folder)).toBe(true);
+
+    await erase("Gone");
+    expect(await purgeDeleted(days(8))).toBe(1);
+    expect(existsSync(folder)).toBe(false);
+    const admin = postgres(databaseUrl("postgres"), { max: 1, onnotice: () => {} });
+    const left =
+      await admin`SELECT datname FROM pg_database WHERE datname IN (${t.dbName}, ${companies.acme!.dbName})`;
+    await admin.end();
+    expect(left.map((r) => r.datname)).toEqual([companies.acme!.dbName]);
+    expect((await allTenants()).some((x) => x.slug === "gone")).toBe(false);
+    expect((await ask("http://gone.localhost:5173", "/api/auth/me")).status).toBe(404);
+    expect((await ask(origin(companies.acme!), "/api/auth/me")).status).toBe(200);
+    expect(JSON.stringify(await (await platform("/audit")).json())).toContain("Company deleted for good");
+  }, 60_000);
 });

@@ -101,13 +101,21 @@ function Rules({ saved }: { saved: VisitRules }) {
     windowTo: saved.windowTo,
     mismatchMetres: String(saved.mismatchMetres),
     noticeDays: String(saved.noticeDays),
+    remindAt: saved.remindAt,
+    remindDaysBefore: String(saved.remindDaysBefore),
   });
   const [photo, setPhoto] = useState(saved.photo);
   const save = useOptimistic({
     mutationFn: () =>
       call(
         api.cases.rules.$put({
-          json: { ...r, mismatchMetres: Number(r.mismatchMetres), noticeDays: Number(r.noticeDays), photo },
+          json: {
+            ...r,
+            mismatchMetres: Number(r.mismatchMetres),
+            noticeDays: Number(r.noticeDays),
+            remindDaysBefore: Number(r.remindDaysBefore),
+            photo,
+          },
         }),
       ),
     invalidate: [["cases"]],
@@ -128,7 +136,10 @@ function Rules({ saved }: { saved: VisitRules }) {
   );
   return (
     <Panel>
-      <PanelHeader title="Visit rules" description="These ask for a reason; only the notice rule blocks." />
+      <PanelHeader
+        title="Visit rules and reminders"
+        description="The visit rules ask for a reason; only the notice rule blocks."
+      />
       <form
         className="grid gap-4 p-4"
         onSubmit={(e) => {
@@ -141,6 +152,12 @@ function Rules({ saved }: { saved: VisitRules }) {
           {input("windowTo", "Until", "A visit outside these hours needs a reason.", "time")}
           {input("mismatchMetres", "Away from the address after (metres)", "Compared with the saved place.")}
           {input("noticeDays", "Days' notice before the first visit", "0 turns this off.")}
+          {input("remindAt", "Send reminders at", "For follow-ups and visits due that day.", "time")}
+          {input(
+            "remindDaysBefore",
+            "Also remind this many days before",
+            "For follow-ups. 0: only on the day; up to 7.",
+          )}
         </FormGrid>
         <Checkbox
           label="Ask for a photo at every visit"

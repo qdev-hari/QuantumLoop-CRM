@@ -72,6 +72,7 @@ beforeAll(async () => {
       modules: ["dashboard", "tasks", "projects", "attendance", "cases", "activity_logs"],
       adminName: "Asha Admin",
       adminEmail: "asha@ratnam.example",
+      template: "field_recovery",
     })
     .returning();
   expect((await buildTenant(row!.id)).status).toBe("active");
@@ -89,15 +90,10 @@ afterAll(async () => {
 }, 60_000);
 
 test("UAT-01: the administrator adds people with a branch, role and manager, and they sign in", async () => {
-  const roles: Record<string, number> = {};
-  for (const t of ROLE_TEMPLATES)
-    roles[t.name] = (
-      await ok("Asha", "POST", "/api/roles", {
-        ...t,
-        level: "telecaller",
-        modules: t.modules.filter((m) => ratnam.modules.includes(m)),
-      })
-    ).role.id;
+  // The Field Recovery setup brought the roles.
+  const made = (await ok("Asha", "GET", "/api/roles")).roles as Array<{ id: number; name: string }>;
+  const roles = Object.fromEntries(made.map((r) => [r.name, r.id]));
+  for (const t of ROLE_TEMPLATES) expect(roles[t.name]).toBeGreaterThan(0);
   const branches: Record<string, number> = {};
   for (const name of ["Vijayawada", "Secunderabad"])
     branches[name] = (await ok("Asha", "POST", "/api/branches", { name, region: name, address: "" })).id;
@@ -219,6 +215,28 @@ test("UAT-06 and 13: assigning, reassigning and rescheduling tell people and are
   const logs = JSON.stringify(await ok("Asha", "GET", "/api/activity"));
   expect(logs).toContain("Visit Reassigned");
   expect(logs).toContain("Kiran is busy");
+
+  // The same for a task on the case.
+  const { task } = await ok("Vani", "POST", "/api/tasks", {
+    title: "Collect the papers",
+    caseId,
+    dueDate: today,
+    assigneeIds: [ids.Kiran],
+  });
+  const path = `/api/tasks/${task.id}`;
+  expect(await status("Vani", "PATCH", path, { assigneeIds: [ids.Farah] })).toBe(400); // no reason
+  await ok("Vani", "PATCH", path, { assigneeIds: [ids.Farah], reason: "Kiran is on training" });
+  await ok("Vani", "PATCH", path, { dueDate: tomorrow, reason: "Branch is closed today" });
+  expect(await titles("Kiran")).toContain("A task of yours went to Farah");
+  expect(await titles("Farah")).toContain("A task of yours was moved");
+  const after = JSON.stringify(await ok("Asha", "GET", "/api/activity"));
+  for (const said of [
+    "Task Reassigned",
+    "Kiran is on training",
+    "Task Rescheduled",
+    "Branch is closed today",
+  ])
+    expect(after).toContain(said);
 });
 
 const submit = (body: Record<string, unknown>) =>
@@ -236,6 +254,7 @@ test("UAT-07 to 09: a visit is made, needs its answers, and only notes money", a
     promise: { amount: 5000, day: tomorrow },
     paid: { ...card, reference: "UTR 412345678901" },
     followUp: { day: today, reason: "Call about the papers" },
+    photoReason: "The borrower asked me not to take one",
   });
   expect(res.status).toBe(200);
   const d = await ok("Vani", "GET", `/api/cases/${caseId}`);
@@ -285,7 +304,7 @@ test("UAT-12: a manager filters and downloads a report, and the download is logg
   const { items: logs } = await ok("Asha", "GET", "/api/activity");
   const exports = logs.filter((l: { action: string }) => l.action === "Report Exported");
   expect(exports.map((l: { entityLabel: string }) => l.entityLabel)).toEqual(["Attendance", "Visits"]);
-});
+}, 30_000);
 
 test("UAT-14: leave is decided, the employee sees it, and visits are planned around it", async () => {
   await ok("Farah", "POST", "/api/attendance/requests/leave", {

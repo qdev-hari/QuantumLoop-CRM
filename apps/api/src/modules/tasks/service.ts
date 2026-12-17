@@ -1,4 +1,6 @@
 // Task business rules (app.py L4596-4730, L5085-5685).
+import { isClosedTask } from "@crm/shared/enums";
+import { caseNumber } from "@crm/shared/records";
 import { durationLabel, todayIst } from "@crm/shared/time";
 import { and, asc, eq, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import { db, type Tx } from "../../db/client";
@@ -20,6 +22,7 @@ import { afterCommit } from "../../lib/tx";
 import { notifyTaskAssigned } from "../notifications/service";
 import { momentLabel, nextOccurrence, REPEAT_LABELS } from "./logic";
 import { visibleTasks } from "./policy";
+import { checkStatus, strictTasks, taskRules, tellStatus } from "./rules";
 
 export type TaskRow = typeof workTasks.$inferSelect;
 
@@ -56,11 +59,16 @@ export async function taskItems(where: SQL | undefined) {
       createdAt: workTasks.createdAt,
       updatedAt: workTasks.updatedAt,
       completedAt: workTasks.completedAt,
+      caseId: workTasks.caseId,
+      movedFrom: workTasks.movedFrom,
+      moveReason: workTasks.moveReason,
+      closeReason: workTasks.closeReason,
     })
     .from(workTasks)
     .leftJoin(projects, eq(projects.id, workTasks.projectId))
     .where(where)
     .orderBy(asc(workTasks.id));
+  const strict = await strictTasks();
   const ids = rows.map((r) => r.id);
   const people = new Map<number, Array<{ id: number; name: string }>>();
   const tags = new Map<number, string[]>();
@@ -110,6 +118,9 @@ export async function taskItems(where: SQL | undefined) {
   }
   return rows.map(({ projectName, ...r }) => ({
     ...r,
+    caseNumber: r.caseId ? caseNumber(r.caseId) : null,
+    /** Moving, reassigning and cancelling it take a reason (rules.ts). */
+    controlled: strict || r.caseId !== null,
     project: r.projectId && projectName !== null ? { id: r.projectId, name: projectName } : null,
     assignees: people.get(r.id) ?? [],
     tags: tags.get(r.id) ?? [],
@@ -148,6 +159,7 @@ export async function spawnNextTask(tx: Tx, actor: CurrentUser, task: TaskRow) {
     .values({
       parentId: task.parentId,
       projectId: task.projectId,
+      caseId: task.caseId,
       title: task.title,
       description: task.description,
       status: "To Do",
@@ -188,14 +200,28 @@ export async function spawnNextTask(tx: Tx, actor: CurrentUser, task: TaskRow) {
 }
 
 /** _set_task_status. `task` must hold the saved values (C12), so a repeat set in the same save counts. */
-export async function setTaskStatus(tx: Tx, actor: CurrentUser, task: TaskRow, status: string) {
+export async function setTaskStatus(tx: Tx, actor: CurrentUser, task: TaskRow, status: string, reason = "") {
   if (status === task.status) return false;
+  const rules = await taskRules(tx, actor, task);
+  checkStatus(rules, task.status, status, reason);
   const now = new Date();
+  const closed = isClosedTask(status);
   await tx
     .update(workTasks)
-    .set({ status, updatedAt: now, completedAt: status === "Complete" ? now : null })
+    .set({
+      status,
+      updatedAt: now,
+      completedAt: closed ? now : null,
+      closeReason: closed && reason ? reason : null,
+    })
     .where(eq(workTasks.id, task.id));
-  await logTaskEvent(tx, actor, task.id, `changed status from ${task.status} to ${status}`);
+  await logTaskEvent(
+    tx,
+    actor,
+    task.id,
+    `changed status from ${task.status} to ${status}${reason ? `: ${reason}` : ""}`,
+  );
+  await tellStatus(tx, actor, task, status, rules, reason);
   await noteOnProject(
     tx,
     actor,
@@ -203,7 +229,8 @@ export async function setTaskStatus(tx: Tx, actor: CurrentUser, task: TaskRow, s
     "Task status updated",
     `${task.title}: ${task.status} → ${status}`,
   );
-  if (status === "Complete") await spawnNextTask(tx, actor, task);
+  // A repeating task comes round again even when it could not be done. Cancelling one ends it.
+  if (status === "Complete" || status === "Unsuccessful") await spawnNextTask(tx, actor, task);
   return true;
 }
 

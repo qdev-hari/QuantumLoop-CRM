@@ -760,6 +760,10 @@ export type VisitRules = {
   noticeDays: number;
   /** Ask for a photo before a visit is submitted. Without one the person says why. */
   photo: boolean;
+  /** When follow-up and visit reminders go out, IST "HH:MM". */
+  remindAt: string;
+  /** Also remind this many days before a follow-up is due; 0: only on the day. */
+  remindDaysBefore: number;
 };
 /** The most photos one visit keeps. */
 export const MAX_VISIT_PHOTOS = 6;
@@ -769,6 +773,8 @@ export const DEFAULT_VISIT_RULES: VisitRules = {
   mismatchMetres: 200,
   noticeDays: 0,
   photo: false,
+  remindAt: "09:00",
+  remindDaysBefore: 0,
 };
 /** A reading vaguer than this says little about where someone is. */
 export const WEAK_GPS_METRES = 100;

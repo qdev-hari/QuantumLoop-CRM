@@ -3,7 +3,15 @@
 import type { PermissionKey, Reach } from "@crm/shared/access";
 import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { db, type Tx } from "../../db/client";
-import { branches, caseFollowups, cases, caseVisits, users } from "../../db/schema";
+import {
+  branches,
+  caseFollowups,
+  cases,
+  caseVisits,
+  users,
+  workTaskAssignees,
+  workTasks,
+} from "../../db/schema";
 import type { CurrentUser, Viewer } from "../../lib/context";
 import { badRequest, notFound } from "../../lib/errors";
 import { allowedFor, peopleIn, within } from "../../lib/scope";
@@ -28,10 +36,12 @@ export function casesIn(viewer: Viewer, reach: Reach | undefined): SQL {
   return sql`(${cases.branchId} IN ${places} OR (${cases.branchId} IS NULL AND ${cases.assigneeId} IN ${people}))`;
 }
 
-/** Given to them: the case itself, or a visit or follow-up on it that is still open. */
+/** Given to them: the case itself, or a visit, follow-up or task on it that is still open. */
 const givenTo = (id: number) => sql`(${cases.assigneeId} = ${id} OR ${cases.managerId} = ${id}
   OR EXISTS (SELECT 1 FROM ${caseVisits} v WHERE v.case_id = ${cases.id} AND v.assignee_id = ${id} AND v.status IN ('scheduled', 'started'))
-  OR EXISTS (SELECT 1 FROM ${caseFollowups} f WHERE f.case_id = ${cases.id} AND f.owner_id = ${id} AND f.status = 'open'))`;
+  OR EXISTS (SELECT 1 FROM ${caseFollowups} f WHERE f.case_id = ${cases.id} AND f.owner_id = ${id} AND f.status = 'open')
+  OR EXISTS (SELECT 1 FROM ${workTasks} t JOIN ${workTaskAssignees} a ON a.task_id = t.id
+    WHERE t.case_id = ${cases.id} AND a.user_id = ${id} AND t.status NOT IN ('Complete', 'Unsuccessful', 'Cancelled')))`;
 
 export const visibleCases = (viewer: Viewer): SQL =>
   sql`(${givenTo(viewer.id)} OR ${casesIn(viewer, viewer.grants.see.cases)})`;

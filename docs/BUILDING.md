@@ -91,6 +91,28 @@ cases as it does for leads.
   refuse when it is on.
 - For an action that needs a reason or a day, describe it as an `Ask` (`components/ui/ask.tsx`).
 
+## Tasks
+
+- `modules/tasks/rules.ts` decides who may do what. A task is *controlled* when it is linked to a case, or when
+  the company switched strict task rules on (`task_settings`, Customise → Company). On a controlled task only
+  a manager, its creator, someone who manages the case, or a role with `tasks.manage` that reaches its people
+  may reassign, move, cancel or reopen it, with a reason. Cancelled and Unsuccessful always need a reason.
+- A task belongs to a project or to a case, never both. An open task opens its case to whoever has it
+  (`givenTo` in `cases/policy.ts`), so giving one to someone else takes `cases.manage`.
+- Notifications name a task on a case by the case's number only. They show on lock screens.
+- "Open" means not in `CLOSED_TASKS` (`openTasks()` in SQL, `isClosedTask()` elsewhere), not `<> 'Complete'`.
+- On the web, `useSetStatus`, `useSetDates` and `useUpdateTask` ask for the reason themselves.
+
+## Starting, supporting and deleting a company
+
+- Ready-made setups are in `shared/templates.ts`; `tenancy/templates.ts` puts them in a new database and must
+  stay safe to repeat.
+- Support access (`tenancy/support.ts`): a manager there allows it for some hours; a super admin then gets a
+  one-time pass and a session with `sessions.support` set. `auth/middleware.ts` refuses every change and
+  download on such a session. A GET that writes or exports must be covered there.
+- Deleting (`tenancy/deletion.ts`): pause, type the name, then a week in which it can be kept. The hourly
+  purge drops the database and the files. Backups keep their own retention (`deploy/backup.sh`).
+
 ## Dashboards and reports
 
 - **Widgets** are listed in `packages/shared/src/dashboard.ts` with the module, permission and level each

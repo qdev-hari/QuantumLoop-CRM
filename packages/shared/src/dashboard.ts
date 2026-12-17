@@ -18,6 +18,8 @@ export type WidgetDef = {
   module?: ModuleKey;
   /** Needs to see other people in the module. */
   others?: boolean;
+  /** Enough to see other people in any one of these, instead of `module`. */
+  anyOf?: ModuleKey[];
   permission?: PermissionKey;
   managerOnly?: boolean;
   /** Where a number leads. */
@@ -152,6 +154,10 @@ export const WIDGETS: WidgetDef[] = [
     others: true,
   }),
 
+  panel(A, "last_locations", "Last locations", "Where each person last fetched it, and when", {
+    anyOf: ["attendance", "cases", "field_visits"],
+  }),
+
   // ---- work ----
   number("Work", "tasks", "tasks_due", "Tasks due", "Due on the day", { to: "/tasks", filtered: true }),
   number("Work", "tasks", "tasks_overdue", "Overdue tasks", "", { to: "/tasks", filtered: true }),
@@ -184,6 +190,7 @@ export const findWidget = (key: string) => BY_KEY.get(key);
 export function mayUse(w: WidgetDef, who: DashboardViewer): boolean {
   if (w.managerOnly && who.role !== "manager") return false;
   if (w.module && !who.modules.includes(w.module)) return false;
+  if (w.anyOf && !w.anyOf.some((m) => who.modules.includes(m) && seesOthers(who.grants, m))) return false;
   if (w.others && w.module && !seesOthers(who.grants, w.module)) return false;
   return !w.permission || Boolean(who.grants.can[w.permission]);
 }
@@ -251,6 +258,7 @@ export function defaultLayout(who: DashboardViewer): LayoutItem[] {
             "case_followups_list",
             "case_team",
             "case_stages",
+            "last_locations",
           ]
         : [
             "my_attendance",

@@ -45,6 +45,7 @@ import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Badge, EmptyState, Panel, Skeleton } from "@/components/ui/display";
 import { Checkbox, Input, Select } from "@/components/ui/field";
 import { AttendanceToday } from "@/features/attendance/dashboard-card";
+import { LastLocations } from "@/features/attendance/last-locations";
 import { TodayCard } from "@/features/attendance/my-attendance-page";
 import { Celebrations } from "@/features/profile/celebrations";
 import { RenewalsAttention } from "@/features/renewals/extras";
@@ -88,6 +89,7 @@ export const PANELS: Record<string, React.ComponentType<{ filters: DashboardFilt
   case_followups_list: CaseFollowUpsWidget,
   case_stages: CaseStagesWidget,
   case_team: CaseTeamWidget,
+  last_locations: LastLocations,
   case_trend: CaseTrendWidget,
   case_priority_list: PriorityCasesWidget,
   leads_trend: LeadTrendWidget,

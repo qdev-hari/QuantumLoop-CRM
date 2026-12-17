@@ -2,7 +2,7 @@
 // task dialog. The views below it are arrangements of the one cached task list.
 
 import { scopeTasks } from "@crm/api/src/modules/tasks/logic";
-import { TASK_STATUSES } from "@crm/shared/enums";
+import { isClosedTask, TASK_PRIORITIES, TASK_STATUSES } from "@crm/shared/enums";
 import { todayIst } from "@crm/shared/time";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Outlet, useMatch, useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
@@ -11,13 +11,15 @@ import { createContext, useCallback, useContext, useMemo, useState } from "react
 import { PageHeader } from "@/components/layout/app-shell";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
-import { Checkbox, Field, Input, Select } from "@/components/ui/field";
+import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Segmented } from "@/components/ui/segmented";
 import { useMe } from "@/lib/auth";
+import { useNames } from "@/lib/setup";
 import { cn, plural } from "@/lib/utils";
 import { directoryQuery, type TaskItem, taskProjectsQuery, tasksQuery, useCreateTask } from "./api";
 import { TaskOpenContext } from "./bits";
-import type { TaskSearch } from "./search";
+import { CasePicker, type PickedCase } from "./case-picker";
+import { type TaskSearch, WHENS, type When } from "./search";
 import { TaskDialog } from "./task-panel";
 
 export { parseTaskSearch, type TaskSearch } from "./search";
@@ -44,6 +46,20 @@ export function useTasksView() {
   if (!v) throw new Error("useTasksView outside the tasks layout");
   return v;
 }
+
+/** Is this task one of today's, upcoming, overdue or completed? */
+export function isWhen(t: { status: string; dueDate: string | null }, when: When, today: string) {
+  if (when === "completed") return t.status === "Complete";
+  if (isClosedTask(t.status) || !t.dueDate) return false;
+  if (when === "today") return t.dueDate === today;
+  return when === "overdue" ? t.dueDate < today : t.dueDate > today;
+}
+const WHEN_LABELS: Record<When, string> = {
+  today: "Today",
+  upcoming: "Upcoming",
+  overdue: "Overdue",
+  completed: "Completed",
+};
 
 const VIEWS = [
   { value: "list", label: "List", to: "/tasks", icon: List },
@@ -109,7 +125,7 @@ function TasksShell() {
     today: todayIst(),
     newTask: (preset) => setCreating(preset ?? {}),
   };
-  const shown = scoped.top.filter((t) => showClosed || t.status !== "Complete").length;
+  const shown = scoped.top.filter((t) => showClosed || !isClosedTask(t.status)).length;
 
   return (
     <ViewContext.Provider value={view}>
@@ -145,6 +161,26 @@ function TasksShell() {
             }))}
             className="self-start"
           />
+          {active === "list" && (
+            <Segmented<When | "all">
+              label="Which tasks"
+              size="sm"
+              value={search.when ?? "all"}
+              onChange={(w) => setFilter({ when: w === "all" ? undefined : w })}
+              options={[
+                { value: "all", label: "All" },
+                ...WHENS.map((w) => ({
+                  value: w,
+                  label: WHEN_LABELS[w],
+                  count:
+                    w === "completed"
+                      ? undefined
+                      : view.all.filter((t) => isWhen(t, w, view.today)).length || undefined,
+                })),
+              ]}
+              className="max-w-full self-start overflow-x-auto [scrollbar-width:none]"
+            />
+          )}
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <label className="relative flex h-10 min-w-0 flex-1 basis-56 items-center sm:max-w-xs">
               <Search className="pointer-events-none absolute left-3 size-4 text-faint" aria-hidden />
@@ -191,13 +227,15 @@ function TasksShell() {
                   ]}
                 />
               )}
-              <div className="flex h-10 items-center rounded-control border border-line-strong bg-panel px-3">
-                <Checkbox
-                  label="Show completed"
-                  checked={showClosed}
-                  onChange={(e) => setFilter({ closed: e.target.checked ? undefined : "0" })}
-                />
-              </div>
+              {!(active === "list" && search.when) && (
+                <div className="flex h-10 items-center rounded-control border border-line-strong bg-panel px-3">
+                  <Checkbox
+                    label="Show finished"
+                    checked={showClosed}
+                    onChange={(e) => setFilter({ closed: e.target.checked ? undefined : "0" })}
+                  />
+                </div>
+              )}
               {(search.assignee || search.project || search.closed) && (
                 <Button
                   variant="ghost"
@@ -269,7 +307,14 @@ function NewTaskForm({
     status: preset.status ?? "To Do",
     dueDate: preset.dueDate ?? "",
     projectId: defaultProject ? String(defaultProject) : "",
+    assignee: "",
+    priority: "",
+    description: "",
   }));
+  const [about, setAbout] = useState<PickedCase | null>(null);
+  const me = useMe();
+  const names = useNames("case");
+  const { data: people } = useQuery(directoryQuery);
   const create = useCreateTask();
   return (
     <form
@@ -282,7 +327,11 @@ function NewTaskForm({
             title: form.title.trim(),
             status: form.status,
             dueDate: form.dueDate || null,
-            projectId: form.projectId ? Number(form.projectId) : null,
+            projectId: form.projectId && !about ? Number(form.projectId) : null,
+            caseId: about?.id ?? null,
+            priority: form.priority || null,
+            description: form.description,
+            assigneeIds: form.assignee ? [Number(form.assignee)] : [],
           },
           { onSuccess: onClose },
         );
@@ -308,7 +357,36 @@ function NewTaskForm({
               {...p}
               value={form.status}
               onChange={(e) => setForm({ ...form, status: e.target.value })}
-              options={TASK_STATUSES}
+              options={TASK_STATUSES.filter((s) => s === "Complete" || !isClosedTask(s))}
+            />
+          )}
+        </Field>
+        <Field label="Give to">
+          {(p) => (
+            <Select
+              {...p}
+              value={form.assignee}
+              onChange={(e) => setForm({ ...form, assignee: e.target.value })}
+              options={[
+                { value: "", label: "Nobody yet" },
+                ...(people?.users ?? []).map((u) => ({
+                  value: String(u.id),
+                  label: u.id === me.id ? `${u.name} (you)` : u.name,
+                })),
+              ]}
+            />
+          )}
+        </Field>
+        <Field label="Priority">
+          {(p) => (
+            <Select
+              {...p}
+              value={form.priority}
+              onChange={(e) => setForm({ ...form, priority: e.target.value })}
+              options={[
+                { value: "", label: "No priority" },
+                ...TASK_PRIORITIES.map((x) => ({ value: x, label: x })),
+              ]}
             />
           )}
         </Field>
@@ -323,7 +401,23 @@ function NewTaskForm({
           )}
         </Field>
       </div>
-      {projects.length > 0 && (
+      <Field label="Instructions">
+        {(p) => (
+          <Textarea
+            {...p}
+            rows={2}
+            maxLength={20000}
+            value={form.description}
+            onChange={(e) => setForm({ ...form, description: e.target.value })}
+          />
+        )}
+      </Field>
+      {me.modules.includes("cases") && (
+        <Field label={names.One} hint="Whoever gets the task can then open it.">
+          {() => <CasePicker value={about} onChange={setAbout} />}
+        </Field>
+      )}
+      {projects.length > 0 && !about && (
         <Field label="Project">
           {(p) => (
             <Select

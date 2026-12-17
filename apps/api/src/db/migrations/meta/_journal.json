@@ -127,6 +127,13 @@
       "when": 1797430365254,
       "tag": "0017_visit_photos",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797489017657,
+      "tag": "0018_tasks_support",
+      "breakpoints": true
     }
   ]
 }

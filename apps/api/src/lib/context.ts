@@ -16,6 +16,10 @@ export type CurrentUser = {
   /** Their own branch first, then others they look after. Empty when the company has no branches. */
   branchIds: number[];
   mustChangePassword: boolean;
+  /** Set on a support visit: the super admin looking in through this person's account, view only. */
+  support: string | null;
+  /** When such a visit ends. */
+  supportUntil: string | null;
 };
 
 /** Enough about a person to decide what they see. */

@@ -1,9 +1,10 @@
 // Small shared pieces of the task screens (templates/_task_bits.html).
 import { dueView } from "@crm/shared/time";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { FolderClosed, UserRound } from "lucide-react";
+import { Briefcase, FolderClosed, UserRound } from "lucide-react";
 import { createContext, useContext } from "react";
 import { Avatar, Tag } from "@/components/ui/display";
+import { useMe } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
 /** Text colour per status; the icon and badge take their colour from it (tasks.css --tk-*). */
@@ -15,6 +16,8 @@ export const STATUS_TONE: Record<string, string> = {
   "Update Required": "text-warning",
   "On Hold": "text-[#86765a] dark:text-[#cdb98f]",
   Complete: "text-success",
+  Unsuccessful: "text-danger",
+  Cancelled: "text-faint",
 };
 
 export function StatusIcon({ status, className }: { status: string; className?: string }) {
@@ -32,6 +35,21 @@ export function StatusIcon({ status, className }: { status: string; className?: 
             strokeWidth="1.8"
             strokeLinecap="round"
             strokeLinejoin="round"
+          />
+        </>
+      );
+      break;
+    case "Unsuccessful":
+    case "Cancelled":
+      body = (
+        <>
+          {ring}
+          <path
+            d={status === "Cancelled" ? "M5 8h6" : "M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4"}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
           />
         </>
       );
@@ -255,6 +273,42 @@ export function ProjectChip({
       <span className="truncate">{project.name}</span>
     </Link>
   );
+}
+
+/** The case a task is about, by its number. */
+export function CaseChip({ task }: { task: { caseId: number | null; caseNumber: string | null } }) {
+  const opens = useMe().modules.includes("cases");
+  if (!task.caseId) return null;
+  const look =
+    "inline-flex h-5.5 items-center gap-1 rounded border border-line px-1.5 text-[11.5px] font-semibold text-soft";
+  const inside = (
+    <>
+      <Briefcase className="size-3 shrink-0" aria-hidden />
+      {task.caseNumber}
+    </>
+  );
+  return opens ? (
+    <Link
+      to="/cases/$id"
+      params={{ id: String(task.caseId) }}
+      onClick={(e) => e.stopPropagation()}
+      className={cn(look, "hover:border-line-strong hover:text-ink")}
+    >
+      {inside}
+    </Link>
+  ) : (
+    <span className={look}>{inside}</span>
+  );
+}
+
+const RANK = ["Urgent", "High", "Normal", "Low"];
+type Sortable = { dueDate: string | null; dueTime: string | null; priority: string | null; id: number };
+/** Soonest first, then the more important; tasks without a date last. */
+export function byDueAndPriority(a: Sortable, b: Sortable) {
+  const when = (t: Sortable) => (t.dueDate ? `${t.dueDate} ${t.dueTime ?? "99"}` : "A");
+  const rank = (t: Sortable) => (t.priority ? RANK.indexOf(t.priority) : RANK.length);
+  const [x, y] = [when(a), when(b)];
+  return (x < y ? -1 : x > y ? 1 : 0) || rank(a) - rank(b) || a.id - b.id;
 }
 
 // ---- opening a task: a dialog over the current view, or the full page ----

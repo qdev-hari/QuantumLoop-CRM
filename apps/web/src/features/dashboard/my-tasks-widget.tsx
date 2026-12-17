@@ -1,3 +1,4 @@
+import { isClosedTask } from "@crm/shared/enums";
 import { dueView } from "@crm/shared/time";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -12,7 +13,7 @@ export function MyTasksWidget() {
   const me = useMe();
   const { data } = useQuery(tasksQuery);
   const mine = (data?.items ?? [])
-    .filter((t) => t.status !== "Complete" && t.assignees.some((a) => a.id === me.id))
+    .filter((t) => !isClosedTask(t.status) && t.assignees.some((a) => a.id === me.id))
     .sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999"));
   return (
     <Panel>

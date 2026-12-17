@@ -6,6 +6,19 @@ import type { AppEnv } from "../lib/context";
 import { AppError } from "../lib/errors";
 import { cookieOptions, loadSession, SESSION_COOKIE } from "./sessions";
 
+const NO_FILES = "Support access can't download files.";
+/** Their own conversations, calendar and live feed; and downloads, which would be logged as the manager's. */
+const CLOSED_TO_SUPPORT = /^\/api\/(chat|reminders|calendar|live|profiles\/me)(\/|$)/;
+const DOWNLOADS = /\/(export|pdf|file|[^/]+\.(xlsx|csv|pdf))$/;
+
+/** A support visit looks and nothing more. */
+function refuseSupport(method: string, path: string) {
+  if (method !== "GET" && method !== "HEAD")
+    throw new AppError(403, "Support access is view only. Nothing was changed.");
+  if (DOWNLOADS.test(path)) throw new AppError(403, NO_FILES);
+  if (CLOSED_TO_SUPPORT.test(path)) throw new AppError(403, "This is not open to support.");
+}
+
 export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
   const token = getCookie(c, SESSION_COOKIE) ?? "";
   const session = await loadSession(token);
@@ -13,10 +26,14 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
   // A password given by someone else is only good for choosing their own.
   if (session.user.mustChangePassword && c.req.path !== "/api/profiles/me/password")
     throw new AppError(403, "Choose your own password to continue.");
+  if (session.user.support) refuseSupport(c.req.method, c.req.path);
   c.set("user", session.user);
   c.set("sessionId", session.id);
   if (session.refreshed) setCookie(c, SESSION_COOKIE, token, cookieOptions(session.expiresAt));
   await next();
+  // Whatever else would hand over a file.
+  if (session.user.support && c.res.headers.get("content-disposition")?.startsWith("attachment"))
+    throw new AppError(403, NO_FILES);
 });
 
 /** Role guard. Messages follow the Flask decorators (app.py L723-750). */

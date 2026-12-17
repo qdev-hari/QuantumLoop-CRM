@@ -2,6 +2,7 @@
 // times are IST wall clock ("YYYY-MM-DD", "HH:MM") and go to Google with the Asia/Kolkata zone.
 
 import { createHash } from "node:crypto";
+import { isClosedTask } from "@crm/shared/enums";
 import { addDays, daysInMonth } from "@crm/shared/time";
 import { currentTenant } from "../../tenancy/context";
 import { tenantOrigin } from "../../tenancy/registry";
@@ -88,7 +89,7 @@ export function taskEvent(t: TaskRow, userId: number): GoogleEvent | null {
   const timing = taskTiming(t);
   if (!timing) return null;
   const url = link(`/tasks/${t.id}`);
-  const done = t.status === "Complete";
+  const done = isClosedTask(t.status);
   return {
     ...base(
       "task",

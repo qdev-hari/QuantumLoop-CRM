@@ -1,5 +1,7 @@
 // One case: its details, visits, payments, follow-ups, files and history. Buttons come from the server's
 // `can`, and the server checks each action again.
+
+import { isClosedTask, TASK_PRIORITIES } from "@crm/shared/enums";
 import { findStage, isClosed, movesFrom, offered, optionLabel } from "@crm/shared/records";
 import { addDays, todayIst } from "@crm/shared/time";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
@@ -25,7 +27,9 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Badge, Facts, Panel, PanelHeader, StageBadge, type Tone } from "@/components/ui/display";
 import { Input, Select } from "@/components/ui/field";
 import { FileButton, RecordDetails } from "@/features/customize/record-fields";
+import { byDueAndPriority, DueLabel, TaskLink, StatusBadge as TaskStatusBadge } from "@/features/tasks/bits";
 import { api, call, errorMessage } from "@/lib/api";
+import { useMe } from "@/lib/auth";
 import { queryClient, useOptimistic } from "@/lib/query";
 import { useMover, useNames, useSetup } from "@/lib/setup";
 import { formatDateTime, formatDay, formatMoney } from "@/lib/utils";
@@ -184,6 +188,7 @@ export function CasePage() {
         <div className="grid min-w-0 gap-4">
           <Visits detail={data} ask={setAsk} />
           <FollowUps detail={data} ask={setAsk} />
+          <Tasks detail={data} ask={setAsk} />
           <Payments detail={data} ask={setAsk} />
           <Panel className="grid gap-5 p-4">
             <RecordDetails type="case" config={config} record={data.values} />
@@ -333,6 +338,12 @@ function Visits({ detail: { visits, can }, ask }: Part) {
                 <p className="whitespace-pre-wrap break-words text-[13px] text-soft">{v.remark}</p>
               )}
               {v.cancelReason && <p className="text-[13px] text-soft">{v.cancelReason}</p>}
+              {v.movedFrom && (
+                <p className="text-[12.5px] text-soft">
+                  Moved from {shortDay(v.movedFrom)}
+                  {v.moveReason && `: ${v.moveReason}`}
+                </p>
+              )}
               {v.startReason && <p className="text-[12.5px] text-warning">Their reason: {v.startReason}</p>}
               <div className="mt-1 flex flex-wrap gap-1.5">
                 <PlaceBadge check={v.startCheck} metres={v.startMetres} />
@@ -429,6 +440,96 @@ function FollowUps({ detail: { case: c, followUps, can }, ask }: Part) {
               ) : (
                 <Badge>{f.status === "done" ? "Done" : f.status === "open" ? "Open" : "Cancelled"}</Badge>
               )}
+            </li>
+          ))}
+      </ul>
+    </Panel>
+  );
+}
+
+function Tasks({ detail: { case: c, tasks, can }, ask }: Part) {
+  const me = useMe();
+  const { data: options } = useQuery(caseOptionsQuery);
+  if (!me.modules.includes("tasks")) return null;
+  const people = options?.people ?? [];
+  const add = () =>
+    ask({
+      title: `Add a task for ${c.number}`,
+      submit: "Add task",
+      invalidate: ["cases", "tasks"],
+      fields: [
+        { key: "title", label: "What needs doing", required: true },
+        ...(can.manage
+          ? [
+              {
+                key: "person",
+                label: "Give to",
+                type: "select" as const,
+                empty: "Nobody yet",
+                value: String(c.assigneeId ?? ""),
+                options: withCurrent(people, null, null),
+              },
+            ]
+          : []),
+        { key: "day", label: "Due", type: "date", min: todayIst() },
+        {
+          key: "priority",
+          label: "Priority",
+          type: "select",
+          empty: "No priority",
+          options: TASK_PRIORITIES,
+        },
+        { key: "description", label: "Instructions", type: "long" },
+      ],
+      send: async (v) => {
+        const person = can.manage ? Number(v.person) : me.id;
+        await call(
+          api.tasks.$post({
+            json: {
+              title: v.title!,
+              caseId: c.id,
+              dueDate: v.day || null,
+              priority: v.priority || null,
+              description: v.description ?? "",
+              assigneeIds: person ? [person] : [],
+            },
+          }),
+        );
+        return { message: "Task added." };
+      },
+    });
+  return (
+    <Panel>
+      <PanelHeader
+        title="Tasks"
+        actions={
+          can.work && (
+            <Button size="sm" variant="secondary" onClick={add} disabled={can.manage && !options}>
+              <Plus /> Add
+            </Button>
+          )
+        }
+      />
+      {!tasks.length && <Empty>None.</Empty>}
+      <ul className="divide-y divide-line">
+        {[...tasks]
+          .sort(
+            (a, b) =>
+              Number(isClosedTask(a.status)) - Number(isClosedTask(b.status)) || byDueAndPriority(a, b),
+          )
+          .map((t) => (
+            <li key={t.id} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5">
+              <div className="min-w-0 flex-1 basis-56">
+                <TaskLink id={t.id} className="break-words text-[14px] font-semibold hover:text-link">
+                  {t.title}
+                </TaskLink>
+                <p className="flex flex-wrap items-center gap-x-2 text-[12.5px] text-faint">
+                  <DueLabel date={t.dueDate} done={isClosedTask(t.status)} />
+                  {t.assignees.map((a) => a.name).join(", ") || "Nobody"}
+                </p>
+                {t.closeReason && <p className="break-words text-[13px] text-soft">{t.closeReason}</p>}
+              </div>
+              <TaskStatusBadge status={t.status} />
             </li>
           ))}
       </ul>

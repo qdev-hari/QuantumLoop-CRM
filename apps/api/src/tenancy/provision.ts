@@ -10,6 +10,7 @@ import { ensurePresetRoles, presetRole, setUserRoles } from "../modules/roles/se
 import { runInTenant } from "./context";
 import { control, hostOnly, refreshTenants, toTenant } from "./registry";
 import { tenants } from "./schema";
+import { applyTemplate } from "./templates";
 
 const DB_NAME = /^[a-z][a-z0-9_]{0,62}$/;
 const primaryDbName = () => decodeURIComponent(new URL(env.DATABASE_URL).pathname.slice(1));
@@ -120,6 +121,7 @@ export async function buildTenant(id: number) {
           .returning({ id: users.id });
         await setUserRoles(tx, created!.id, [await presetRole("manager")]);
       });
+      await applyTemplate(row.template);
     });
     await control
       .update(tenants)

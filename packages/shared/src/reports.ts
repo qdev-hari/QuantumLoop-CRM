@@ -55,7 +55,7 @@ export const REPORTS = [
   {
     key: "pending",
     label: "Pending work",
-    hint: "What needs someone now: unassigned cases, missed visits, failed visits with nothing planned, and open follow-ups.",
+    hint: "What is still to do, late first: cases, visits, follow-ups and tasks. Unsuccessful tasks stay for 30 days.",
     module: "cases",
     recovery: true,
     noDates: true,
@@ -65,6 +65,12 @@ export const REPORTS = [
       { value: "failed", label: "Unsuccessful, nothing planned" },
       { value: "late", label: "Follow-up overdue" },
       { value: "due", label: "Follow-up due today" },
+      { value: "task_late", label: "Task overdue" },
+      { value: "task_unassigned", label: "Task not assigned" },
+      { value: "task_failed", label: "Task unsuccessful" },
+      { value: "task_open", label: "Task given" },
+      { value: "planned", label: "Visit planned" },
+      { value: "moved", label: "Moved visits and tasks" },
     ],
   },
   {
@@ -106,6 +112,9 @@ export const REPORTS = [
       { value: "open", label: "Open" },
       { value: "late", label: "Overdue" },
       { value: "done", label: "Finished" },
+      { value: "failed", label: "Unsuccessful" },
+      { value: "cancelled", label: "Cancelled" },
+      { value: "moved", label: "Moved to another day" },
     ],
   },
 ] as const satisfies ReportDef[];

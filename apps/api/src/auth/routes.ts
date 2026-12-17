@@ -14,6 +14,7 @@ import { isEmail, v } from "../lib/validate";
 import { logoKey, pictureUrl } from "../modules/customize/routes";
 import { findByLogin, TEMPORARY_DAYS } from "../modules/users/manage";
 import { currentTenant } from "../tenancy/context";
+import { redeemTicket } from "../tenancy/support";
 import { finishGoogle, startGoogle } from "./google";
 import {
   cookieOptions,
@@ -382,10 +383,27 @@ export const authRoutes = new Hono<AppEnv>()
     },
   )
 
+  // A super admin arriving with a one-time pass, where a manager here has let support in.
+  .get("/support", async (c) => {
+    c.header("Referrer-Policy", "no-referrer");
+    c.header("Cache-Control", "no-store");
+    const session = await redeemTicket(c.req.query("ticket") ?? "", c.req.header("user-agent"));
+    if (!session)
+      return c.redirect(
+        loginError("That support link has been used or has run out. Open the company again."),
+      );
+    setCookie(c, SESSION_COOKIE, session.token, cookieOptions(session.expiresAt));
+    return c.redirect("/");
+  })
+
   .post("/logout", async (c) => {
     const session = await loadSession(getCookie(c, SESSION_COOKIE) ?? "");
     if (session) {
-      await logActivity(db, session.user, "Logout", "auth", session.user.id, session.user.name);
+      // A support visit is logged under the visitor's own name, not the manager's.
+      const who = session.user.support
+        ? { id: null as never, name: `Support: ${session.user.support}` }
+        : session.user;
+      await logActivity(db, who, "Logout", "auth", session.user.id, session.user.name);
       await deleteSession(session.id);
     }
     deleteCookie(c, SESSION_COOKIE, { path: "/" });

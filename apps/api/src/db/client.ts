@@ -34,6 +34,13 @@ function clientFor(tenant: Tenant) {
   return client;
 }
 
+/** Close a company's connections, before its database is deleted. */
+export async function dropClient(tenantId: number) {
+  const client = clients.get(tenantId);
+  clients.delete(tenantId);
+  await client?.sql.end({ timeout: 2 });
+}
+
 export type Db = ReturnType<typeof createClient>["db"];
 
 /** The current company's database (tenancy/context.ts). Throws when no company is set. */

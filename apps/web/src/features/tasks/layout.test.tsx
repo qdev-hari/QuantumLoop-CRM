@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { TasksLayout, useTasksView } from "./layout";
+import { isWhen, TasksLayout, useTasksView } from "./layout";
 
 const { mutate } = vi.hoisted(() => ({ mutate: vi.fn() }));
 
@@ -18,7 +18,7 @@ vi.mock("@tanstack/react-router", () => ({
   useSearch: () => ({ project: 7 }),
   Outlet: () => <PresetButtons />,
 }));
-vi.mock("@/lib/auth", () => ({ useMe: () => ({ id: 1 }) }));
+vi.mock("@/lib/auth", () => ({ useMe: () => ({ id: 1, modules: [] }) }));
 vi.mock("@/components/layout/app-shell", () => ({
   PageHeader: ({ actions }: { actions: ReactNode }) => <div>{actions}</div>,
 }));
@@ -32,6 +32,8 @@ vi.mock("./bits", async () => {
   const { createContext } = await import("react");
   return { TaskOpenContext: createContext(null) };
 });
+vi.mock("@/lib/setup", () => ({ useNames: () => ({ one: "case", One: "Case" }) }));
+vi.mock("./case-picker", () => ({ CasePicker: () => null }));
 vi.mock("./task-panel", () => ({ TaskDialog: () => null }));
 
 function PresetButtons() {
@@ -61,7 +63,16 @@ test("new tasks use the board status, calendar date and filtered project", () =>
   fireEvent.change(dialog.getByLabelText(/Task name/), { target: { value: "  Ship website  " } });
   fireEvent.click(dialog.getByRole("button", { name: "Create task" }));
   expect(mutate).toHaveBeenCalledWith(
-    { title: "Ship website", status: "In Progress", dueDate: "2026-12-15", projectId: 7 },
+    {
+      title: "Ship website",
+      status: "In Progress",
+      dueDate: "2026-12-15",
+      projectId: 7,
+      caseId: null,
+      priority: null,
+      description: "",
+      assigneeIds: [],
+    },
     expect.objectContaining({ onSuccess: expect.any(Function) }),
   );
 });
@@ -83,4 +94,17 @@ test("reopening the dialog clears the previous draft and applies the new preset"
   expect(screen.getByLabelText("Status")).toHaveValue("To Do");
   expect(screen.getByLabelText("Due date")).toHaveValue("");
   expect(screen.getByLabelText("Project")).toHaveValue("7");
+});
+
+test("today, upcoming, overdue and completed sort tasks by their due date and status", () => {
+  const of = (status: string, dueDate: string | null) =>
+    (["today", "upcoming", "overdue", "completed"] as const).filter((w) =>
+      isWhen({ status, dueDate }, w, "2026-12-17"),
+    );
+  expect(of("To Do", "2026-12-17")).toEqual(["today"]);
+  expect(of("In Progress", "2026-12-18")).toEqual(["upcoming"]);
+  expect(of("To Do", "2026-12-16")).toEqual(["overdue"]);
+  expect(of("Complete", "2026-12-16")).toEqual(["completed"]);
+  expect(of("Cancelled", "2026-12-16")).toEqual([]);
+  expect(of("To Do", null)).toEqual([]);
 });

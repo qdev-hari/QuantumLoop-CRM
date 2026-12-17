@@ -2,6 +2,7 @@
 // shared logic module (tested in the API suite); this file draws it and handles the pointer work:
 // move a bar, resize either end, click or drag an empty row to schedule (mouse), 4 px threshold,
 // auto-scroll near the edges, Esc cancels, right-click or long-press for Open task / Unschedule.
+
 import {
   GANTT_SCALES,
   type GanttBar,
@@ -12,6 +13,7 @@ import {
   nowWallMs,
   wallStamp,
 } from "@crm/api/src/modules/tasks/logic";
+import { isClosedTask } from "@crm/shared/enums";
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight, FolderClosed, Layers } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -514,7 +516,7 @@ export function GanttView({ start }: { start?: string }) {
                 const live = preview && preview.taskId === task.id ? preview : null;
                 const s = live ? live.s : bar?.start;
                 const n = live ? live.n : bar?.n;
-                const done = task.status === "Complete";
+                const done = isClosedTask(task.status);
                 return (
                   <div
                     key={task.id}

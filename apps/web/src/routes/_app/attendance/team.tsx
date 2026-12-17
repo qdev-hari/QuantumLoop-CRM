@@ -3,7 +3,14 @@ import { z } from "zod";
 import { TeamAttendancePage, type TeamTab } from "@/features/attendance/team-page";
 import { meQuery, oversees } from "@/lib/auth";
 
-const TABS = ["today", "approvals", "register", "holidays", "settings"] as const satisfies readonly TeamTab[];
+const TABS = [
+  "today",
+  "locations",
+  "approvals",
+  "register",
+  "holidays",
+  "settings",
+] as const satisfies readonly TeamTab[];
 
 export const Route = createFileRoute("/_app/attendance/team")({
   validateSearch: z.object({ tab: z.enum(TABS).optional().catch(undefined) }),

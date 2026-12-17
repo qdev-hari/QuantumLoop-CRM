@@ -222,6 +222,12 @@ export const PERMISSIONS = [
     module: "attendance",
   },
   {
+    key: "tasks.manage",
+    label: "Manage other people's tasks",
+    hint: "Reassign, move, cancel and reopen tasks that are linked to a case or under strict task rules.",
+    module: "tasks",
+  },
+  {
     key: "cases.manage",
     label: "Create and assign cases",
     hint: "Add and edit cases, assign people, and schedule visits.",
@@ -319,7 +325,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     name: "Supervisor",
     description: "Follows the people who report to them.",
     reach: "team",
-    permissions: ["attendance.approve", "cases.manage"],
+    permissions: ["attendance.approve", "tasks.manage", "cases.manage"],
     modules: [...EVERYDAY, "team_work"],
   },
   {

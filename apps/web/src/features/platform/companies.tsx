@@ -1,16 +1,19 @@
 import { MODULE_REQUIRES, MODULES, type ModuleKey, withRequiredModules } from "@crm/shared/access";
+import { COMPANY_TEMPLATES, type CompanyTemplate, TEMPLATE_KEYS } from "@crm/shared/templates";
 import { shortDate } from "@crm/shared/time";
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink, Pause, Pencil, Play, Plus, RotateCcw } from "lucide-react";
+import { ExternalLink, Eye, Pause, Pencil, Play, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { PageHeader } from "@/components/layout/app-shell";
+import { type Ask, AskDialog } from "@/components/ui/ask";
 import { Button } from "@/components/ui/button";
 import { confirmAction } from "@/components/ui/confirm";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Badge, Panel, Skeleton, type Tone } from "@/components/ui/display";
-import { Checkbox, Field, FormGrid, Input, Textarea } from "@/components/ui/field";
+import { Checkbox, Field, FormGrid, Input, Select, Textarea } from "@/components/ui/field";
 import { ApiError, call, errorMessage } from "@/lib/api";
-import { useOptimistic } from "@/lib/query";
+import { queryClient, useOptimistic } from "@/lib/query";
+import { formatDateTime } from "@/lib/utils";
 import { type Company, platform, tenantsQuery } from "./api";
 
 const STATUS: Record<Company["status"], { label: string; tone: Tone }> = {
@@ -39,9 +42,10 @@ export function Companies() {
   const { data, error } = useQuery(tenantsQuery);
   const [editing, setEditing] = useState<Company | "new" | null>(null);
   const [pausing, setPausing] = useState<Company | null>(null);
+  const [ask, setAsk] = useState<Ask | null>(null);
 
   const act = useOptimistic({
-    mutationFn: ({ id, what }: { id: number; what: "resume" | "retry" }) =>
+    mutationFn: ({ id, what }: { id: number; what: "resume" | "retry" | "keep" }) =>
       call(platform.tenants[":id"][what].$post({ param: { id: String(id) } })),
     invalidate: CHANGED,
     success: (r) => r.message,
@@ -51,7 +55,7 @@ export function Companies() {
     <>
       <PageHeader
         title="Companies"
-        subtitle="Each company has its own database, files and address. You manage the account here; you can't see their records."
+        subtitle="Each company has its own database, files and address. You manage the account here. You see their records only if a manager there lets support in, and then view only."
         actions={
           <Button onClick={() => setEditing("new")}>
             <Plus /> New company
@@ -99,6 +103,16 @@ export function Companies() {
                   {t.status === "suspended" && (
                     <p className="mt-1 text-[13px] text-warning">Paused: {t.suspendReason}</p>
                   )}
+                  {t.deleteAfter && (
+                    <p className="mt-1 text-[13px] font-semibold text-danger">
+                      Will be deleted for good on {formatDateTime(t.deleteAfter)}
+                    </p>
+                  )}
+                  {t.usage?.supportUntil && (
+                    <p className="mt-1 text-[13px] text-soft">
+                      Lets support look in until {formatDateTime(t.usage.supportUntil)}
+                    </p>
+                  )}
                   {t.lastError && (
                     <p className="mt-1 break-words text-[13px] text-danger" role="alert">
                       {t.lastError}
@@ -115,12 +129,33 @@ export function Companies() {
                       <RotateCcw /> Try again
                     </Button>
                   )}
+                  {t.status === "active" && t.usage?.supportUntil && (
+                    <Button variant="secondary" onClick={() => setAsk(visitAsk(t))}>
+                      <Eye /> Look in
+                    </Button>
+                  )}
+                  {t.deleteAfter ? (
+                    <Button
+                      variant="secondary"
+                      loading={act.isPending}
+                      onClick={() => act.mutate({ id: t.id, what: "keep" })}
+                    >
+                      <RotateCcw /> Keep it
+                    </Button>
+                  ) : (
+                    (t.status === "suspended" || t.status === "failed") &&
+                    !t.isPrimary && (
+                      <Button variant="ghost" onClick={() => setAsk(deleteAsk(t))}>
+                        <Trash2 /> Delete
+                      </Button>
+                    )
+                  )}
                   {t.status === "active" && !t.isPrimary && (
                     <Button variant="ghost" onClick={() => setPausing(t)}>
                       <Pause /> Pause
                     </Button>
                   )}
-                  {t.status === "suspended" && (
+                  {t.status === "suspended" && !t.deleteAfter && (
                     <Button
                       variant="secondary"
                       onClick={async () => {
@@ -147,10 +182,52 @@ export function Companies() {
       {editing && (
         <CompanyDialog company={editing === "new" ? null : editing} onClose={() => setEditing(null)} />
       )}
+      <AskDialog ask={ask} onClose={() => setAsk(null)} />
       {pausing && <PauseDialog company={pausing} onClose={() => setPausing(null)} />}
     </>
   );
 }
+
+const refreshCompanies = () => {
+  for (const queryKey of CHANGED) queryClient.invalidateQueries({ queryKey });
+};
+
+const deleteAsk = (t: Company): Ask => ({
+  title: `Delete ${t.name}?`,
+  description:
+    "After 7 days its database, files and sign-ins are deleted for good. Until then you can keep it.",
+  submit: "Delete in 7 days",
+  danger: true,
+  fields: [
+    { key: "name", label: "Type the company's name", hint: t.name, required: true },
+    { key: "reason", label: "Reason", hint: "Only super admins see this.", required: true },
+  ],
+  send: (v) =>
+    call(
+      platform.tenants[":id"].delete.$post({
+        param: { id: String(t.id) },
+        json: { name: v.name!, reason: v.reason! },
+      }),
+    ),
+  onDone: refreshCompanies,
+});
+
+const visitAsk = (t: Company): Ask => ({
+  title: `Look in at ${t.name}`,
+  description: "View only. The company sees who looked in, when and why.",
+  submit: "Open",
+  fields: [
+    { key: "reason", label: "Why", hint: "For example: their report shows no visits.", required: true },
+  ],
+  send: async (v) => {
+    const { url } = await call(
+      platform.tenants[":id"].support.$post({ param: { id: String(t.id) }, json: { reason: v.reason! } }),
+    );
+    window.location.href = url;
+    return {};
+  },
+  onDone: refreshCompanies,
+});
 
 function PauseDialog({ company, onClose }: { company: Company; onClose: () => void }) {
   const [reason, setReason] = useState("");
@@ -218,18 +295,19 @@ function CompanyDialog({ company, onClose }: { company: Company | null; onClose:
     maxUsers: company?.maxUsers ? String(company.maxUsers) : "",
     emailDomain: company?.emailDomain ?? "",
     notes: company?.notes ?? "",
-    modules: company?.modules ?? (["dashboard", "chat", "tasks", "projects", "reminders"] as ModuleKey[]),
+    modules: company?.modules ?? COMPANY_TEMPLATES.blank.modules,
+    template: "blank" as CompanyTemplate,
   });
   const [slugTouched, setSlugTouched] = useState(false);
   const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
 
   const save = useOptimistic({
     mutationFn: () => {
-      const { slug, adminName, adminEmail, maxUsers, ...rest } = form;
+      const { slug, adminName, adminEmail, maxUsers, template, ...rest } = form;
       const json = { ...rest, maxUsers: maxUsers ? Number(maxUsers) : null };
       return company
         ? call(platform.tenants[":id"].$patch({ param: { id: String(company.id) }, json }))
-        : call(platform.tenants.$post({ json: { ...json, slug, adminName, adminEmail } }));
+        : call(platform.tenants.$post({ json: { ...json, slug, adminName, adminEmail, template } }));
     },
     invalidate: CHANGED,
     success: (r) => r.message,
@@ -258,6 +336,24 @@ function CompanyDialog({ company, onClose }: { company: Company | null; onClose:
             save.mutate(undefined);
           }}
         >
+          {!company && (
+            <Field
+              label="Start with"
+              hint={`${COMPANY_TEMPLATES[form.template].hint} It can all be changed later.`}
+            >
+              {(p) => (
+                <Select
+                  {...p}
+                  value={form.template}
+                  onChange={(e) => {
+                    const template = e.target.value as CompanyTemplate;
+                    set({ template, modules: COMPANY_TEMPLATES[template].modules });
+                  }}
+                  options={TEMPLATE_KEYS.map((k) => ({ value: k, label: COMPANY_TEMPLATES[k].label }))}
+                />
+              )}
+            </Field>
+          )}
           <FormGrid className="items-start">
             <Field label="Company name" error={fields.name} required>
               {(p) => (

@@ -25,6 +25,7 @@ import { useOptimistic } from "@/lib/query";
 import { cn, formatDay } from "@/lib/utils";
 import { AttendanceCalendar, CELL, MonthNav, StatusBadge, Totals } from "./bits";
 import { DayEvidence, PunchReviews } from "./evidence";
+import { LastLocations } from "./last-locations";
 import {
   approvalsQuery,
   clock,
@@ -37,7 +38,7 @@ import {
 } from "./queries";
 import { RequestsQueue } from "./requests";
 
-export type TeamTab = "today" | "approvals" | "register" | "holidays" | "settings";
+export type TeamTab = "today" | "locations" | "approvals" | "register" | "holidays" | "settings";
 const KEYS = [["attendance"]];
 
 export function TeamAttendancePage({ tab: asked }: { tab: TeamTab }) {
@@ -69,6 +70,7 @@ export function TeamAttendancePage({ tab: asked }: { tab: TeamTab }) {
         options={(
           [
             { value: "today", label: "Today" },
+            { value: "locations", label: "Locations" },
             { value: "approvals", label: "Approvals", count: pending || undefined },
             { value: "register", label: "Register" },
             { value: "holidays", label: "Holidays" },
@@ -77,6 +79,7 @@ export function TeamAttendancePage({ tab: asked }: { tab: TeamTab }) {
         ).filter((o) => allowed(o.value))}
       />
       {tab === "today" && <TodayTab />}
+      {tab === "locations" && <LastLocations />}
       {tab === "approvals" && (
         <>
           <ApprovalsTab />

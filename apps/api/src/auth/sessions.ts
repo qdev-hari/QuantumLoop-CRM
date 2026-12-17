@@ -1,3 +1,4 @@
+import type { ModuleKey } from "@crm/shared/access";
 import { and, sql as dsql, eq, gt, isNull } from "drizzle-orm";
 import { db, type Tx } from "../db/client";
 import { roles, sessions, userBranches, userRoles, users } from "../db/schema";
@@ -10,6 +11,8 @@ const REFRESH_AFTER_MS = 60 * 60 * 1000; // extend the session at most once an h
 
 /** Password sign-ins are for shared and field phones, so they end sooner. */
 export const PASSWORD_SESSION_DAYS = 30;
+
+const PRIVATE = new Set<ModuleKey>(["chat", "reminders"]);
 
 function lifetimeMs(days: number | null = null) {
   return (days ?? env.LOGIN_SESSION_DAYS) * 86_400_000;
@@ -52,6 +55,8 @@ export async function loadSession(
       role: users.role,
       email: users.email,
       days: sessions.days,
+      support: sessions.support,
+      expiresAt: sessions.expiresAt,
       mustChangePassword: users.mustChangePassword,
       branchIds: dsql<number[]>`coalesce((
         SELECT json_agg(b.id ORDER BY b.mine DESC, b.id) FROM (
@@ -74,11 +79,12 @@ export async function loadSession(
     .then((r) => r[0]);
   if (!row) return null;
   let refreshed = false;
-  const expiresAt = new Date(Date.now() + lifetimeMs(row.days));
-  if (Date.now() - row.lastSeenAt.getTime() > REFRESH_AFTER_MS) {
+  const expiresAt = row.support ? row.expiresAt : new Date(Date.now() + lifetimeMs(row.days));
+  if (!row.support && Date.now() - row.lastSeenAt.getTime() > REFRESH_AFTER_MS) {
     await db.update(sessions).set({ lastSeenAt: new Date(), expiresAt }).where(eq(sessions.id, id));
     refreshed = true;
   }
+  const access = accessOf(row.role as CurrentUser["role"], row.held);
   return {
     id: row.id,
     user: {
@@ -86,7 +92,11 @@ export async function loadSession(
       name: row.name,
       role: row.role as CurrentUser["role"],
       email: row.email,
-      ...accessOf(row.role as CurrentUser["role"], row.held),
+      ...access,
+      // Support sees the company's records, not the conversations of the person who let them in.
+      modules: row.support ? access.modules.filter((m) => !PRIVATE.has(m)) : access.modules,
+      support: row.support,
+      supportUntil: row.support ? row.expiresAt.toISOString() : null,
       grants: heldGrants(row.role as CurrentUser["role"], row.held),
       branchIds: row.branchIds,
       mustChangePassword: row.mustChangePassword,

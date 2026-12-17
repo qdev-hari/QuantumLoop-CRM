@@ -253,6 +253,7 @@ describe("partial update and events (SPEC 12.5, C12)", () => {
     const notes = await db.select().from(notifications).where(eq(notifications.userId, helper.id));
     expect(notes.map((n) => [n.kind, n.title, n.body])).toEqual([
       ["task_assigned", "Mia assigned you a task", "New"],
+      ["task_changed", "You were taken off a task", "New"],
     ]);
   });
 

@@ -1,7 +1,7 @@
 // Board: one column per status, drag a card to change its status (templates/tasks_board.html).
 // On phones one column is shown at a time, chosen with a status switch.
 
-import { TASK_STATUSES } from "@crm/shared/enums";
+import { isClosedTask, TASK_STATUSES } from "@crm/shared/enums";
 import {
   DndContext,
   type DragEndEvent,
@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils";
 import { useSetStatus } from "./api";
 import {
   AvatarStack,
+  CaseChip,
   DueLabel,
   PriorityFlag,
   ProjectChip,
@@ -40,7 +41,9 @@ export function BoardView() {
   const { top, showClosed, term, filters, newTask } = useTasksView();
   const setStatus = useSetStatus();
   const [dragging, setDragging] = useState<Nested | null>(null);
-  const statuses = TASK_STATUSES.filter((s) => s !== "Complete" || showClosed);
+  const statuses = TASK_STATUSES.filter(
+    (s) => !isClosedTask(s) || (showClosed && (s === "Complete" || top.some((t) => t.status === s))),
+  );
   const [phoneColumn, setPhoneColumn] = useState<string>("To Do");
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -181,7 +184,7 @@ function DraggableCard({ task, showProject, ghost }: { task: Nested; showProject
 
 function Card({ task, overlay, showProject }: { task: Nested; overlay?: boolean; showProject: boolean }) {
   const setStatus = useSetStatus();
-  const done = task.status === "Complete";
+  const done = isClosedTask(task.status);
   return (
     <article
       className={cn(
@@ -235,8 +238,9 @@ function Card({ task, overlay, showProject }: { task: Nested; overlay?: boolean;
         <DueLabel date={task.dueDate} done={done} />
         <PriorityFlag value={task.priority} />
       </div>
-      {(task.tags.length > 0 || (showProject && task.project)) && (
+      {(task.tags.length > 0 || task.caseId || (showProject && task.project)) && (
         <div className="flex flex-wrap items-center gap-1">
+          <CaseChip task={task} />
           {showProject && <ProjectChip project={task.project} />}
           <TagList tags={task.tags} />
         </div>

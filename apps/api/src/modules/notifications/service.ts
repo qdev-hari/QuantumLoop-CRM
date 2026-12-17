@@ -1,7 +1,10 @@
 // Notifications, unread counts and the live state payload (app.py L5685-5911, SPEC 13.3-13.4).
+
+import { CLOSED_TASKS } from "@crm/shared/enums";
 import type { LiveCounts, LiveState } from "@crm/shared/realtime";
+import { caseNumber } from "@crm/shared/records";
 import { addDays, shortDate, todayIst } from "@crm/shared/time";
-import { and, asc, sql as dsql, eq, gt, isNull, ne, or } from "drizzle-orm";
+import { and, asc, sql as dsql, eq, gt, isNull, ne, notInArray, or } from "drizzle-orm";
 import { db, type Tx } from "../../db/client";
 import {
   chatGroupMembers,
@@ -210,7 +213,7 @@ export async function notifyTaskAssigned(
 export async function notifyTaskComment(
   tx: Tx,
   actor: CurrentUser,
-  task: { id: number; title: string; createdBy: number | null },
+  task: { id: number; title: string; createdBy: number | null; caseId?: number | null },
   comment: string,
 ) {
   const assignees = await tx
@@ -230,8 +233,9 @@ export async function notifyTaskComment(
       kind: "task_comment",
       taskId: task.id,
       actorId: actor.id,
-      title: `${actor.name} commented on ${task.title.slice(0, 60)}`,
-      body: comment.slice(0, 140),
+      // What is written about a borrower stays inside the app: these show on lock screens.
+      title: `${actor.name} commented on ${task.caseId ? `a task on ${caseNumber(task.caseId)}` : task.title.slice(0, 60)}`,
+      body: task.caseId ? "" : comment.slice(0, 140),
     });
   }
 }
@@ -265,13 +269,18 @@ export async function checkDueTasks(userId: number, force = false) {
   if (!force && dueCheckedOn().get(userId) === today) return 0;
   dueCheckedOn().set(userId, today);
   const rows = await db
-    .select({ id: workTasks.id, title: workTasks.title, dueDate: workTasks.dueDate })
+    .select({
+      id: workTasks.id,
+      title: workTasks.title,
+      caseId: workTasks.caseId,
+      dueDate: workTasks.dueDate,
+    })
     .from(workTasks)
     .innerJoin(workTaskAssignees, eq(workTaskAssignees.taskId, workTasks.id))
     .where(
       and(
         eq(workTaskAssignees.userId, userId),
-        ne(workTasks.status, "Complete"),
+        notInArray(workTasks.status, [...CLOSED_TASKS]),
         dsql`${workTasks.dueDate} BETWEEN ${addDays(today, -3)} AND ${addDays(today, 1)}`,
       ),
     );
@@ -289,7 +298,7 @@ export async function checkDueTasks(userId: number, force = false) {
       kind: kind!,
       taskId: row.id,
       title: title!,
-      body: row.title,
+      body: row.caseId ? `Task on ${caseNumber(row.caseId)}` : row.title,
       dueOn: due,
     });
     if (inserted) made += 1;

@@ -3,7 +3,7 @@
 // task view, or as a page when /tasks/<id> is opened directly.
 
 import { normalizeTags, REPEAT_LABELS } from "@crm/api/src/modules/tasks/logic";
-import { TASK_PRIORITIES, TASK_STATUSES } from "@crm/shared/enums";
+import { isClosedTask, TASK_PRIORITIES, TASK_STATUSES } from "@crm/shared/enums";
 import { durationLabel, parseDuration, shortDate } from "@crm/shared/time";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -24,6 +24,8 @@ import {
   PopoverTrigger,
 } from "@/components/ui/menu";
 import { ApiError, api, call } from "@/lib/api";
+import { useMe } from "@/lib/auth";
+import { useNames } from "@/lib/setup";
 import { cn } from "@/lib/utils";
 import {
   directoryQuery,
@@ -36,6 +38,7 @@ import {
   useUpdateTask,
 } from "./api";
 import { AvatarStack, DueLabel, ProjectChip, StatusBadge, StatusIcon, TaskLink } from "./bits";
+import { CasePicker } from "./case-picker";
 import { QuickAdd } from "./layout";
 import {
   ActivityFeed,
@@ -170,6 +173,7 @@ export function TaskPanel({ id, onDeleted }: { id: number; onDeleted: (parentId:
         }}
       >
         <TitleField detail={data} />
+        <Notes detail={data} />
         <Fields detail={data} />
         <DescriptionField detail={data} onPaste={upload.send} />
         {!data.parent && <Subtasks detail={data} />}
@@ -193,6 +197,25 @@ export function TaskPanel({ id, onDeleted }: { id: number; onDeleted: (parentId:
         </div>
         <CommentBox taskId={id} />
       </aside>
+    </div>
+  );
+}
+
+/** Why it stopped or moved, and what the person looking can't change. */
+function Notes({ detail: { task: t, rules } }: { detail: TaskDetail }) {
+  const lines = [
+    t.closeReason && `${t.status}: ${t.closeReason}`,
+    t.movedFrom && `Moved from ${shortDate(t.movedFrom)}${t.moveReason ? `: ${t.moveReason}` : ""}`,
+    rules.controlled && !rules.manage && "Only a manager can change its dates, priority and people.",
+  ].filter(Boolean);
+  if (!lines.length) return null;
+  return (
+    <div className="grid gap-1 rounded-control bg-panel-tint px-3 py-2 text-[13px] text-soft">
+      {lines.map((l) => (
+        <p key={String(l)} className="break-words">
+          {l}
+        </p>
+      ))}
     </div>
   );
 }
@@ -235,7 +258,7 @@ function Row({ label, children, wide }: { label: string; children: React.ReactNo
     <div
       className={cn(
         "grid min-w-0 grid-cols-[96px_minmax(0,1fr)] items-center gap-3",
-        wide && "sm:col-span-2",
+        wide && "col-span-full",
       )}
     >
       <span className="text-[12.5px] font-semibold text-faint">{label}</span>
@@ -256,6 +279,9 @@ function Fields({ detail }: { detail: TaskDetail }) {
     () => setEstimate(t.estimateMinutes ? durationLabel(t.estimateMinutes * 60) : ""),
     [t.estimateMinutes],
   );
+  const locked = detail.rules.controlled && !detail.rules.manage;
+  const me = useMe();
+  const names = useNames("case");
   const estimateBad = !!estimate.trim() && parseDuration(estimate) === null;
 
   const dateField = (key: "startDate" | "dueDate", value: string) => {
@@ -265,7 +291,7 @@ function Fields({ detail }: { detail: TaskDetail }) {
   };
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-3 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-3 sm:grid-cols-[repeat(2,minmax(0,1fr))] lg:grid-cols-[minmax(0,1fr)] 2xl:grid-cols-[repeat(2,minmax(0,1fr))]">
       <Row label="Status">
         <Menu>
           <MenuTrigger asChild>
@@ -282,6 +308,7 @@ function Fields({ detail }: { detail: TaskDetail }) {
             {TASK_STATUSES.map((s) => (
               <MenuItem
                 key={s}
+                disabled={locked && (s === "Cancelled" || isClosedTask(t.status))}
                 onSelect={() => setStatus.mutate({ id: t.id, status: s })}
                 className={cn(s === t.status && "font-bold")}
               >
@@ -297,6 +324,7 @@ function Fields({ detail }: { detail: TaskDetail }) {
       <Row label="Priority">
         <Select
           aria-label="Priority"
+          disabled={locked}
           value={t.priority ?? ""}
           onChange={(e) => save({ priority: e.target.value || null })}
           options={[
@@ -305,66 +333,112 @@ function Fields({ detail }: { detail: TaskDetail }) {
           ]}
         />
       </Row>
-      <Row label="Project">
-        {detail.parent ? (
-          t.project ? (
-            <ProjectChip project={t.project} />
+      {(t.caseId || (me.modules.includes("cases") && !detail.parent)) && (
+        <Row label={names.One} wide>
+          <div className="flex min-w-0 items-center gap-2">
+            {!detail.parent && !locked && (
+              <div className="min-w-0 flex-1">
+                <CasePicker
+                  value={
+                    t.caseId
+                      ? {
+                          id: t.caseId,
+                          number: t.caseNumber ?? "",
+                          borrowerName: detail.about?.borrowerName ?? null,
+                        }
+                      : null
+                  }
+                  onChange={(c) =>
+                    save(
+                      { caseId: c?.id ?? null, ...(c && t.project ? { projectId: null } : {}) },
+                      {
+                        caseId: c?.id ?? null,
+                        caseNumber: c?.number ?? null,
+                        ...(c ? { projectId: null, project: null } : {}),
+                      },
+                    )
+                  }
+                />
+              </div>
+            )}
+            {detail.about ? (
+              <Link
+                to="/cases/$id"
+                params={{ id: String(detail.about.id) }}
+                className="shrink-0 text-[13px] font-semibold text-link hover:underline"
+              >
+                {locked || detail.parent ? `${t.caseNumber} · ${detail.about.borrowerName}` : "Open"}
+              </Link>
+            ) : (
+              t.caseId && <span className="text-[13px]">{t.caseNumber}</span>
+            )}
+          </div>
+        </Row>
+      )}
+      {!t.caseId && (
+        <Row label="Project">
+          {detail.parent ? (
+            t.project ? (
+              <ProjectChip project={t.project} />
+            ) : (
+              <span className="text-[13px] text-faint">No project</span>
+            )
           ) : (
-            <span className="text-[13px] text-faint">No project</span>
-          )
-        ) : (
-          <Select
-            aria-label="Project"
-            value={t.project ? String(t.project.id) : ""}
-            onChange={(e) => {
-              const pid = e.target.value ? Number(e.target.value) : null;
-              const project = projectOptions.find((p) => p.id === pid) ?? null;
-              save({ projectId: pid }, { projectId: pid, project });
-            }}
-            options={[
-              { value: "", label: "No project" },
-              ...projectOptions.map((p) => ({ value: String(p.id), label: p.name })),
-            ]}
-          />
-        )}
-      </Row>
+            <Select
+              aria-label="Project"
+              value={t.project ? String(t.project.id) : ""}
+              onChange={(e) => {
+                const pid = e.target.value ? Number(e.target.value) : null;
+                const project = projectOptions.find((p) => p.id === pid) ?? null;
+                save({ projectId: pid }, { projectId: pid, project });
+              }}
+              options={[
+                { value: "", label: "No project" },
+                ...projectOptions.map((p) => ({ value: String(p.id), label: p.name })),
+              ]}
+            />
+          )}
+        </Row>
+      )}
       <Row label="Start">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Input
             type="date"
             aria-label="Start date"
+            disabled={locked}
             value={t.startDate ?? ""}
             onChange={(e) => dateField("startDate", e.target.value)}
-            className="min-w-0 flex-1"
+            className="min-w-0 flex-1 basis-34"
           />
           <Input
             type="time"
             step={900}
             aria-label="Start time, optional"
             value={t.startTime ?? ""}
-            disabled={!t.startDate}
+            disabled={locked || !t.startDate}
             onChange={(e) => save({ startTime: e.target.value || null })}
-            className="w-28"
+            className="min-w-28 flex-1 basis-28"
           />
         </div>
       </Row>
       <Row label="Due">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Input
             type="date"
             aria-label="Due date"
+            disabled={locked}
             value={t.dueDate ?? ""}
             onChange={(e) => dateField("dueDate", e.target.value)}
-            className="min-w-0 flex-1"
+            className="min-w-0 flex-1 basis-34"
           />
           <Input
             type="time"
             step={900}
             aria-label="Due time, optional"
             value={t.dueTime ?? ""}
-            disabled={!t.dueDate}
+            disabled={locked || !t.dueDate}
             onChange={(e) => save({ dueTime: e.target.value || null })}
-            className="w-28"
+            className="min-w-28 flex-1 basis-28"
           />
         </div>
       </Row>
@@ -409,20 +483,30 @@ function AssigneePicker({ detail }: { detail: TaskDetail }) {
   const save = useSave(detail);
   const { data } = useQuery(directoryQuery);
   const [q, setQ] = useState("");
-  const chosen = new Set(t.assignees.map((a) => a.id));
-  const toggle = (u: { id: number; name: string }) => {
-    const next = chosen.has(u.id)
-      ? t.assignees.filter((a) => a.id !== u.id)
-      : [...t.assignees, { id: u.id, name: u.name }];
-    next.sort((a, b) => a.name.localeCompare(b.name));
-    save({ assigneeIds: next.map((a) => a.id) }, { assignees: next });
+  // Kept until the list closes, so giving it to someone else is one change and not two.
+  const [draft, setDraft] = useState<Array<{ id: number; name: string }> | null>(null);
+  const now = draft ?? t.assignees;
+  const chosen = new Set(now.map((a) => a.id));
+  const toggle = (u: { id: number; name: string }) =>
+    setDraft(
+      (chosen.has(u.id) ? now.filter((a) => a.id !== u.id) : [...now, { id: u.id, name: u.name }]).sort(
+        (a, b) => a.name.localeCompare(b.name),
+      ),
+    );
+  const close = () => {
+    const ids = (list: Array<{ id: number }>) => list.map((a) => a.id).join();
+    if (draft && ids(draft) !== ids(t.assignees))
+      save({ assigneeIds: draft.map((a) => a.id) }, { assignees: draft });
+    setDraft(null);
+    setQ("");
   };
   const people = (data?.users ?? []).filter((u) => !q || u.name.toLowerCase().includes(q.toLowerCase()));
   return (
-    <Popover>
+    <Popover onOpenChange={(o) => !o && close()}>
       <PopoverTrigger asChild>
         <button
           type="button"
+          disabled={detail.rules.controlled && !detail.rules.manage}
           className="flex min-h-10 w-full min-w-0 items-center gap-2 rounded-control border border-line-strong bg-panel px-2.5 text-left hover:border-soft"
           aria-label={
             t.assignees.length
@@ -430,12 +514,10 @@ function AssigneePicker({ detail }: { detail: TaskDetail }) {
               : "Unassigned. Assign someone"
           }
         >
-          {t.assignees.length ? (
+          {now.length ? (
             <>
-              <AvatarStack people={t.assignees} limit={4} />
-              <span className="min-w-0 truncate text-[13px]">
-                {t.assignees.map((a) => a.name).join(", ")}
-              </span>
+              <AvatarStack people={now} limit={4} />
+              <span className="min-w-0 truncate text-[13px]">{now.map((a) => a.name).join(", ")}</span>
             </>
           ) : (
             <span className="text-[13px] text-faint">Unassigned</span>
@@ -550,7 +632,7 @@ function DescriptionField({ detail, onPaste }: { detail: TaskDetail; onPaste: (f
 
 function Subtasks({ detail }: { detail: TaskDetail }) {
   const setStatus = useSetStatus();
-  const done = detail.subtasks.filter((s) => s.status === "Complete").length;
+  const done = detail.subtasks.filter((s) => isClosedTask(s.status)).length;
   return (
     <section aria-label="Subtasks">
       <SectionTitle count={detail.subtasks.length ? `${done} of ${detail.subtasks.length} done` : 0}>
@@ -558,7 +640,7 @@ function Subtasks({ detail }: { detail: TaskDetail }) {
       </SectionTitle>
       <div className="grid gap-0.5">
         {detail.subtasks.map((s) => {
-          const complete = s.status === "Complete";
+          const complete = isClosedTask(s.status);
           return (
             <div
               key={s.id}

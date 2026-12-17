@@ -193,9 +193,22 @@ export const sessions = pgTable(
     userAgent: text("user_agent"),
     // Password sign-ins end sooner than LOGIN_SESSION_DAYS.
     days: integer("days"),
+    // Set for a platform support visit: the super admin's name. View only, and never extended.
+    support: text("support"),
   },
   (t) => [index("sessions_user").on(t.userId), index("sessions_expires").on(t.expiresAt)],
 );
+
+/** When a manager lets the platform's support people look in, until when, and who did. */
+export const supportAccess = pgTable("support_access", {
+  id: id(),
+  allowedBy: integer("allowed_by")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  createdAt: createdAt(),
+  expiresAt: ts("expires_at").notNull(),
+  endedAt: ts("ended_at"),
+});
 
 export const adminLoginAttempts = pgTable(
   "admin_login_attempts",
@@ -683,6 +696,12 @@ export const workTasks = pgTable(
     repeat: text("repeat"),
     nextTaskId: integer("next_task_id").references((): AnyPgColumn => workTasks.id, { onDelete: "set null" }),
     legacyProjectTaskId: integer("legacy_project_task_id"),
+    caseId: integer("case_id").references((): AnyPgColumn => cases.id, { onDelete: "set null" }),
+    // The due date before it was last moved, and why it was.
+    movedFrom: day("moved_from"),
+    moveReason: text("move_reason"),
+    // Why it was cancelled or could not be done.
+    closeReason: text("close_reason"),
     createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
@@ -693,11 +712,18 @@ export const workTasks = pgTable(
     index("work_tasks_project").on(t.projectId),
     index("work_tasks_parent").on(t.parentId),
     index("work_tasks_due").on(t.dueDate),
+    index("work_tasks_case").on(t.caseId),
     check("work_tasks_status_check", inList(t.status, TASK_STATUSES)),
     check("work_tasks_start_time_check", hhmm(t.startTime)),
     check("work_tasks_due_time_check", hhmm(t.dueTime)),
   ],
 );
+
+/** Strict: what always holds for tasks linked to a case then holds for every task. */
+export const taskSettings = pgTable("task_settings", {
+  id: integer("id").primaryKey().default(1),
+  strict: boolean("strict").notNull().default(false),
+});
 
 export const workTaskAssignees = pgTable(
   "work_task_assignees",
@@ -1312,6 +1338,9 @@ export const caseVisits = pgTable(
     remark: text("remark"),
     failReason: text("fail_reason"),
     cancelReason: text("cancel_reason"),
+    // The day before it was last moved, and why it was.
+    movedFrom: day("moved_from"),
+    moveReason: text("move_reason"),
     // Made by the phone when the form is sent, so a repeat after a lost connection is not a second one.
     clientId: text("client_id"),
     correctedAt: ts("corrected_at"),

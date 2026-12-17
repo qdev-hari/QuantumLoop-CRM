@@ -20,6 +20,7 @@ import {
   lenders,
   recordFiles,
   users,
+  workTasks,
 } from "../../db/schema";
 import { changesIn, logActivity } from "../../lib/audit";
 import { router } from "../../lib/context";
@@ -33,6 +34,7 @@ import { caseConfig } from "../customize/service";
 import { claimUpload, dropFile } from "../files/service";
 import { parseSheet } from "../leads/service";
 import { markRead } from "../notifications/service";
+import { taskItems } from "../tasks/service";
 import { caseTemplate, importCases } from "./import";
 import { caseMatchesText } from "./search";
 import "./jobs";
@@ -214,6 +216,8 @@ export const casesRoutes = router()
         mismatchMetres: z.number().int().min(20, "Use at least 20 metres.").max(50_000),
         noticeDays: z.number().int().min(0).max(30),
         photo: z.boolean().default(false),
+        remindAt: z.string().refine(isTime, "Enter the time as HH:MM.").default("09:00"),
+        remindDaysBefore: z.number().int().min(0).max(7, "Use at most 7 days.").default(0),
       }),
     ),
     async (c) => {
@@ -666,7 +670,7 @@ export const casesRoutes = router()
     const row = await visibleCase(db, me, caseId);
     const config = await caseConfig();
     const works = await mayWork(db, me, caseId);
-    const [[borrower], [lender], [branch], people, visits, payments, followUps, events, files, can] =
+    const [[borrower], [lender], [branch], people, visits, payments, followUps, events, files, can, tasks] =
       await Promise.all([
         db.select().from(borrowers).where(eq(borrowers.id, row.borrowerId)),
         db.select().from(lenders).where(eq(lenders.id, row.lenderId)),
@@ -700,6 +704,7 @@ export const casesRoutes = router()
           )
           .orderBy(desc(recordFiles.id)),
         capabilities(db, me, row, config, works),
+        me.modules.includes("tasks") ? taskItems(eq(workTasks.caseId, caseId)) : [],
       ]);
     const name = (uid: number | null) => people.find((p) => p.id === uid)?.name ?? null;
     const values = flatten(row, borrower!);
@@ -743,6 +748,7 @@ export const casesRoutes = router()
       })),
       payments: payments.map((p) => ({ ...p, byName: name(p.createdBy), decidedByName: name(p.decidedBy) })),
       followUps: followUps.map((f) => ({ ...f, ownerName: name(f.ownerId) })),
+      tasks,
       events,
       files: files.map((f) => ({
         id: f.id,

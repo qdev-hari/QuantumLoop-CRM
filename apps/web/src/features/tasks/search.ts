@@ -1,6 +1,8 @@
 // Kept in its own module: route validateSearch runs in the main bundle, so it must not import
 // the task screens.
-export type TaskSearch = { assignee?: string; project?: number; closed?: "0"; task?: number };
+export const WHENS = ["today", "upcoming", "overdue", "completed"] as const;
+export type When = (typeof WHENS)[number];
+export type TaskSearch = { assignee?: string; project?: number; closed?: "0"; task?: number; when?: When };
 
 /** validateSearch for /tasks and every view under it. */
 export function parseTaskSearch(s: Record<string, unknown>): TaskSearch {
@@ -12,5 +14,6 @@ export function parseTaskSearch(s: Record<string, unknown>): TaskSearch {
   if (String(s.closed ?? "") === "0") out.closed = "0";
   const t = Number(s.task);
   if (Number.isInteger(t) && t > 0) out.task = t;
+  if ((WHENS as readonly unknown[]).includes(s.when)) out.when = s.when as When;
   return out;
 }

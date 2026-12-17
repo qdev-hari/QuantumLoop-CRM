@@ -1,7 +1,9 @@
 // The reports themselves. Each returns columns and rows; the page and the files are drawn from the same
 // result, so what is downloaded is what was shown. A download is limited further, to the people and cases
 // someone's role lets them export.
+import { seesOthers } from "@crm/shared/access";
 import { DAY_STATUS, dayStatus, hoursLabel, LEAVE_LABELS } from "@crm/shared/attendance";
+import { isClosedTask } from "@crm/shared/enums";
 import { caseNumber, optionLabel, PLACE_CHECKS, type PlaceCheck, stageLabel } from "@crm/shared/records";
 import type { ReportColumn, ReportKey, ReportRow } from "@crm/shared/reports";
 import { addDays, daysBetween, nowTimeIst, todayIst } from "@crm/shared/time";
@@ -30,7 +32,8 @@ import { attendancePeople, getSettings, holidayMap, leaveMap } from "../attendan
 import { casesIn, visibleCases, workOf } from "../cases/policy";
 import { caseConfig } from "../customize/service";
 import { assignedWithin } from "../dashboard/numbers";
-import { caseMatches, type Filters } from "./filters";
+import { openTasks } from "../tasks/rules";
+import { caseMatches, type Filters, isOneOf } from "./filters";
 
 export type ReportInput = {
   me: CurrentUser;
@@ -168,17 +171,20 @@ async function pending(q: ReportInput): Promise<ReportResult> {
   const open = closed.length ? notInArray(cases.stage, closed) : undefined;
   const wants = (kind: string) => !q.status || q.status === kind;
   const base = { ...caseFields, priority: cases.priority, person: person.name, manager: manager.name };
+  const still = { movedFrom: sql<string | null>`NULL` };
   const out: ReportRow[] = [];
   const add = (
     kind: string,
-    rows: Array<{ caseId: number; stage: string; due: string | null; what: string | null } & ReportRow>,
+    rows: Array<
+      { caseId: number | null; stage: string | null; due: string | null; what: string | null } & ReportRow
+    >,
   ) => {
     for (const r of rows)
       out.push({
         ...r,
         kind,
-        number: caseNumber(r.caseId),
-        stage: stageLabel(config, r.stage),
+        number: r.caseId ? caseNumber(r.caseId) : null,
+        stage: r.stage ? stageLabel(config, r.stage) : null,
         late: r.due && r.due < today ? daysBetween(r.due, today) : null,
       });
   };
@@ -187,7 +193,7 @@ async function pending(q: ReportInput): Promise<ReportResult> {
     add(
       "Case not assigned",
       await db
-        .select({ ...base, due: sql<string | null>`NULL`, what: sql<string | null>`NULL` })
+        .select({ ...base, ...still, due: sql<string | null>`NULL`, what: sql<string | null>`NULL` })
         .from(cases)
         .innerJoin(borrowers, eq(borrowers.id, cases.borrowerId))
         .innerJoin(lenders, eq(lenders.id, cases.lenderId))
@@ -212,6 +218,7 @@ async function pending(q: ReportInput): Promise<ReportResult> {
       .select({
         ...base,
         due: caseVisits.day,
+        movedFrom: caseVisits.movedFrom,
         what: sql<string | null>`coalesce(${caseVisits.failReason}, ${caseVisits.instructions})`,
       })
       .from(caseVisits)
@@ -248,7 +255,7 @@ async function pending(q: ReportInput): Promise<ReportResult> {
 
   const followUps = (where: SQL) =>
     db
-      .select({ ...base, due: caseFollowups.day, what: caseFollowups.reason })
+      .select({ ...base, ...still, due: caseFollowups.day, what: caseFollowups.reason })
       .from(caseFollowups)
       .innerJoin(cases, eq(cases.id, caseFollowups.caseId))
       .innerJoin(borrowers, eq(borrowers.id, cases.borrowerId))
@@ -269,9 +276,81 @@ async function pending(q: ReportInput): Promise<ReportResult> {
       .limit(q.limit);
   if (wants("late")) add("Follow-up overdue", await followUps(sql`${caseFollowups.day} < ${today}`));
   if (wants("due")) add("Follow-up due today", await followUps(sql`${caseFollowups.day} = ${today}`));
+
+  if (q.me.modules.includes("tasks") && seesOthers(q.me.grants, "tasks")) {
+    const only = await peopleFor(q, "tasks");
+    const task = (where: SQL | undefined) =>
+      db
+        .select({
+          ...base,
+          // The case's own columns stay empty for someone the case is not open to.
+          caseId: sql<number | null>`${cases.id}`,
+          stage: sql<string | null>`${cases.stage}`,
+          priority: sql<string | null>`coalesce(${workTasks.priority}, ${cases.priority})`,
+          person: sql<
+            string | null
+          >`(SELECT string_agg(u.name, ', ' ORDER BY u.name) FROM work_task_assignees a JOIN users u ON u.id = a.user_id WHERE a.task_id = ${outer(workTasks.id)})`,
+          due: workTasks.dueDate,
+          movedFrom: workTasks.movedFrom,
+          what: sql<string | null>`concat_ws(': ', ${workTasks.title}, ${workTasks.closeReason})`,
+        })
+        .from(workTasks)
+        .leftJoin(cases, and(eq(cases.id, workTasks.caseId), visibleCases(q.me), exportable(q)))
+        .leftJoin(borrowers, eq(borrowers.id, cases.borrowerId))
+        .leftJoin(lenders, eq(lenders.id, cases.lenderId))
+        .leftJoin(branches, eq(branches.id, cases.branchId))
+        .leftJoin(manager, eq(manager.id, cases.managerId))
+        .where(
+          and(
+            where,
+            q.f.lender ? eq(cases.lenderId, q.f.lender) : undefined,
+            q.f.priority
+              ? sql`coalesce(${workTasks.priority}, ${cases.priority}) = ${q.f.priority}`
+              : undefined,
+          ),
+        )
+        .orderBy(sql`${workTasks.dueDate} NULLS LAST`, asc(workTasks.id))
+        .limit(q.limit);
+    const nobody = sql`NOT EXISTS (SELECT 1 FROM work_task_assignees a WHERE a.task_id = ${workTasks.id})`;
+    const given = and(assignedWithin(only), sql`NOT (${nobody})`);
+    const active = openTasks(workTasks.status);
+    const overdue = sql`${workTasks.dueDate} < ${today}`;
+    if (wants("task_late")) add("Task overdue", await task(and(active, given, overdue)));
+    // With nobody on it, whoever made it says whose it is.
+    if (wants("task_unassigned") && !q.f.chosen)
+      add("Task not assigned", await task(and(active, nobody, isOneOf(workTasks.createdBy, only))));
+    if (wants("task_failed"))
+      add(
+        "Task unsuccessful",
+        await task(
+          and(
+            eq(workTasks.status, "Unsuccessful"),
+            given,
+            sql`${workTasks.completedAt} > now() - interval '30 days'`,
+          ),
+        ),
+      );
+    if (wants("task_open")) add("Task given", await task(and(active, given, sql`${overdue} IS NOT TRUE`)));
+    if (q.status === "moved")
+      add("Task moved", await task(and(active, given, sql`${workTasks.movedFrom} IS NOT NULL`)));
+  }
+  if (wants("planned"))
+    add(
+      "Visit planned",
+      await visitRows(
+        sql`(${caseVisits.status} = 'started' OR (${caseVisits.status} = 'scheduled' AND ${caseVisits.day} >= ${today}))`,
+      ),
+    );
+  // Already listed above under what they are now, so only on their own when asked for.
+  if (q.status === "moved")
+    add(
+      "Visit moved",
+      await visitRows(sql`${caseVisits.status} = 'scheduled' AND ${caseVisits.movedFrom} IS NOT NULL`),
+    );
   return {
     columns: [
       { key: "kind", label: "What" },
+      { key: "what", label: "Detail" },
       ...CASE_COLUMNS,
       { key: "person", label: "Person" },
       { key: "manager", label: "Managed by" },
@@ -280,7 +359,7 @@ async function pending(q: ReportInput): Promise<ReportResult> {
       { key: "stage", label: "Stage" },
       { key: "due", label: "Due", type: "date" },
       { key: "late", label: "Days late", type: "number" },
-      { key: "what", label: "Detail" },
+      { key: "movedFrom", label: "Moved from", type: "date" },
     ],
     rows: out.slice(0, q.limit),
   };
@@ -494,11 +573,14 @@ async function attendance(q: ReportInput): Promise<ReportResult> {
 
 async function tasks(q: ReportInput): Promise<ReportResult> {
   const today = todayIst();
-  const done = sql`${workTasks.status} = 'Complete'`;
+  const open = openTasks(workTasks.status);
   const status = {
-    open: sql`NOT (${done})`,
-    late: sql`NOT (${done}) AND ${workTasks.dueDate} < ${today}`,
-    done,
+    open,
+    late: sql`${open} AND ${workTasks.dueDate} < ${today}`,
+    moved: sql`${workTasks.movedFrom} IS NOT NULL`,
+    done: eq(workTasks.status, "Complete"),
+    failed: eq(workTasks.status, "Unsuccessful"),
+    cancelled: eq(workTasks.status, "Cancelled"),
   }[q.status ?? ""];
   const rows = await db
     .select({
@@ -507,6 +589,9 @@ async function tasks(q: ReportInput): Promise<ReportResult> {
       priority: workTasks.priority,
       due: sql<string>`${workTasks.dueDate}::text`,
       finished: workTasks.completedAt,
+      caseId: workTasks.caseId,
+      movedFrom: workTasks.movedFrom,
+      reason: sql<string | null>`coalesce(${workTasks.closeReason}, ${workTasks.moveReason})`,
       person: sql<
         string | null
       >`(SELECT string_agg(u.name, ', ' ORDER BY u.name) FROM work_task_assignees a JOIN users u ON u.id = a.user_id WHERE a.task_id = ${outer(workTasks.id)})`,
@@ -519,15 +604,19 @@ async function tasks(q: ReportInput): Promise<ReportResult> {
     columns: [
       { key: "due", label: "Due", type: "date" },
       { key: "title", label: "Task" },
+      { key: "number", label: "Case", link: "case" },
       { key: "person", label: "Given to" },
       { key: "status", label: "Status" },
       { key: "priority", label: "Priority" },
       { key: "late", label: "Days late", type: "number" },
       { key: "finished", label: "Finished", type: "date" },
+      { key: "movedFrom", label: "Moved from", type: "date" },
+      { key: "reason", label: "Reason given" },
     ],
     rows: rows.map((r) => ({
       ...r,
-      late: r.status !== "Complete" && r.due < today ? daysBetween(r.due, today) : null,
+      number: r.caseId ? caseNumber(r.caseId) : null,
+      late: !isClosedTask(r.status) && r.due < today ? daysBetween(r.due, today) : null,
       finished: r.finished ? todayIst(r.finished) : null,
     })),
   };

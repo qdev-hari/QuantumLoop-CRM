@@ -1,5 +1,6 @@
 // The single numbers on a dashboard. Each group is read once however many of its numbers are shown, and
 // only when at least one is. Everything is limited to what the person's roles let them see.
+
 import { closedStages, stagesOf } from "@crm/shared/records";
 import { addDays, istToDate, monthStartIst, todayIst } from "@crm/shared/time";
 import { and, eq, notInArray, type SQL, sql } from "drizzle-orm";
@@ -27,6 +28,7 @@ import { caseConfig, leadConfig } from "../customize/service";
 import { visibleLeads } from "../leads/policy";
 import { visibleProjects } from "../projects/policy";
 import { caseMatches, type Filters } from "../reports/filters";
+import { openTasks } from "../tasks/rules";
 
 export type Figure = {
   value: number;
@@ -201,14 +203,14 @@ async function attendanceFigures({ me, day, f }: Context): Promise<Figures> {
 
 async function taskFigures({ me, day, f }: Context): Promise<Figures> {
   const scope = both(await seenIn(me, "tasks"), f.people);
-  const open = sql`${workTasks.status} <> 'Complete'`;
+  const open = openTasks(workTasks.status);
   const [r] = await db
     .select({
       due: when(sql`${open} AND ${workTasks.dueDate} = ${day}`),
       late: when(sql`${open} AND ${workTasks.dueDate} < ${day}`),
       open: when(open),
       done: when(
-        sql`NOT (${open}) AND ${istDate(workTasks.completedAt)} BETWEEN ${addDays(day, -6)} AND ${day}`,
+        sql`${workTasks.status} = 'Complete' AND ${istDate(workTasks.completedAt)} BETWEEN ${addDays(day, -6)} AND ${day}`,
       ),
     })
     .from(workTasks)

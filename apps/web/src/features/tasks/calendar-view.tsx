@@ -2,6 +2,7 @@
 // subtasks sit on their due day; drag one to another day, or onto Unscheduled to clear its due date.
 
 import { FULL_MONTHS, WEEKDAYS, wallMs } from "@crm/api/src/modules/tasks/logic";
+import { isClosedTask } from "@crm/shared/enums";
 import { addDays, daysBetween, daysInMonth } from "@crm/shared/time";
 import {
   DndContext,
@@ -55,10 +56,10 @@ export function CalendarView({ month: monthParam }: { month?: string }) {
   const gridEnd = addDays(lastDay, 6 - weekday(lastDay));
   const days = Array.from({ length: daysBetween(gridStart, gridEnd) + 1 }, (_, i) => addDays(gridStart, i));
   const match = (t: Nested) => !term || searchText(t).includes(term);
-  const visible = all.filter((t) => (showClosed || t.status !== "Complete") && match(t));
+  const visible = all.filter((t) => (showClosed || !isClosedTask(t.status)) && match(t));
   const byDay = new Map<string, Nested[]>();
   for (const t of visible) if (t.dueDate) byDay.set(t.dueDate, [...(byDay.get(t.dueDate) ?? []), t]);
-  const open = all.filter((t) => t.status !== "Complete" && match(t));
+  const open = all.filter((t) => !isClosedTask(t.status) && match(t));
   const overdue = open
     .filter((t) => t.dueDate && t.dueDate < today)
     .sort((a, b) => (a.dueDate! < b.dueDate! ? -1 : 1));
@@ -280,7 +281,7 @@ function Chip({ task, compact, slot }: { task: Nested; compact?: boolean; slot: 
 }
 
 function ChipBody({ task, compact, className }: { task: Nested; compact?: boolean; className?: string }) {
-  const done = task.status === "Complete";
+  const done = isClosedTask(task.status);
   return (
     <TaskLink
       id={task.id}

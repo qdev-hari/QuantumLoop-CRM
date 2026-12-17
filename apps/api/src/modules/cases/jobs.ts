@@ -1,19 +1,19 @@
 // Each morning: remind people of follow-ups and visits due today, and tell managers about what slipped.
 import { caseNumber } from "@crm/shared/records";
-import { addDays, nowTimeIst, todayIst } from "@crm/shared/time";
-import { and, eq, lt } from "drizzle-orm";
+import { addDays, longDate, nowTimeIst, todayIst } from "@crm/shared/time";
+import { and, eq, lt, lte } from "drizzle-orm";
 import { db } from "../../db/client";
 import { caseFollowups, cases, caseVisits, notifications } from "../../db/schema";
 import { registerJob } from "../../jobs";
 import { transaction } from "../../lib/tx";
 import { notify } from "../notifications/service";
-
-/** IST, "HH:MM". */
-export const REMIND_AT = "09:00";
+import { visitRules } from "./service";
 
 export async function sendCaseReminders(now = new Date()) {
-  if (nowTimeIst(now) < REMIND_AT) return 0;
+  const { remindAt, remindDaysBefore } = await visitRules();
+  if (nowTimeIst(now) < remindAt) return 0;
   const today = todayIst(now);
+  const soon = addDays(today, remindDaysBefore);
   const yesterday = addDays(today, -1);
   let sent = 0;
   /** Once per person, case, kind and day, however often the job runs. */
@@ -46,9 +46,11 @@ export async function sendCaseReminders(now = new Date()) {
     })
     .from(caseFollowups)
     .innerJoin(cases, eq(cases.id, caseFollowups.caseId))
-    .where(and(eq(caseFollowups.status, "open"), lt(caseFollowups.day, addDays(today, 1))));
+    .where(and(eq(caseFollowups.status, "open"), lte(caseFollowups.day, soon)));
   for (const f of followUps) {
     const no = caseNumber(f.caseId);
+    if (remindDaysBefore && f.day === soon)
+      await once(f.ownerId, f.caseId, "case_followup_soon", `Follow up on ${no} on ${longDate(f.day)}`, "");
     if (f.day === today) await once(f.ownerId, f.caseId, "case_followup_due", `Follow up on ${no} today`, "");
     // Said once, the day after: the list keeps showing it as overdue.
     if (f.day === yesterday) {

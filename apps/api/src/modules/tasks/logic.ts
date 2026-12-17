@@ -1,6 +1,7 @@
 // Pure task rules shared by the API and the web app (the web imports this file directly, so it must
 // only depend on @crm/shared). Ported from app.py L4273-5135; every function here has a Flask twin
 // named in its comment.
+import { isClosedTask } from "@crm/shared/enums";
 import { addDays, daysBetween, daysInMonth, isIsoDate, isTime } from "@crm/shared/time";
 
 export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -445,7 +446,7 @@ export function ganttLayout<T extends GanttTask>(
   },
 ): GanttLayout<T> {
   const { scale, today } = opts;
-  const shown = (t: GanttTask) => opts.showClosed || t.status !== "Complete";
+  const shown = (t: GanttTask) => opts.showClosed || !isClosedTask(t.status);
   const unitWidth = GANTT_UNIT_WIDTH[scale];
 
   if (scale === "day") {

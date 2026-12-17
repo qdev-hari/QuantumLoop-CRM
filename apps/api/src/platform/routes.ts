@@ -1,6 +1,8 @@
 // The super admin site's API, at admin.<PLATFORM_DOMAIN>/api/platform only (tenancy/middleware.ts).
-// It manages companies and shows how many people they have; it has no way to read their records.
+// It manages companies and shows how many people they have. It cannot read their records; a support visit,
+// when a manager there allows one, happens at the company's own address (tenancy/support.ts).
 import { MODULE_KEYS, type ModuleKey } from "@crm/shared/access";
+import { COMPANY_TEMPLATES, TEMPLATE_KEYS } from "@crm/shared/templates";
 import { count, desc, sql as dsql, eq, isNull, max } from "drizzle-orm";
 import { Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -14,10 +16,12 @@ import { AppError, badRequest, conflict, found } from "../lib/errors";
 import { closeAllSockets } from "../lib/realtime";
 import { idParam, isEmail, required, str, v } from "../lib/validate";
 import { runInTenant } from "../tenancy/context";
+import { KEEP_DAYS } from "../tenancy/deletion";
 import { clientAddress, sameSiteOnly } from "../tenancy/middleware";
 import { buildTenant, cleanModules, dbNameFor } from "../tenancy/provision";
 import { control, refreshTenants, slugProblem, tenantOrigin, toTenant } from "../tenancy/registry";
 import { platformAdmins, platformAudit, platformSessions, tenants } from "../tenancy/schema";
+import { issueTicket, openGrant } from "../tenancy/support";
 import {
   type Admin,
   audit,
@@ -52,6 +56,7 @@ async function usage(row: Row) {
         .from(users)
         .where(isNull(users.deactivatedAt)),
     );
+    const support = await runInTenant(toTenant(row), () => openGrant());
     const [size] = await control.execute<{ bytes: string }>(
       dsql`SELECT pg_database_size(${row.dbName}) AS bytes`,
     );
@@ -59,6 +64,8 @@ async function usage(row: Row) {
       activeUsers: people!.active,
       lastLoginAt: people!.lastLoginAt?.toISOString() ?? null,
       bytes: Number(size!.bytes),
+      /** A manager there lets support look in until this moment. */
+      supportUntil: support?.expiresAt.toISOString() ?? null,
     };
   } catch (err) {
     console.error(`usage of ${row.slug} could not be read`, err);
@@ -80,6 +87,7 @@ const view = (t: Row) => ({
   adminEmail: t.adminEmail,
   notes: t.notes,
   suspendReason: t.suspendReason,
+  deleteAfter: t.deleteAfter?.toISOString() ?? null,
   lastError: t.lastError,
   createdAt: t.createdAt.toISOString(),
 });
@@ -123,6 +131,7 @@ const signedIn = new Hono<Env>()
       "json",
       z.object({
         ...details,
+        template: z.enum(TEMPLATE_KEYS).default("blank"),
         slug: str(30).transform((s) => s.toLowerCase()),
         adminName: required("The first manager's name", 80),
         adminEmail: required("The first manager's email", 200).transform((s) => s.toLowerCase()),
@@ -144,7 +153,11 @@ const signedIn = new Hono<Env>()
         .onConflictDoNothing()
         .returning();
       if (!row) throw conflict(`The address "${body.slug}" is already used by another company.`);
-      await audit(c.get("admin"), "Company created", row, { slug: row.slug, modules: row.modules });
+      await audit(c.get("admin"), "Company created", row, {
+        slug: row.slug,
+        modules: row.modules,
+        setup: COMPANY_TEMPLATES[body.template].label,
+      });
       const done = await buildTenant(row.id);
       return c.json({
         tenant: view(done),
@@ -216,6 +229,7 @@ const signedIn = new Hono<Env>()
   .post("/tenants/:id/resume", v("param", idParam), async (c) => {
     const row = await tenantById(c.req.valid("param").id);
     if (row.status !== "suspended") throw conflict("This company is not paused.");
+    if (row.deleteAfter) throw conflict("This company is waiting to be deleted. Keep it first.");
     const [saved] = await control
       .update(tenants)
       .set({ status: "active", suspendedAt: null, suspendReason: null, updatedAt: new Date() })
@@ -225,6 +239,65 @@ const signedIn = new Hono<Env>()
     await audit(c.get("admin"), "Company resumed", row);
     return c.json({ tenant: view(saved!), message: `${row.name} is active again.` });
   })
+
+  // Deleting takes a paused company, its name typed out, and a week in which it can still be kept.
+  .post(
+    "/tenants/:id/delete",
+    v("param", idParam),
+    v("json", z.object({ name: str(80), reason: required("A reason", 300) })),
+    async (c) => {
+      const row = await tenantById(c.req.valid("param").id);
+      const { name, reason } = c.req.valid("json");
+      if (row.isPrimary) throw badRequest("The company that runs this server cannot be deleted.");
+      if (row.status !== "suspended" && row.status !== "failed")
+        throw conflict("Pause the company first, so nobody there is working when it goes.");
+      if (row.deleteAfter) throw conflict("This company is already waiting to be deleted.");
+      if (name !== row.name) {
+        const message = `Type the company's name exactly: ${row.name}`;
+        throw badRequest(message, { name: message });
+      }
+      const [saved] = await control
+        .update(tenants)
+        .set({
+          deleteAfter: new Date(Date.now() + KEEP_DAYS * 86_400_000),
+          deleteReason: reason,
+          updatedAt: new Date(),
+        })
+        .where(eq(tenants.id, row.id))
+        .returning();
+      await audit(c.get("admin"), "Company marked for deletion", row, { reason });
+      return c.json({
+        tenant: view(saved!),
+        message: `${row.name} will be deleted in ${KEEP_DAYS} days. You can keep it until then.`,
+      });
+    },
+  )
+  .post("/tenants/:id/keep", v("param", idParam), async (c) => {
+    const row = await tenantById(c.req.valid("param").id);
+    if (!row.deleteAfter) throw conflict("This company is not waiting to be deleted.");
+    const [saved] = await control
+      .update(tenants)
+      .set({ deleteAfter: null, deleteReason: null, lastError: null, updatedAt: new Date() })
+      .where(eq(tenants.id, row.id))
+      .returning();
+    await audit(c.get("admin"), "Company kept", row);
+    return c.json({ tenant: view(saved!), message: `${row.name} is kept. It is still paused.` });
+  })
+
+  // Only while a manager there allows it, and view only (tenancy/support.ts).
+  .post(
+    "/tenants/:id/support",
+    v("param", idParam),
+    v("json", z.object({ reason: required("A reason", 300) })),
+    async (c) => {
+      const row = await tenantById(c.req.valid("param").id);
+      const { reason } = c.req.valid("json");
+      if (row.status !== "active") throw conflict("This company is not active.");
+      const token = await runInTenant(toTenant(row), () => issueTicket(c.get("admin").name, reason));
+      await audit(c.get("admin"), "Support visit", row, { reason });
+      return c.json({ url: `${tenantOrigin(row)}/api/auth/support?ticket=${token}` });
+    },
+  )
 
   .get("/audit", async (c) => {
     const rows = await control.select().from(platformAudit).orderBy(desc(platformAudit.id)).limit(200);

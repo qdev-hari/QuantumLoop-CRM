@@ -15,7 +15,7 @@ export async function liveSocketHandler(c: Context) {
   const tenant = currentTenant();
   const originOk = sameSite(c.req.header("origin") ?? "", requestHost(c));
   const session = originOk ? await loadSession(getCookie(c, SESSION_COOKIE) ?? "") : null;
-  const blocked = session?.user.mustChangePassword;
+  const blocked = session?.user.mustChangePassword || session?.user.support;
   const full = socketCount() >= env.REALTIME_MAX_SOCKETS;
   let socket: LiveSocket | null = null;
 

@@ -8,14 +8,15 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/app-shell";
 import { Button } from "@/components/ui/button";
 import { Panel, PanelHeader, Skeleton } from "@/components/ui/display";
+import { Input } from "@/components/ui/field";
 import { Segmented } from "@/components/ui/segmented";
 import { api, call } from "@/lib/api";
 import { oversees, useMe } from "@/lib/auth";
 import { useOptimistic } from "@/lib/query";
 import { formatDay } from "@/lib/utils";
 import { AttendanceCalendar, MonthNav, StatusBadge, Totals } from "./bits";
-import { PunchDialog, useEvidence } from "./evidence";
-import { clock, monthQuery, todayQuery } from "./queries";
+import { DayEvidence, PunchDialog, useEvidence } from "./evidence";
+import { clock, monthQuery, punchesQuery, todayQuery } from "./queries";
 import { CorrectionDialog, MyRequests } from "./requests";
 
 const MODES: ReadonlyArray<{ value: AttendanceMode; label: React.ReactNode }> = [
@@ -197,6 +198,40 @@ export function TodayCard() {
   );
 }
 
+/** The selfies and locations kept with someone's own punches, so they see what their manager sees. */
+function MyPunches({ today }: { today: string }) {
+  const me = useMe();
+  const [day, setDay] = useState(today);
+  const { data } = useQuery(punchesQuery(me.id, day));
+  return (
+    <Panel>
+      <PanelHeader
+        title="My punch records"
+        description="Your selfies and locations. Your managers see them too."
+        actions={
+          <Input
+            type="date"
+            aria-label="Day"
+            className="h-9 w-40"
+            value={day}
+            max={today}
+            onChange={(e) => e.target.value && setDay(e.target.value)}
+          />
+        }
+      />
+      <div className="px-4 pb-4">
+        {!data ? (
+          <Skeleton className="mt-3 h-14" />
+        ) : data.punches.length ? (
+          <DayEvidence userId={me.id} day={day} />
+        ) : (
+          <p className="pt-3 text-[13.5px] text-faint">Nothing was recorded on this day.</p>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
 export function MyAttendancePage() {
   const me = useMe();
   const thisMonth = todayIst().slice(0, 7);
@@ -233,6 +268,7 @@ export function MyAttendancePage() {
         {data ? <AttendanceCalendar data={data} onPick={pick} /> : <Skeleton className="m-4 h-80" />}
       </Panel>
       {data && <Totals totals={data.totals} />}
+      <MyPunches today={today} />
       <MyRequests onFix={setFixing} />
       {fixing !== undefined && <CorrectionDialog day={fixing} onClose={() => setFixing(undefined)} />}
     </div>

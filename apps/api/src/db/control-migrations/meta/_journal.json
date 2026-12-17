@@ -29,6 +29,13 @@
       "when": 1797421440470,
       "tag": "0003_company_icon",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797489018265,
+      "tag": "0004_templates_deletion_support",
+      "breakpoints": true
     }
   ]
 }

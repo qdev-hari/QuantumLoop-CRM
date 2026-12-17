@@ -86,7 +86,11 @@ describe("reports (UAT-12)", () => {
       (await report("Boss", "visits", `from=${addDays(today, 1)}&to=${addDays(today, 2)}`)).rows,
     ).toHaveLength(0);
     const pending = await report("Boss", "pending");
-    expect(pending.rows.map((r: { kind: string }) => r.kind)).toEqual(["Case not assigned"]);
+    expect(pending.rows.map((r: { kind: string }) => r.kind)).toEqual([
+      "Case not assigned",
+      "Visit planned",
+      "Visit planned",
+    ]);
     const people = await report("Vani", "people");
     expect(people.rows.find((r: { person: string }) => r.person === "Farah")).toMatchObject({
       cases: 1,

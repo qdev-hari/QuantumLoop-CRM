@@ -5,7 +5,15 @@ import { isIsoDate } from "@crm/shared/time";
 import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../../db/client";
-import { branches, type caseFollowups, cases, type caseVisits, lenders, users } from "../../db/schema";
+import {
+  branches,
+  type caseFollowups,
+  cases,
+  type caseVisits,
+  lenders,
+  users,
+  type workTasks,
+} from "../../db/schema";
 import type { CurrentUser, Viewer } from "../../lib/context";
 import { both, type Ids, peopleIn, seenIn } from "../../lib/scope";
 
@@ -82,7 +90,8 @@ type Column =
   | typeof cases.assigneeId
   | typeof caseVisits.assigneeId
   | typeof caseFollowups.ownerId
-  | typeof users.id;
+  | typeof users.id
+  | typeof workTasks.createdBy;
 export const isOneOf = (column: Column, ids: Ids): SQL =>
   ids === null ? sql`true` : sql`${column} IN ${listOf(ids)}`;
 

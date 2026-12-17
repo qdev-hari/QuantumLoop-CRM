@@ -70,7 +70,7 @@ const createSchema = z.object({
 const editSchema = createSchema.omit({ leadId: true });
 
 const STATUS_ORDER = sql`CASE ${projects.status} WHEN 'In Progress' THEN 0 WHEN 'Planning' THEN 1 WHEN 'On Hold' THEN 2 ELSE 3 END`;
-const taskCount = sql<number>`(SELECT count(*)::int FROM ${workTasks} WHERE ${workTasks.projectId} = ${outer(projects.id)})`;
+const taskCount = sql<number>`(SELECT count(*)::int FROM ${workTasks} WHERE ${workTasks.projectId} = ${outer(projects.id)} AND ${workTasks.status} <> 'Cancelled')`;
 const completedCount = sql<number>`(SELECT count(*)::int FROM ${workTasks} WHERE ${workTasks.projectId} = ${outer(projects.id)} AND ${workTasks.status} = 'Complete')`;
 const memberCount = sql<number>`(SELECT count(*)::int FROM ${projectMembers} WHERE ${projectMembers.projectId} = ${outer(projects.id)})`;
 

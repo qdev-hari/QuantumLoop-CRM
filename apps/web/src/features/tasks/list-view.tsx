@@ -1,6 +1,6 @@
 // Task list grouped by status (templates/tasks.html, _task_rows.html). Groups run Complete first and
 // To Do last, as in Flask (SPEC A4); empty groups are hidden except To Do.
-import { TASK_STATUSES } from "@crm/shared/enums";
+import { CLOSED_TASKS, isClosedTask, TASK_STATUSES } from "@crm/shared/enums";
 import { durationLabel } from "@crm/shared/time";
 import {
   ChevronRight,
@@ -19,6 +19,8 @@ import { cn } from "@/lib/utils";
 import { useSetStatus } from "./api";
 import {
   AvatarStack,
+  byDueAndPriority,
+  CaseChip,
   DueLabel,
   PriorityFlag,
   ProjectChip,
@@ -28,7 +30,8 @@ import {
   TagList,
   TaskLink,
 } from "./bits";
-import { type Nested, QuickAdd, useTasksView } from "./layout";
+import { isWhen, type Nested, QuickAdd, useTasksView } from "./layout";
+import type { When } from "./search";
 
 const COLS = "sm:grid-cols-[minmax(0,1fr)_96px_104px_92px] lg:grid-cols-[minmax(0,1fr)_130px_130px_110px]";
 
@@ -38,11 +41,16 @@ export function ListView() {
   const [folded, setFolded] = useState<Set<string>>(new Set());
   const hit = (t: Nested) => !term || searchText(t).includes(term);
 
-  const groups = [...TASK_STATUSES]
-    .reverse()
-    .filter((s) => s !== "Complete" || showClosed)
+  if (filters.when) return <Flat when={filters.when} />;
+
+  // Finished ones first, then from the furthest along to the ones not begun.
+  const unfinished = TASK_STATUSES.filter((s) => !isClosedTask(s)).reverse();
+  const groups = [...(showClosed ? CLOSED_TASKS : []), ...unfinished]
     .map((status) => {
-      const tasks = top.filter((t) => t.status === status).filter((t) => hit(t) || t.subtasks.some(hit));
+      const tasks = top
+        .filter((t) => t.status === status)
+        .filter((t) => hit(t) || t.subtasks.some(hit))
+        .sort(byDueAndPriority);
       return { status, tasks };
     })
     .filter((g) => g.tasks.length || (g.status === "To Do" && !term));
@@ -131,6 +139,33 @@ export function ListView() {
   );
 }
 
+const EMPTY: Record<When, string> = {
+  today: "Nothing is due today.",
+  upcoming: "Nothing is planned for later.",
+  overdue: "Nothing is overdue.",
+  completed: "Nothing is completed yet.",
+};
+
+/** Tasks and subtasks of one kind, soonest first. Completed ones show the latest first. */
+function Flat({ when }: { when: When }) {
+  const { all, term, today, filters } = useTasksView();
+  const tasks = all
+    .filter((t) => isWhen(t, when, today) && (!term || searchText(t).includes(term)))
+    .sort(
+      when === "completed"
+        ? (a, b) => String(b.completedAt).localeCompare(String(a.completedAt))
+        : byDueAndPriority,
+    );
+  return (
+    <div className="min-w-0 overflow-hidden rounded-panel border border-line bg-panel shadow-card">
+      {tasks.map((t) => (
+        <TaskRow key={t.id} task={t} showProject={!filters.project} />
+      ))}
+      {!tasks.length && <EmptyState title={term ? "No tasks match your search." : EMPTY[when]} />}
+    </div>
+  );
+}
+
 function TaskRowGroup({
   task,
   expanded,
@@ -188,7 +223,7 @@ export function TaskRow({
   showProject: boolean;
 }) {
   const setStatus = useSetStatus();
-  const done = task.status === "Complete";
+  const done = isClosedTask(task.status);
   return (
     <div
       className={cn(
@@ -236,6 +271,7 @@ export function TaskRow({
           </TaskLink>
           <RowMarks task={task} />
           {showProject && !nested && <ProjectChip project={task.project} />}
+          {!nested && <CaseChip task={task} />}
           <TagList tags={task.tags} />
         </div>
       </div>

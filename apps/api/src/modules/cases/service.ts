@@ -1,5 +1,6 @@
 // Recovery cases: creating, editing, assigning, moving between stages and closing.
 import { seesOthers } from "@crm/shared/access";
+import { CLOSED_TASKS } from "@crm/shared/enums";
 import {
   BORROWER_FIELDS,
   type CustomValues,
@@ -22,7 +23,7 @@ import {
   type VisitRules,
 } from "@crm/shared/records";
 import { isIsoDate, longDate, todayIst } from "@crm/shared/time";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, notInArray, sql } from "drizzle-orm";
 import { db, type Tx } from "../../db/client";
 import {
   borrowers,
@@ -34,6 +35,8 @@ import {
   caseVisits,
   lenders,
   users,
+  workTaskAssignees,
+  workTasks,
 } from "../../db/schema";
 import { changesIn, logActivity } from "../../lib/audit";
 import type { CurrentUser } from "../../lib/context";
@@ -53,7 +56,7 @@ import {
   visibleCase,
 } from "./policy";
 
-export const changed = () => afterCommit(() => broadcast({ type: "invalidate", keys: ["cases"] }));
+export const changed = () => afterCommit(() => broadcast({ type: "invalidate", keys: ["cases", "tasks"] }));
 
 export async function visitRules(reader: Tx = db): Promise<VisitRules> {
   const [row] = await reader.select().from(caseSettings).where(eq(caseSettings.id, 1));
@@ -400,6 +403,21 @@ export async function assign(
           eq(caseFollowups.status, "open"),
         ),
       );
+    const theirs = sql`${workTaskAssignees.userId} = ${before} AND ${workTaskAssignees.taskId} IN (
+      SELECT t.id FROM ${workTasks} t WHERE t.case_id = ${row.id} AND t.status NOT IN ('Complete', 'Unsuccessful', 'Cancelled'))`;
+    await tx
+      .insert(workTaskAssignees)
+      .select(
+        tx
+          .select({
+            taskId: workTaskAssignees.taskId,
+            userId: sql<number>`${input.assigneeId}::int`.as("user_id"),
+          })
+          .from(workTaskAssignees)
+          .where(theirs),
+      )
+      .onConflictDoNothing();
+    await tx.delete(workTaskAssignees).where(theirs);
   }
   const [from, to] = [await nameOf(tx, before), await nameOf(tx, input.assigneeId)];
   await record(
@@ -494,6 +512,10 @@ export async function moveCase(
         .update(caseFollowups)
         .set({ status: "cancelled", result: "The case was finished", doneAt: new Date(), doneBy: me.id })
         .where(and(eq(caseFollowups.caseId, id), eq(caseFollowups.status, "open")));
+      await tx
+        .update(workTasks)
+        .set({ status: "Cancelled", closeReason: "The case was finished", completedAt: new Date() })
+        .where(and(eq(workTasks.caseId, id), notInArray(workTasks.status, [...CLOSED_TASKS])));
     } else if (was && !note) throw badRequest("Say why it is being reopened.", { note: "Say why." });
 
     await tx

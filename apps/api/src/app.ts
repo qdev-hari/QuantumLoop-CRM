@@ -19,6 +19,7 @@ import { fieldRoutes } from "./modules/field/routes";
 import { filesRoutes } from "./modules/files/routes";
 import { invoicesRoutes, settingsRoutes } from "./modules/invoices/routes";
 import { leadsRoutes } from "./modules/leads/routes";
+import { locationsRoutes } from "./modules/locations/routes";
 import { liveRoutes } from "./modules/notifications/routes";
 import { projectsRoutes } from "./modules/projects/routes";
 import { remindersRoutes } from "./modules/reminders/routes";
@@ -76,6 +77,7 @@ const protectedApi = new Hono<AppEnv>()
   .route("/tasks", tasksRoutes)
   .route("/reminders", remindersRoutes)
   .route("/attendance", attendanceRoutes)
+  .route("/locations", locationsRoutes)
   .route("/team-work", teamWorkRoutes)
   .route("/renewals", renewalsRoutes)
   .route("/chat", chatRoutes)

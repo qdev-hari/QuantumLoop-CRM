@@ -8,6 +8,7 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { managerOnly } from "../../auth/middleware";
 import { db } from "../../db/client";
+import { taskSettings } from "../../db/schema";
 import { changesIn, logActivity } from "../../lib/audit";
 import { type AppEnv, router } from "../../lib/context";
 import { AppError, badRequest } from "../../lib/errors";
@@ -17,6 +18,8 @@ import { required, v } from "../../lib/validate";
 import { currentTenant } from "../../tenancy/context";
 import { control, refreshTenants } from "../../tenancy/registry";
 import { tenants } from "../../tenancy/schema";
+import { allowSupport, endSupport, SUPPORT_HOURS, supportState } from "../../tenancy/support";
+import { strictTasks } from "../tasks/rules";
 import { configInput, loadConfig, saveConfig } from "./service";
 
 const LOGO_MAX = 512 * 1024;
@@ -100,6 +103,49 @@ export const customizeRoutes = router()
       return c.json({ ...saved, message: "Saved. Everyone sees it now." });
     },
   )
+
+  // ---- letting the platform's support people look in ----
+  .get("/support", managerOnly, async (c) => c.json(await supportState()))
+  .post(
+    "/support",
+    managerOnly,
+    v(
+      "json",
+      z.object({ hours: z.number().refine((h) => (SUPPORT_HOURS as readonly number[]).includes(h)) }),
+    ),
+    async (c) => {
+      await allowSupport(c.get("user"), c.req.valid("json").hours);
+      return c.json({ ...(await supportState()), message: "Support can look in now." });
+    },
+  )
+  .delete("/support", managerOnly, async (c) => {
+    await endSupport(c.get("user"));
+    return c.json({ ...(await supportState()), message: "Support access ended." });
+  })
+
+  // ---- task rules ----
+  .get("/tasks", managerOnly, async (c) => c.json({ strict: await strictTasks() }))
+  .put("/tasks", managerOnly, v("json", z.object({ strict: z.boolean() })), async (c) => {
+    const { strict } = c.req.valid("json");
+    const changes = changesIn({ strict: await strictTasks() }, { strict });
+    await db
+      .insert(taskSettings)
+      .values({ id: 1, strict })
+      .onConflictDoUpdate({ target: taskSettings.id, set: { strict } });
+    if (changes)
+      await logActivity(
+        db,
+        c.get("user"),
+        "Task Rules Changed",
+        "company_settings",
+        null,
+        "Task rules",
+        "",
+        changes,
+      );
+    broadcast({ type: "invalidate", keys: ["tasks", "task", "customize"] });
+    return c.json({ strict, message: "Task rules saved." });
+  })
 
   // ---- the company itself ----
   .get("/company", managerOnly, async (c) => {

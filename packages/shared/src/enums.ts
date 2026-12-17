@@ -171,7 +171,12 @@ export const TASK_STATUSES = [
   "Update Required",
   "On Hold",
   "Complete",
+  "Unsuccessful",
+  "Cancelled",
 ] as const;
+/** Nothing more happens to these: not due, not overdue, not open. */
+export const CLOSED_TASKS = ["Complete", "Unsuccessful", "Cancelled"] as const;
+export const isClosedTask = (status: string) => (CLOSED_TASKS as readonly string[]).includes(status);
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 export const TASK_PRIORITIES = ["Urgent", "High", "Normal", "Low"] as const;
 export const TASK_REPEATS = ["daily", "weekly", "monthly"] as const;

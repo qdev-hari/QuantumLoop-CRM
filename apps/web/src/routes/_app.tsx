@@ -32,9 +32,11 @@ function Authenticated() {
   const me = useMe();
   const qc = useQueryClient();
   useEffect(() => {
+    // The live feed belongs to the person, not to someone from support looking in.
+    if (me.support) return;
     startRealtime(qc, me.id);
     return () => stopRealtime();
-  }, [me.id]);
+  }, [me.id, me.support]);
   // Theirs, not whoever used this device before. Compared as text: it is a new object on every fetch.
   const look = JSON.stringify(me.appearance ?? deviceStandard());
   useEffect(() => applyAppearance(cleanAppearance(JSON.parse(look))), [me.id, look]);

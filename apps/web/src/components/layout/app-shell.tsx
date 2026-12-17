@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Dialog as D } from "radix-ui";
 import { useEffect, useState } from "react";
 import { spring, useReducedMotion } from "@/components/motion";
+import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/display";
 import { Tip } from "@/components/ui/menu";
 import { StatusChip } from "@/features/teamwork/status-chip";
@@ -15,7 +16,7 @@ import type { Ink } from "@/lib/backgrounds";
 import { directoryQuery } from "@/lib/people";
 import { COUNTS_KEY, type Counts } from "@/lib/realtime";
 import { useLeadNames, useNames } from "@/lib/setup";
-import { cn } from "@/lib/utils";
+import { cn, formatDateTime } from "@/lib/utils";
 import { BackgroundCanvas } from "./background-canvas";
 import { CommandPalette, openCommandPalette } from "./command-palette";
 import { CompanyLogo } from "./company-logo";
@@ -382,6 +383,34 @@ function MobileTopBar({
   );
 }
 
+/** Shown on every page while someone from support looks in. */
+function SupportBanner() {
+  const me = useMe();
+  const company = useCompany();
+  if (!me.support) return null;
+  return (
+    <div
+      role="status"
+      className="mb-4 flex flex-wrap items-center gap-3 rounded-control bg-warning-soft px-3 py-2 text-[13.5px] font-semibold"
+    >
+      <span className="min-w-0 flex-1">
+        Support visit to {company.name}, seen as {me.name}. View only, until{" "}
+        {me.supportUntil && formatDateTime(me.supportUntil)}.
+      </span>
+      <Button
+        size="sm"
+        variant="secondary"
+        onClick={async () => {
+          await call(api.auth.logout.$post());
+          window.location.href = "/login";
+        }}
+      >
+        Leave
+      </Button>
+    </div>
+  );
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const me = useMe();
   const counts = useCounts();
@@ -538,6 +567,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           tabIndex={-1}
           className="vt-content min-w-0 px-[17px] pb-10 pt-6 outline-none nav:px-11 nav:pb-14 nav:pt-[38px]"
         >
+          <SupportBanner />
           {children}
         </main>
       </div>

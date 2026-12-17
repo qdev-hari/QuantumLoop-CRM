@@ -5,16 +5,26 @@ import {
   TASK_PRIORITIES,
   TASK_STATUSES,
 } from "@crm/shared/enums";
-import { durationLabel, isIsoDate, isTime, istToDate, parseDuration, todayIst } from "@crm/shared/time";
+import { caseNumber } from "@crm/shared/records";
+import {
+  durationLabel,
+  isIsoDate,
+  isTime,
+  istToDate,
+  longDate,
+  parseDuration,
+  todayIst,
+} from "@crm/shared/time";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { db } from "../../db/client";
+import { db, type Tx } from "../../db/client";
 import {
+  borrowers,
+  cases,
   companies,
   projects,
   users,
-  workTaskAssignees,
   workTaskEvents,
   workTaskFiles,
   workTaskLinks,
@@ -23,14 +33,16 @@ import {
   workTaskTime,
 } from "../../db/schema";
 import { logActivity, logTaskEvent } from "../../lib/audit";
-import { router } from "../../lib/context";
+import { type CurrentUser, router } from "../../lib/context";
 import { AppError, badRequest, forbidden, notFound } from "../../lib/errors";
-import { assignableTo, within } from "../../lib/scope";
 import { istDate } from "../../lib/sqlx";
 import { storage } from "../../lib/storage";
 import { transaction } from "../../lib/tx";
 import { idParam, optId, v } from "../../lib/validate";
-import { markRead, notifyTaskAssigned, notifyTaskComment } from "../notifications/service";
+import { assertAssignable, caseFor, mayWork, visibleCase, visibleCases } from "../cases/policy";
+import { assertOpen } from "../cases/service";
+import { caseConfig } from "../customize/service";
+import { markRead, notifyTaskComment } from "../notifications/service";
 import { visibleProjects } from "../projects/policy";
 import { fileKey, fileTaskFiles, folderForTask, freeStoredName, removeTaskFiles } from "./files";
 import {
@@ -49,6 +61,7 @@ import {
   wallStamp,
 } from "./logic";
 import { canDeleteTask, visibleTasks } from "./policy";
+import { assigneesOf, moveDates, needManage, needPart, noteTask, setAssignees, taskRules } from "./rules";
 import {
   finishedSecondsByTask,
   getVisibleTask,
@@ -63,6 +76,8 @@ import {
 
 const STATUSES = TASK_STATUSES as readonly string[];
 const PRIORITIES = TASK_PRIORITIES as readonly string[];
+/** These need a reason, so nothing starts in them. */
+const STOPPED = new Set(["Unsuccessful", "Cancelled"]);
 const nullableText = z.string().nullable().optional();
 
 const createSchema = z.object({
@@ -71,7 +86,17 @@ const createSchema = z.object({
   dueDate: z.string().nullish(),
   parentId: optId,
   projectId: optId,
+  caseId: optId,
+  priority: z.string().nullish(),
+  description: z.string().nullish(),
+  assigneeIds: z.array(z.coerce.number().int()).max(500).default([]),
 });
+/** Why, where the rules ask for it (rules.ts). */
+const reasonField = z
+  .string()
+  .max(1000)
+  .default("")
+  .transform((s) => s.trim().slice(0, 500));
 
 const patchSchema = z.object({
   title: z.string().optional(),
@@ -87,9 +112,12 @@ const patchSchema = z.object({
   assigneeIds: z.array(z.coerce.number().int()).max(500).optional(),
   tags: z.union([z.string(), z.array(z.string())]).optional(),
   projectId: z.union([z.number().int(), z.string()]).nullable().optional(),
+  caseId: z.number().int().positive().nullable().optional(),
+  reason: reasonField,
 });
 
 const datesSchema = z.object({
+  reason: reasonField,
   startAt: z.string().nullish(),
   endAt: z.string().nullish(),
   startDate: z.string().nullish(),
@@ -123,9 +151,27 @@ async function isVisibleProject(
   return rows.length > 0;
 }
 
+/** A case this person works on, that is still open. */
+async function linkable(tx: Tx, me: CurrentUser, caseId: number) {
+  const row = await visibleCase(tx, me, caseId);
+  if (!me.modules.includes("cases") || !(await mayWork(tx, me, caseId)))
+    throw badRequest("Choose a case you work on.");
+  assertOpen(await caseConfig(tx), row);
+}
+
 function contentDisposition(kind: "inline" | "attachment", name: string) {
   const ascii = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
   return `${kind}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+}
+
+async function caseName(me: CurrentUser, caseId: number) {
+  if (!me.modules.includes("cases")) return null;
+  const [row] = await db
+    .select({ id: cases.id, borrowerName: borrowers.name })
+    .from(cases)
+    .innerJoin(borrowers, eq(borrowers.id, cases.borrowerId))
+    .where(and(eq(cases.id, caseId), visibleCases(me)));
+  return row ?? null;
 }
 
 const MAX_UPLOAD = 32 * 1024 * 1024;
@@ -298,14 +344,23 @@ export const tasksRoutes = router()
     const id = await transaction(async (tx) => {
       let projectId = body.projectId;
       const parentId = body.parentId;
+      let caseId = body.caseId ?? null;
       if (parentId) {
         const parent = await getVisibleTask(tx, user, parentId);
         if (parent.parentId) throw badRequest("A subtask cannot have subtasks of its own.");
+        needPart(await taskRules(tx, user, parent));
         projectId = parent.projectId; // a subtask always belongs to its parent's project
+        caseId = parent.caseId; // and is about the same case
       } else if (projectId && !(await isVisibleProject(user, projectId))) {
         throw badRequest("Choose a project you can see.");
       }
-      if (!title || title.length > 200 || !STATUSES.includes(status))
+      if (caseId && !parentId) {
+        if (projectId) throw badRequest("Link a task to a project or to a case, not both.");
+        await linkable(tx, user, caseId);
+      }
+      const priority = body.priority?.trim() || null;
+      if (priority && !PRIORITIES.includes(priority)) throw badRequest("Choose a valid priority.");
+      if (!title || title.length > 200 || !STATUSES.includes(status) || STOPPED.has(status))
         throw badRequest("Enter a task name of up to 200 characters.");
       const dueDate = day(body.dueDate, "Enter a valid due date.");
       const [row] = await tx
@@ -316,15 +371,28 @@ export const tasksRoutes = router()
           title,
           status,
           dueDate,
+          caseId,
+          priority,
+          description: body.description?.trim().slice(0, 20000) || null,
           createdBy: user.id,
           completedAt: status === "Complete" ? new Date() : null,
         })
-        .returning({ id: workTasks.id });
+        .returning();
       const newId = row!.id;
       await noteOnProject(tx, user, projectId ?? null, "Task added", title);
       await logTaskEvent(tx, user, newId, "created this task");
       if (parentId) await logTaskEvent(tx, user, parentId, `added subtask ${title}`);
-      await logActivity(tx, user, "Created task", "task", newId, title);
+      await logActivity(
+        tx,
+        user,
+        "Created task",
+        "task",
+        newId,
+        caseId ? `Task on ${caseNumber(caseId)}` : title,
+      );
+      if (caseId) await noteTask(tx, user, row!, "Task Added", dueDate ? `due ${longDate(dueDate)}` : "");
+      if (body.assigneeIds.length)
+        await setAssignees(tx, user, row!, body.assigneeIds, await taskRules(tx, user, row!), "");
       publishTaskChange(newId, parentId);
       return newId;
     });
@@ -442,6 +510,9 @@ export const tasksRoutes = router()
     const user = c.get("user");
     const { id } = c.req.valid("param");
     const row = await getVisibleTask(db, user, id);
+    const rules = await taskRules(db, user, row);
+    // The borrower's name is only for people the case itself is open to.
+    const about = row.caseId ? await caseName(user, row.caseId) : null;
     const [items, subtasks, parentRow, events, files, links, time, mine] = await Promise.all([
       taskItems(eq(workTasks.id, id)),
       taskItems(eq(workTasks.parentId, id)),
@@ -551,6 +622,8 @@ export const tasksRoutes = router()
         elsewhere: mine && mine.taskId !== id ? mine : null,
       },
       canDelete: canDeleteTask(user, row),
+      about,
+      rules,
       today: todayIst(),
     });
   })
@@ -561,6 +634,9 @@ export const tasksRoutes = router()
     const body = c.req.valid("json");
     const refile = await transaction(async (tx) => {
       const task = await getVisibleTask(tx, user, id);
+      const rules = await taskRules(tx, user, task);
+      needPart(rules);
+      const { reason } = body;
       // C12: only the fields sent change; the rest keep their saved values.
       const title = body.title !== undefined ? body.title.trim() : task.title;
       if (!title || title.length > 200) throw badRequest("Enter a task name of up to 200 characters.");
@@ -593,6 +669,15 @@ export const tasksRoutes = router()
           : (task.description ?? "");
 
       const log = (text: string) => logTaskEvent(tx, user, id, text);
+      if (priority !== task.priority) needManage(rules, "change its priority");
+      const moved = await moveDates(
+        tx,
+        user,
+        task,
+        { startDate: start, startTime, dueDate: due, dueTime },
+        rules,
+        reason,
+      );
       if (title !== task.title) await log(`renamed this task to ${title}`);
       if (description !== (task.description ?? "")) await log("updated the description");
       if (priority !== task.priority)
@@ -615,35 +700,32 @@ export const tasksRoutes = router()
       )
         await log(`set the time to ${scheduleLabel(start, startTime, due, dueTime)}`);
 
-      if (body.assigneeIds !== undefined) {
-        const names = new Map(
-          (await tx.select({ id: users.id, name: users.name }).from(users)).map((u) => [u.id, u.name]),
-        );
-        const wanted = new Set(body.assigneeIds.filter((uid) => names.has(uid)));
-        const current = new Set(
-          (
-            await tx
-              .select({ userId: workTaskAssignees.userId })
-              .from(workTaskAssignees)
-              .where(eq(workTaskAssignees.taskId, id))
-          ).map((r) => r.userId),
-        );
-        const added = [...wanted].filter((x) => !current.has(x));
-        const reachable = await assignableTo(user, tx);
-        const far = added.filter((x) => !within(reachable, x)).map((x) => names.get(x));
-        if (far.length)
-          throw badRequest(`${far.join(", ")} is in another branch. Choose someone from yours.`);
-        for (const uid of added.sort((a, b) => a - b)) {
-          await tx.insert(workTaskAssignees).values({ taskId: id, userId: uid });
-          await log(`assigned this task to ${names.get(uid)}`);
-          await notifyTaskAssigned(tx, user, uid, id, title);
+      if (body.assigneeIds !== undefined)
+        await setAssignees(tx, user, { ...task, title, dueDate: due }, body.assigneeIds, rules, reason);
+
+      let caseId = task.caseId;
+      if (body.caseId !== undefined && !task.parentId && body.caseId !== task.caseId) {
+        caseId = body.caseId;
+        if (task.caseId) needManage(rules, "unlink it from its case");
+        if (caseId) {
+          await linkable(tx, user, caseId);
+          // Linking opens the case to whoever has the task, so it is checked as if it were given to them now.
+          for (const p of await assigneesOf(tx, id))
+            if (p.id !== user.id) {
+              await caseFor(tx, user, caseId, "cases.manage");
+              await assertAssignable(tx, user, p.id);
+            }
+          if (task.projectId && body.projectId === undefined)
+            throw badRequest("Take this task out of its project first.");
         }
-        for (const uid of [...current].filter((x) => !wanted.has(x)).sort((a, b) => a - b)) {
-          await tx
-            .delete(workTaskAssignees)
-            .where(and(eq(workTaskAssignees.taskId, id), eq(workTaskAssignees.userId, uid)));
-          await log(`unassigned ${names.get(uid) ?? "a former user"}`);
-        }
+        await tx
+          .update(workTasks)
+          .set({ caseId })
+          .where(or(eq(workTasks.id, id), eq(workTasks.parentId, id)));
+        await log(caseId ? `linked this task to ${caseNumber(caseId)}` : "unlinked this task from its case");
+        if (task.caseId) await noteTask(tx, user, task, "Task Unlinked", "");
+        if (caseId)
+          await noteTask(tx, user, { id, title, caseId }, "Task Added", due ? `due ${longDate(due)}` : "");
       }
 
       if (body.tags !== undefined) {
@@ -677,6 +759,7 @@ export const tasksRoutes = router()
               .where(eq(projects.id, wanted))
           : [];
         const next = projectRow?.id ?? null;
+        if (next && caseId) throw badRequest("Link a task to a project or to a case, not both.");
         if (next !== task.projectId) {
           projectChanged = true;
           await tx
@@ -705,13 +788,14 @@ export const tasksRoutes = router()
           dueTime,
           estimateMinutes: estimate,
           repeat: repeat || null,
+          ...moved,
           updatedAt: new Date(),
         })
         .where(eq(workTasks.id, id));
       if (body.status !== undefined) {
         // C12: the status side effects see the values just saved.
         const [saved] = await tx.select().from(workTasks).where(eq(workTasks.id, id));
-        await setTaskStatus(tx, user, saved!, status);
+        await setTaskStatus(tx, user, saved!, status, reason);
       }
       publishTaskChange(id, task.parentId, task.nextTaskId);
       return title !== task.title || projectChanged;
@@ -731,15 +815,15 @@ export const tasksRoutes = router()
   .post(
     "/:id/status",
     v("param", idParam),
-    v("json", z.object({ status: z.string().nullish() })),
+    v("json", z.object({ status: z.string().nullish(), reason: reasonField })),
     async (c) => {
       const user = c.get("user");
       const { id } = c.req.valid("param");
-      const { status } = c.req.valid("json");
+      const { status, reason } = c.req.valid("json");
       await transaction(async (tx) => {
         const task = await getVisibleTask(tx, user, id);
         if (!status || !STATUSES.includes(status)) throw badRequest("Choose a valid status.");
-        await setTaskStatus(tx, user, task, status);
+        await setTaskStatus(tx, user, task, status, reason);
         publishTaskChange(id, task.parentId);
       });
       const [task] = await taskItems(eq(workTasks.id, id));
@@ -793,6 +877,8 @@ export const tasksRoutes = router()
         due !== task.dueDate ||
         dueTime !== task.dueTime
       ) {
+        const next = { startDate: start, startTime, dueDate: due, dueTime };
+        const moved = await moveDates(tx, user, task, next, await taskRules(tx, user, task), body.reason);
         await logTaskEvent(
           tx,
           user,
@@ -803,7 +889,7 @@ export const tasksRoutes = router()
         );
         await tx
           .update(workTasks)
-          .set({ startDate: start, startTime, dueDate: due, dueTime, updatedAt: new Date() })
+          .set({ ...next, ...moved, updatedAt: new Date() })
           .where(eq(workTasks.id, id));
         publishTaskChange(id, task.parentId);
       }

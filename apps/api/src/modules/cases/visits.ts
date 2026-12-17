@@ -216,7 +216,12 @@ export async function changeVisit(
     const next = { day: input.day, timeFrom: input.timeFrom, timeTo: input.timeTo };
     await tx
       .update(caseVisits)
-      .set({ ...next, assigneeId: input.assigneeId, windowReason })
+      .set({
+        ...next,
+        assigneeId: input.assigneeId,
+        windowReason,
+        ...(input.day === visit.day ? {} : { movedFrom: visit.day, moveReason: reason }),
+      })
       .where(eq(caseVisits.id, id));
     const names = new Map(
       (

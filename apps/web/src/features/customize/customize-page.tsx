@@ -37,6 +37,7 @@ import { useOptimistic } from "@/lib/query";
 import { setupQuery } from "@/lib/setup";
 import { cn, plural } from "@/lib/utils";
 import { CaseRules } from "./case-rules";
+import { SupportAccess, TaskRules } from "./company-rules";
 import { ICON_BOX, isPicture, LOGO_BOX, PICTURE_TYPES, picturePng } from "./logo-image";
 
 export const CUSTOMIZE_TABS = ["fields", "stages", "lists", "visits", "company"] as const;
@@ -158,7 +159,13 @@ export function CustomizePage({ tab: askedTab, record }: { tab?: Tab; record?: R
         {tab === "stages" && <StagesTab type={type} config={config} edit={edit} />}
         {tab === "lists" && <ListsTab type={type} config={config} edit={edit} />}
         {tab === "visits" && <CaseRules />}
-        {tab === "company" && <CompanyTab />}
+        {tab === "company" && (
+          <>
+            <CompanyTab />
+            <TaskRules />
+            <SupportAccess />
+          </>
+        )}
       </div>
       {dirty && (
         <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-raised px-4 py-3 pb-safe shadow-pop">

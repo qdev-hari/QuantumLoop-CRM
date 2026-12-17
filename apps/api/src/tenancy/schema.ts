@@ -41,6 +41,11 @@ export const tenants = pgTable(
     notes: text("notes").notNull().default(""),
     suspendedAt: ts("suspended_at"),
     suspendReason: text("suspend_reason"),
+    // The setup it starts with (shared/templates.ts).
+    template: text("template").notNull().default("blank"),
+    // Paused and waiting to be deleted for good on this day.
+    deleteAfter: ts("delete_after"),
+    deleteReason: text("delete_reason"),
     // Why creating the company or its last database update failed.
     lastError: text("last_error"),
     createdAt: createdAt(),
@@ -101,6 +106,17 @@ export const platformLoginAttempts = pgTable(
   },
   (t) => [index("platform_login_attempts_at").on(t.attemptedAt)],
 );
+
+/** A one-time pass that carries a super admin to a company's address, where it becomes a session. */
+export const supportTickets = pgTable("support_tickets", {
+  id: text("id").primaryKey(), // sha256 of the token
+  tenantId: integer("tenant_id")
+    .notNull()
+    .references(() => tenants.id, { onDelete: "cascade" }),
+  adminName: text("admin_name").notNull(),
+  reason: text("reason").notNull(),
+  expiresAt: ts("expires_at").notNull(),
+});
 
 export const platformAudit = pgTable(
   "platform_audit",
