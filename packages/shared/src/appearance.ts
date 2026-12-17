@@ -262,7 +262,7 @@ export type Appearance = {
 /** A company's look, set by its managers: what everyone sees until they choose their own. */
 export type CompanyTheme = {
   look: Appearance | null;
-  /** Null follows each device. */
+  /** Null is light. */
   mode: "light" | "dark" | null;
 };
 export const STANDARD: Appearance = {

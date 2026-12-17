@@ -29,7 +29,7 @@ export function followCompany(mode: Theme | null) {
     // private mode
   }
   if (pickedTheme()) return;
-  const next = mode ?? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  const next = mode ?? "light";
   if (next === read()) return;
   document.documentElement.dataset.theme = next;
   for (const l of listeners) l();
