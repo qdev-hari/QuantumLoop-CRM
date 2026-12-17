@@ -1,4 +1,4 @@
-// Background choices for the sidebar and the sign-in page (Theme menu). Generated from the
+// Background choices for the sidebar (Appearance page). Generated from the
 // Neat gradient gallery (https://neat.rebase.pro/gradients/) plus the app's own gradient and solid
 // colours. railInk/panelInk: whether white ("light") or navy ("dark") content reads better on the
 // rail (background as it is) and on the module panel (50% white over it).

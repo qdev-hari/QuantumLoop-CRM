@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { type Background, backgroundCss } from "@/lib/backgrounds";
 import { cn } from "@/lib/utils";
 
-/* The chosen background (Theme menu), behind the sidebar and on the sign-in page. Solid colours
+/* Behind the sidebar (the chosen one) and on the sign-in pages (the standard one). Solid colours
    are plain CSS. Gradients are drawn by Neat (@firecms/neat, MIT + Commons Clause), which shows a
    small "NEAT" watermark in the corner unless the build has a licence key for the live domain
    (neat.rebase.pro): set VITE_NEAT_LICENSE_KEY when building the web app.

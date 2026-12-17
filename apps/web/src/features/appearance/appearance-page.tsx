@@ -249,7 +249,7 @@ export function AppearancePage() {
         </div>
 
         <Panel>
-          <PanelHeader title="Sidebar" description={manager ? "Also used on the sign-in page." : undefined} />
+          <PanelHeader title="Sidebar" />
           <div className="grid gap-4 p-4">
             <Checkbox
               label="Show a background behind the sidebar"

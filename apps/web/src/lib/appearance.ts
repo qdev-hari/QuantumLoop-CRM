@@ -88,7 +88,7 @@ export function useAppearance(): Appearance {
 }
 
 export const useSidebarGradient = () => useAppearance().sidebar;
-/** Behind the sidebar, when it is on, and on the sign-in page. */
+/** Behind the sidebar, when it is on. */
 export const useBackground = (): Background => backgroundById(useAppearance().background);
 
 /** Once someone has made a choice, what this browser remembered from before no longer counts. */

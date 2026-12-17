@@ -1,15 +1,18 @@
+import { STANDARD } from "@crm/shared/appearance";
 import { AlertCircle } from "lucide-react";
 import { FadeIn } from "@/components/motion";
-import { useBackground } from "@/lib/appearance";
+import { backgroundById } from "@/lib/backgrounds";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { BackgroundCanvas } from "./background-canvas";
 import { CompanyLogo } from "./company-logo";
 
-/* The sign-in screens: the background chosen in the Theme menu fills the left half (a band across
+/* The sign-in screens: the standard moving gradient, whatever theme is chosen, fills the left half (a band across
    the top on phones), and the card sits on the right half, white in light mode and dark grey in dark
    mode. The card keeps the Flask app's look (templates/auth_base.html): theme switch, the logo over
    a rule, then the page, at the sizes measured from the running Flask app. */
+
+const BACKGROUND = backgroundById(STANDARD.background);
 
 function ThemeSwitch() {
   const [theme, setTheme] = useTheme();
@@ -46,11 +49,10 @@ export function AuthCard({
   logoUrl?: string | null;
   children: React.ReactNode;
 }) {
-  const background = useBackground();
   return (
     <div className="grid min-h-dvh grid-rows-[140px_minmax(0,1fr)] bg-panel nav:grid-cols-2 nav:grid-rows-1">
       <div className="relative overflow-hidden">
-        <BackgroundCanvas background={background} className="absolute inset-0" />
+        <BackgroundCanvas background={BACKGROUND} className="absolute inset-0" />
       </div>
       <div className="grid place-items-center px-4 py-8 max-[520px]:p-4">
         <FadeIn className="w-full max-w-[460px]">
