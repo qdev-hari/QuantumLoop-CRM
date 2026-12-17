@@ -3,12 +3,23 @@
 // task view, or as a page when /tasks/<id> is opened directly.
 
 import { normalizeTags, REPEAT_LABELS } from "@crm/api/src/modules/tasks/logic";
-import { isClosedTask, TASK_PRIORITIES, TASK_STATUSES } from "@crm/shared/enums";
+import {
+  cleanValue,
+  type FieldDef,
+  findField,
+  isBlank,
+  isFinished,
+  isShown,
+  movesFrom,
+  offered,
+  stageFor,
+  stageLabel,
+} from "@crm/shared/records";
 import { durationLabel, parseDuration, shortDate } from "@crm/shared/time";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronDown, ChevronRight, Search, Trash2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { confirmAction } from "@/components/ui/confirm";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -23,9 +34,10 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/menu";
+import { FieldInput } from "@/features/customize/record-fields";
 import { ApiError, api, call } from "@/lib/api";
 import { useMe } from "@/lib/auth";
-import { useNames } from "@/lib/setup";
+import { useMover, useNames, useSetup } from "@/lib/setup";
 import { cn } from "@/lib/utils";
 import {
   directoryQuery,
@@ -69,6 +81,7 @@ export function TaskDialog({ id, onClose }: { id: number; onClose: () => void })
 export function TaskPage({ id }: { id: number }) {
   const { data } = useQuery(taskQuery(id));
   const navigate = useNavigate();
+  const names = useNames("task");
   return (
     <div className="mx-auto max-w-[1280px]">
       {/* The visible title is an editable field; give screen readers a page heading too. */}
@@ -78,7 +91,7 @@ export function TaskPage({ id }: { id: number }) {
         aria-label="Breadcrumb"
       >
         <Link to="/tasks" className="hover:text-ink">
-          Tasks
+          {names.Many}
         </Link>
         {data && (
           <>
@@ -102,6 +115,7 @@ export function TaskPage({ id }: { id: number }) {
 }
 
 function Crumbs({ detail }: { detail: TaskDetail }) {
+  const names = useNames("task");
   return (
     <span className="flex min-w-0 items-center gap-1.5 text-[14px] font-semibold text-soft">
       {detail.parent ? (
@@ -110,10 +124,10 @@ function Crumbs({ detail }: { detail: TaskDetail }) {
             {detail.parent.title}
           </TaskLink>
           <ChevronRight className="size-3.5 shrink-0" aria-hidden />
-          <span>Subtask</span>
+          <span>Sub-{names.one}</span>
         </>
       ) : (
-        <span>Task</span>
+        <span>{names.One}</span>
       )}
     </span>
   );
@@ -203,8 +217,9 @@ export function TaskPanel({ id, onDeleted }: { id: number; onDeleted: (parentId:
 
 /** Why it stopped or moved, and what the person looking can't change. */
 function Notes({ detail: { task: t, rules } }: { detail: TaskDetail }) {
+  const config = useSetup("task");
   const lines = [
-    t.closeReason && `${t.status}: ${t.closeReason}`,
+    t.closeReason && `${stageLabel(config, t.status)}: ${t.closeReason}`,
     t.movedFrom && `Moved from ${shortDate(t.movedFrom)}${t.moveReason ? `: ${t.moveReason}` : ""}`,
     rules.controlled && !rules.manage && "Only a manager can change its dates, priority and people.",
   ].filter(Boolean);
@@ -290,6 +305,109 @@ function Fields({ detail }: { detail: TaskDetail }) {
     save({ [key]: v }, { [key]: v, ...(v ? {} : { [timeKey]: null }) });
   };
 
+  const config = useSetup("task");
+  const mover = useMover("task");
+  const projectNames = useNames("project");
+  const label = (key: string) => findField(config, key)?.label ?? key;
+  // Drawn in the order and sections the company chose, its own fields among them.
+  const rows: Record<string, React.ReactNode> = {
+    priority: (
+      <Row label={label("priority")}>
+        <Select
+          aria-label={label("priority")}
+          disabled={locked}
+          value={t.priority ?? ""}
+          onChange={(e) => save({ priority: e.target.value || null })}
+          options={[
+            { value: "", label: "—" },
+            ...offered(findField(config, "priority")?.options ?? [], t.priority),
+          ]}
+        />
+      </Row>
+    ),
+    startDate: (
+      <Row label={label("startDate")}>
+        <div className="flex flex-wrap gap-2">
+          <Input
+            type="date"
+            aria-label="Start date"
+            disabled={locked}
+            value={t.startDate ?? ""}
+            onChange={(e) => dateField("startDate", e.target.value)}
+            className="min-w-0 flex-1 basis-34"
+          />
+          <Input
+            type="time"
+            step={900}
+            aria-label="Start time, optional"
+            value={t.startTime ?? ""}
+            disabled={locked || !t.startDate}
+            onChange={(e) => save({ startTime: e.target.value || null })}
+            className="min-w-28 flex-1 basis-28"
+          />
+        </div>
+      </Row>
+    ),
+    dueDate: (
+      <Row label={label("dueDate")}>
+        <div className="flex flex-wrap gap-2">
+          <Input
+            type="date"
+            aria-label="Due date"
+            disabled={locked}
+            value={t.dueDate ?? ""}
+            onChange={(e) => dateField("dueDate", e.target.value)}
+            className="min-w-0 flex-1 basis-34"
+          />
+          <Input
+            type="time"
+            step={900}
+            aria-label="Due time, optional"
+            value={t.dueTime ?? ""}
+            disabled={locked || !t.dueDate}
+            onChange={(e) => save({ dueTime: e.target.value || null })}
+            className="min-w-28 flex-1 basis-28"
+          />
+        </div>
+      </Row>
+    ),
+    repeat: (
+      <Row label={label("repeat")}>
+        <Select
+          aria-label="Repeats"
+          value={t.repeat ?? ""}
+          onChange={(e) => save({ repeat: e.target.value || null }, { repeat: e.target.value || null })}
+          options={Object.entries(REPEAT_LABELS).map(([value, label]) => ({ value, label }))}
+        />
+      </Row>
+    ),
+    estimate: (
+      <Row label={label("estimate")}>
+        <Input
+          value={estimate}
+          placeholder="e.g. 2h 30m"
+          aria-label="Time estimate, like 2h 30m"
+          aria-invalid={estimateBad || undefined}
+          autoComplete="off"
+          onChange={(e) => setEstimate(e.target.value)}
+          onBlur={() => {
+            const minutes = estimate.trim() ? parseDuration(estimate) : null;
+            if (estimate.trim() && minutes === null) return;
+            if (minutes !== t.estimateMinutes)
+              save({ estimate: estimate.trim() || null }, { estimateMinutes: minutes });
+          }}
+          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        />
+        {estimateBad && <p className="mt-1 text-[12px] font-semibold text-danger">Enter it like 2h 30m.</p>}
+      </Row>
+    ),
+    tags: (
+      <Row label={label("tags")} wide>
+        <TagsEditor detail={detail} />
+      </Row>
+    ),
+  };
+
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-3 sm:grid-cols-[repeat(2,minmax(0,1fr))] lg:grid-cols-[minmax(0,1fr)] 2xl:grid-cols-[repeat(2,minmax(0,1fr))]">
       <Row label="Status">
@@ -298,21 +416,24 @@ function Fields({ detail }: { detail: TaskDetail }) {
             <button
               type="button"
               className="inline-flex items-center gap-1 rounded-full hover:opacity-85"
-              aria-label={`Status: ${t.status}. Change status`}
+              aria-label={`Status: ${stageLabel(config, t.status)}. Change status`}
             >
               <StatusBadge status={t.status} />
               <ChevronDown className="size-3.5 text-faint" aria-hidden />
             </button>
           </MenuTrigger>
           <MenuContent align="start">
-            {TASK_STATUSES.map((s) => (
+            {movesFrom(config, t.status, {
+              ...mover,
+              oversees: mover.oversees || (detail.rules.controlled && detail.rules.manage),
+            }).map(({ key: s, label: name, kind }) => (
               <MenuItem
                 key={s}
-                disabled={locked && (s === "Cancelled" || isClosedTask(t.status))}
+                disabled={locked && (kind === "stopped" || isFinished(t))}
                 onSelect={() => setStatus.mutate({ id: t.id, status: s })}
                 className={cn(s === t.status && "font-bold")}
               >
-                <StatusIcon status={s} /> {s}
+                <StatusIcon status={s} /> {name}
               </MenuItem>
             ))}
           </MenuContent>
@@ -320,18 +441,6 @@ function Fields({ detail }: { detail: TaskDetail }) {
       </Row>
       <Row label="Assignees">
         <AssigneePicker detail={detail} />
-      </Row>
-      <Row label="Priority">
-        <Select
-          aria-label="Priority"
-          disabled={locked}
-          value={t.priority ?? ""}
-          onChange={(e) => save({ priority: e.target.value || null })}
-          options={[
-            { value: "", label: "No priority" },
-            ...TASK_PRIORITIES.map((p) => ({ value: p, label: p })),
-          ]}
-        />
       </Row>
       {(t.caseId || (me.modules.includes("cases") && !detail.parent)) && (
         <Row label={names.One} wide>
@@ -376,16 +485,16 @@ function Fields({ detail }: { detail: TaskDetail }) {
         </Row>
       )}
       {!t.caseId && (
-        <Row label="Project">
+        <Row label={projectNames.One}>
           {detail.parent ? (
             t.project ? (
               <ProjectChip project={t.project} />
             ) : (
-              <span className="text-[13px] text-faint">No project</span>
+              <span className="text-[13px] text-faint">No {projectNames.one}</span>
             )
           ) : (
             <Select
-              aria-label="Project"
+              aria-label={projectNames.One}
               value={t.project ? String(t.project.id) : ""}
               onChange={(e) => {
                 const pid = e.target.value ? Number(e.target.value) : null;
@@ -393,87 +502,74 @@ function Fields({ detail }: { detail: TaskDetail }) {
                 save({ projectId: pid }, { projectId: pid, project });
               }}
               options={[
-                { value: "", label: "No project" },
+                { value: "", label: `No ${projectNames.one}` },
                 ...projectOptions.map((p) => ({ value: String(p.id), label: p.name })),
               ]}
             />
           )}
         </Row>
       )}
-      <Row label="Start">
-        <div className="flex flex-wrap gap-2">
-          <Input
-            type="date"
-            aria-label="Start date"
-            disabled={locked}
-            value={t.startDate ?? ""}
-            onChange={(e) => dateField("startDate", e.target.value)}
-            className="min-w-0 flex-1 basis-34"
-          />
-          <Input
-            type="time"
-            step={900}
-            aria-label="Start time, optional"
-            value={t.startTime ?? ""}
-            disabled={locked || !t.startDate}
-            onChange={(e) => save({ startTime: e.target.value || null })}
-            className="min-w-28 flex-1 basis-28"
-          />
-        </div>
-      </Row>
-      <Row label="Due">
-        <div className="flex flex-wrap gap-2">
-          <Input
-            type="date"
-            aria-label="Due date"
-            disabled={locked}
-            value={t.dueDate ?? ""}
-            onChange={(e) => dateField("dueDate", e.target.value)}
-            className="min-w-0 flex-1 basis-34"
-          />
-          <Input
-            type="time"
-            step={900}
-            aria-label="Due time, optional"
-            value={t.dueTime ?? ""}
-            disabled={locked || !t.dueDate}
-            onChange={(e) => save({ dueTime: e.target.value || null })}
-            className="min-w-28 flex-1 basis-28"
-          />
-        </div>
-      </Row>
-      <Row label="Repeats">
-        <Select
-          aria-label="Repeats"
-          value={t.repeat ?? ""}
-          onChange={(e) => save({ repeat: e.target.value || null }, { repeat: e.target.value || null })}
-          options={Object.entries(REPEAT_LABELS).map(([value, label]) => ({ value, label }))}
-        />
-      </Row>
-      <Row label="Estimate">
-        <Input
-          value={estimate}
-          placeholder="e.g. 2h 30m"
-          aria-label="Time estimate, like 2h 30m"
-          aria-invalid={estimateBad || undefined}
-          autoComplete="off"
-          onChange={(e) => setEstimate(e.target.value)}
-          onBlur={() => {
-            const minutes = estimate.trim() ? parseDuration(estimate) : null;
-            if (estimate.trim() && minutes === null) return;
-            if (minutes !== t.estimateMinutes)
-              save({ estimate: estimate.trim() || null }, { estimateMinutes: minutes });
-          }}
-          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-        />
-        {estimateBad && <p className="mt-1 text-[12px] font-semibold text-danger">Enter it like 2h 30m.</p>}
-      </Row>
+      {config.sections.map((s, i) => {
+        const shown = config.fields.filter(
+          (x) => x.section === s.key && !x.hidden && x.key !== "description",
+        );
+        if (!shown.length) return null;
+        return (
+          <Fragment key={s.key}>
+            {i > 0 && (
+              <h3 className="col-span-full pt-1 text-[12px] font-bold uppercase tracking-wide text-faint">
+                {s.label}
+              </h3>
+            )}
+            {shown.map((x) => (
+              <Fragment key={x.key}>{rows[x.key] ?? <OwnField field={x} detail={detail} />}</Fragment>
+            ))}
+          </Fragment>
+        );
+      })}
       <Row label="Track time" wide>
         <TimerControl detail={detail} />
       </Row>
-      <Row label="Tags" wide>
-        <TagsEditor detail={detail} />
-      </Row>
+    </div>
+  );
+}
+
+/** One of the company's own fields. It saves itself: choices at once, typing when the box is left. */
+function OwnField({ field: x, detail }: { field: FieldDef; detail: TaskDetail }) {
+  const save = useSave(detail);
+  const saved = detail.task.custom[x.key] ?? null;
+  const [value, setValue] = useState<unknown>(saved);
+  const [error, setError] = useState<string | null>(null);
+  const key = JSON.stringify(saved);
+  useEffect(() => setValue(saved), [key]);
+  const commit = (next: unknown) => {
+    const r = cleanValue(x, next, saved);
+    if ("problem" in r) return setError(r.problem);
+    if (x.required && isBlank(r.value) && !isBlank(saved) && !detail.parent)
+      return setError(`${x.label} is required.`);
+    setError(null);
+    if (JSON.stringify(r.value) !== key)
+      save({ custom: { [x.key]: r.value } }, { custom: { ...detail.task.custom, [x.key]: r.value } });
+  };
+  const typed = !["choice", "multi_choice", "yes_no", "person", "file", "date"].includes(x.type);
+  return (
+    <div
+      className={cn("min-w-0", (x.type === "long_text" || x.type === "multi_choice") && "col-span-full")}
+      onBlur={typed ? () => commit(value) : undefined}
+      onKeyDown={(e) => {
+        if (typed && x.type !== "long_text" && e.key === "Enter") commit(value);
+      }}
+    >
+      <FieldInput
+        record="task"
+        field={x}
+        value={value}
+        error={error}
+        onChange={(v) => {
+          setValue(v);
+          if (!typed) commit(v);
+        }}
+      />
     </div>
   );
 }
@@ -605,9 +701,12 @@ function DescriptionField({ detail, onPaste }: { detail: TaskDetail; onPaste: (f
   const save = useSave(detail);
   const [value, setValue] = useState(detail.task.description);
   useEffect(() => setValue(detail.task.description), [detail.task.description]);
+  const config = useSetup("task");
+  const field = findField(config, "description")!;
+  if (!isShown(config, "description")) return null;
   return (
-    <section aria-label="Description">
-      <SectionTitle>Description</SectionTitle>
+    <section aria-label={field.label}>
+      <SectionTitle>{field.label}</SectionTitle>
       <Textarea
         value={value}
         rows={5}
@@ -623,16 +722,17 @@ function DescriptionField({ detail, onPaste }: { detail: TaskDetail; onPaste: (f
             onPaste(e.clipboardData.files);
           }
         }}
-        placeholder="Add a description. Drop or paste images and files to attach them."
-        aria-label="Description"
+        placeholder={field.hint}
+        aria-label={field.label}
       />
     </section>
   );
 }
 
 function Subtasks({ detail }: { detail: TaskDetail }) {
+  const config = useSetup("task");
   const setStatus = useSetStatus();
-  const done = detail.subtasks.filter((s) => isClosedTask(s.status)).length;
+  const done = detail.subtasks.filter(isFinished).length;
   return (
     <section aria-label="Subtasks">
       <SectionTitle count={detail.subtasks.length ? `${done} of ${detail.subtasks.length} done` : 0}>
@@ -640,7 +740,7 @@ function Subtasks({ detail }: { detail: TaskDetail }) {
       </SectionTitle>
       <div className="grid gap-0.5">
         {detail.subtasks.map((s) => {
-          const complete = isClosedTask(s.status);
+          const complete = isFinished(s);
           return (
             <div
               key={s.id}
@@ -650,7 +750,9 @@ function Subtasks({ detail }: { detail: TaskDetail }) {
                 type="button"
                 className="grid size-8 shrink-0 place-items-center rounded-full active:scale-90"
                 aria-label={`${complete ? "Reopen" : "Mark complete"}: ${s.title}`}
-                onClick={() => setStatus.mutate({ id: s.id, status: complete ? "To Do" : "Complete" })}
+                onClick={() =>
+                  setStatus.mutate({ id: s.id, status: stageFor(config, complete ? "open" : "won") })
+                }
               >
                 <StatusIcon status={s.status} />
               </button>

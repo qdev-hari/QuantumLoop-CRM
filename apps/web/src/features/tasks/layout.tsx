@@ -2,23 +2,24 @@
 // task dialog. The views below it are arrangements of the one cached task list.
 
 import { scopeTasks } from "@crm/api/src/modules/tasks/logic";
-import { isClosedTask, TASK_PRIORITIES, TASK_STATUSES } from "@crm/shared/enums";
+import { hasOptions, isFinished, offered, stageLabel } from "@crm/shared/records";
 import { todayIst } from "@crm/shared/time";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Outlet, useMatch, useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
 import { CalendarDays, Clock, GanttChart, KanbanSquare, List, Plus, Search, X } from "lucide-react";
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/app-shell";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
-import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui/field";
+import { Checkbox, Input, Select } from "@/components/ui/field";
 import { Segmented } from "@/components/ui/segmented";
+import { errorMessage } from "@/lib/api";
 import { useMe } from "@/lib/auth";
-import { useNames } from "@/lib/setup";
+import { useNames, useSetup } from "@/lib/setup";
 import { cn, plural } from "@/lib/utils";
 import { directoryQuery, type TaskItem, taskProjectsQuery, tasksQuery, useCreateTask } from "./api";
 import { TaskOpenContext } from "./bits";
-import { CasePicker, type PickedCase } from "./case-picker";
+import { NewTaskDialog, needsForm, type TaskPreset } from "./new-task";
 import { type TaskSearch, WHENS, type When } from "./search";
 import { TaskDialog } from "./task-panel";
 
@@ -36,7 +37,7 @@ type View = {
   meId: number;
   today: string;
   /** Open the new-task dialog, optionally preset. */
-  newTask: (preset?: { status?: string; dueDate?: string }) => void;
+  newTask: (preset?: TaskPreset) => void;
 };
 
 const ViewContext = createContext<View | null>(null);
@@ -48,9 +49,9 @@ export function useTasksView() {
 }
 
 /** Is this task one of today's, upcoming, overdue or completed? */
-export function isWhen(t: { status: string; dueDate: string | null }, when: When, today: string) {
-  if (when === "completed") return t.status === "Complete";
-  if (isClosedTask(t.status) || !t.dueDate) return false;
+export function isWhen(t: { closedAs: string | null; dueDate: string | null }, when: When, today: string) {
+  if (when === "completed") return t.closedAs === "won";
+  if (isFinished(t) || !t.dueDate) return false;
   if (when === "today") return t.dueDate === today;
   return when === "overdue" ? t.dueDate < today : t.dueDate > today;
 }
@@ -85,14 +86,35 @@ function TasksShell() {
   const { data: people } = useQuery(directoryQuery);
   const { data: projectOptions } = useQuery(taskProjectsQuery);
   const [term, setTerm] = useState("");
-  const [creating, setCreating] = useState<{ status?: string; dueDate?: string } | null>(null);
+  const [creating, setCreating] = useState<TaskPreset | null>(null);
 
   const active: ViewKey =
     VIEWS.slice(1).find((v) => pathname === v.to || pathname.startsWith(`${v.to}/`))?.value ?? "list";
   const showClosed = search.closed !== "0";
+  const names = useNames("task");
+  const projectNames = useNames("project");
+  // The company's own dropdowns that show in the list, as filters.
+  const config = useSetup("task");
+  const filters = config.fields.filter(
+    (f) => f.inList && !f.hidden && !f.builtIn && (hasOptions(f.type) || f.type === "yes_no"),
+  );
+  const [where, setWhere] = useState<Record<string, string>>({});
+  const items = useMemo(
+    () =>
+      data.items.filter((t) =>
+        filters.every((f) => {
+          const want = where[f.key];
+          const has = t.custom[f.key];
+          if (!want) return true;
+          if (f.type === "yes_no") return has === (want === "yes");
+          return Array.isArray(has) ? has.includes(want) : has === want;
+        }),
+      ),
+    [data.items, where, config],
+  );
   const scoped = useMemo(
-    () => scopeTasks(data.items, { meId: me.id, assignee: search.assignee, project: search.project ?? null }),
-    [data.items, me.id, search.assignee, search.project],
+    () => scopeTasks(items, { meId: me.id, assignee: search.assignee, project: search.project ?? null }),
+    [items, me.id, search.assignee, search.project],
   );
 
   const setFilter = (patch: Partial<TaskSearch>) =>
@@ -123,19 +145,19 @@ function TasksShell() {
     term: term.trim().toLowerCase(),
     meId: me.id,
     today: todayIst(),
-    newTask: (preset) => setCreating(preset ?? {}),
+    newTask: (preset) => setCreating({ projectId: search.project ?? null, ...preset }),
   };
-  const shown = scoped.top.filter((t) => showClosed || !isClosedTask(t.status)).length;
+  const shown = scoped.top.filter((t) => showClosed || !isFinished(t)).length;
 
   return (
     <ViewContext.Provider value={view}>
       <TaskOpenContext.Provider value={openTask}>
         <PageHeader
-          title="Tasks"
-          subtitle={`${plural(shown, "task")} shown${search.assignee === "me" ? ", assigned to you" : ""}.`}
+          title={names.Many}
+          subtitle={`${plural(shown, names.one, names.many)} shown${search.assignee === "me" ? ", assigned to you" : ""}.`}
           actions={
-            <Button onClick={() => setCreating({})}>
-              <Plus /> New task
+            <Button onClick={() => view.newTask()}>
+              <Plus /> New {names.one}
             </Button>
           }
         />
@@ -188,8 +210,8 @@ function TasksShell() {
                 type="search"
                 value={term}
                 onChange={(e) => setTerm(e.target.value)}
-                placeholder="Search tasks"
-                aria-label="Search tasks"
+                placeholder={`Search ${names.many}`}
+                aria-label={`Search ${names.many}`}
                 className="pl-9"
               />
             </label>
@@ -222,11 +244,29 @@ function TasksShell() {
                     setFilter({ project: e.target.value ? Number(e.target.value) : undefined })
                   }
                   options={[
-                    { value: "", label: "All projects" },
+                    { value: "", label: `All ${projectNames.many}` },
                     ...projectOptions.items.map((p) => ({ value: String(p.id), label: p.name })),
                   ]}
                 />
               )}
+              {filters.map((f) => (
+                <Select
+                  key={f.key}
+                  aria-label={`Filter by ${f.label}`}
+                  className="w-44"
+                  value={where[f.key] ?? ""}
+                  onChange={(e) => setWhere({ ...where, [f.key]: e.target.value })}
+                  options={[
+                    { value: "", label: `${f.label}: all` },
+                    ...(f.type === "yes_no"
+                      ? [
+                          { value: "yes", label: `${f.label}: yes` },
+                          { value: "no", label: `${f.label}: no` },
+                        ]
+                      : offered(f.options, where[f.key])),
+                  ]}
+                />
+              ))}
               {!(active === "list" && search.when) && (
                 <div className="flex h-10 items-center rounded-control border border-line-strong bg-panel px-3">
                   <Checkbox
@@ -236,10 +276,13 @@ function TasksShell() {
                   />
                 </div>
               )}
-              {(search.assignee || search.project || search.closed) && (
+              {(search.assignee || search.project || search.closed || Object.values(where).some(Boolean)) && (
                 <Button
                   variant="ghost"
-                  onClick={() => setFilter({ assignee: undefined, project: undefined, closed: undefined })}
+                  onClick={() => {
+                    setWhere({});
+                    setFilter({ assignee: undefined, project: undefined, closed: undefined });
+                  }}
                 >
                   <X /> Clear
                 </Button>
@@ -248,199 +291,10 @@ function TasksShell() {
           </div>
         </div>
         <Outlet />
-        <NewTaskDialog
-          preset={creating}
-          onClose={() => setCreating(null)}
-          projects={projectOptions?.items ?? []}
-          defaultProject={search.project ?? null}
-        />
+        <NewTaskDialog preset={creating} onClose={() => setCreating(null)} />
         {search.task ? <TaskDialog id={search.task} onClose={closeTask} /> : null}
       </TaskOpenContext.Provider>
     </ViewContext.Provider>
-  );
-}
-
-function NewTaskDialog({
-  preset,
-  onClose,
-  projects,
-  defaultProject,
-}: {
-  preset: { status?: string; dueDate?: string } | null;
-  onClose: () => void;
-  projects: Array<{ id: number; name: string }>;
-  defaultProject: number | null;
-}) {
-  return (
-    <Dialog open={!!preset} onOpenChange={(o) => !o && onClose()}>
-      {preset && (
-        <DialogContent title="New task" size="sm">
-          <NewTaskForm
-            preset={preset}
-            onClose={onClose}
-            projects={projects}
-            defaultProject={defaultProject}
-          />
-        </DialogContent>
-      )}
-    </Dialog>
-  );
-}
-
-/**
- * Mounted afresh each time the dialog opens, so the fields always start from the preset. (Resetting in
- * onOpenAutoFocus does not work: the autofocused input already holds focus, so Radix never fires it.)
- */
-function NewTaskForm({
-  preset,
-  onClose,
-  projects,
-  defaultProject,
-}: {
-  preset: { status?: string; dueDate?: string };
-  onClose: () => void;
-  projects: Array<{ id: number; name: string }>;
-  defaultProject: number | null;
-}) {
-  const [form, setForm] = useState(() => ({
-    title: "",
-    status: preset.status ?? "To Do",
-    dueDate: preset.dueDate ?? "",
-    projectId: defaultProject ? String(defaultProject) : "",
-    assignee: "",
-    priority: "",
-    description: "",
-  }));
-  const [about, setAbout] = useState<PickedCase | null>(null);
-  const me = useMe();
-  const names = useNames("case");
-  const { data: people } = useQuery(directoryQuery);
-  const create = useCreateTask();
-  return (
-    <form
-      className="grid gap-4"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!form.title.trim()) return;
-        create.mutate(
-          {
-            title: form.title.trim(),
-            status: form.status,
-            dueDate: form.dueDate || null,
-            projectId: form.projectId && !about ? Number(form.projectId) : null,
-            caseId: about?.id ?? null,
-            priority: form.priority || null,
-            description: form.description,
-            assigneeIds: form.assignee ? [Number(form.assignee)] : [],
-          },
-          { onSuccess: onClose },
-        );
-      }}
-    >
-      <Field label="Task name" required>
-        {(p) => (
-          <Input
-            {...p}
-            value={form.title}
-            maxLength={200}
-            autoFocus
-            autoComplete="off"
-            onChange={(e) => setForm({ ...form, title: e.target.value })}
-            required
-          />
-        )}
-      </Field>
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
-        <Field label="Status">
-          {(p) => (
-            <Select
-              {...p}
-              value={form.status}
-              onChange={(e) => setForm({ ...form, status: e.target.value })}
-              options={TASK_STATUSES.filter((s) => s === "Complete" || !isClosedTask(s))}
-            />
-          )}
-        </Field>
-        <Field label="Give to">
-          {(p) => (
-            <Select
-              {...p}
-              value={form.assignee}
-              onChange={(e) => setForm({ ...form, assignee: e.target.value })}
-              options={[
-                { value: "", label: "Nobody yet" },
-                ...(people?.users ?? []).map((u) => ({
-                  value: String(u.id),
-                  label: u.id === me.id ? `${u.name} (you)` : u.name,
-                })),
-              ]}
-            />
-          )}
-        </Field>
-        <Field label="Priority">
-          {(p) => (
-            <Select
-              {...p}
-              value={form.priority}
-              onChange={(e) => setForm({ ...form, priority: e.target.value })}
-              options={[
-                { value: "", label: "No priority" },
-                ...TASK_PRIORITIES.map((x) => ({ value: x, label: x })),
-              ]}
-            />
-          )}
-        </Field>
-        <Field label="Due date">
-          {(p) => (
-            <Input
-              {...p}
-              type="date"
-              value={form.dueDate}
-              onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
-            />
-          )}
-        </Field>
-      </div>
-      <Field label="Instructions">
-        {(p) => (
-          <Textarea
-            {...p}
-            rows={2}
-            maxLength={20000}
-            value={form.description}
-            onChange={(e) => setForm({ ...form, description: e.target.value })}
-          />
-        )}
-      </Field>
-      {me.modules.includes("cases") && (
-        <Field label={names.One} hint="Whoever gets the task can then open it.">
-          {() => <CasePicker value={about} onChange={setAbout} />}
-        </Field>
-      )}
-      {projects.length > 0 && !about && (
-        <Field label="Project">
-          {(p) => (
-            <Select
-              {...p}
-              value={form.projectId}
-              onChange={(e) => setForm({ ...form, projectId: e.target.value })}
-              options={[
-                { value: "", label: "No project" },
-                ...projects.map((x) => ({ value: String(x.id), label: x.name })),
-              ]}
-            />
-          )}
-        </Field>
-      )}
-      <DialogFooter>
-        <Button variant="secondary" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button type="submit" loading={create.isPending}>
-          Create task
-        </Button>
-      </DialogFooter>
-    </form>
   );
 }
 
@@ -450,7 +304,7 @@ export function QuickAdd({
   parentId,
   projectId,
   full,
-  placeholder = "Add task",
+  placeholder: given,
   className,
 }: {
   status?: string;
@@ -465,10 +319,21 @@ export function QuickAdd({
   const [project, setProject] = useState(projectId ? String(projectId) : "");
   const { data: projects } = useQuery({ ...taskProjectsQuery, enabled: !!full });
   const create = useCreateTask();
+  const config = useSetup("task");
+  const names = useNames("task");
+  const projectNames = useNames("project");
+  const placeholder = given ?? `Add ${names.one}`;
+  const view = useContext(ViewContext);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const text = title.trim();
     if (!text) return;
+    // Where the company requires more than a name, ask for the rest.
+    if (!parentId && view && needsForm(config)) {
+      const at = full ? Number(project) || null : (projectId ?? null);
+      view.newTask({ title: text, status, dueDate: due, projectId: at });
+      return setTitle("");
+    }
     create.mutate(
       {
         title: text,
@@ -482,6 +347,7 @@ export function QuickAdd({
           setTitle("");
           setDue("");
         },
+        onError: (err) => toast.error(errorMessage(err)),
       },
     );
   };
@@ -493,7 +359,7 @@ export function QuickAdd({
         onChange={(e) => setTitle(e.target.value)}
         maxLength={200}
         placeholder={placeholder}
-        aria-label={status ? `New task in ${status}` : placeholder}
+        aria-label={status ? `New ${names.one} in ${stageLabel(config, status)}` : placeholder}
         autoComplete="off"
         className="h-9 min-w-0 flex-1 basis-40 rounded-control border border-transparent bg-transparent px-2 text-[13.5px] placeholder:text-faint hover:border-line focus:border-focus focus:outline-none"
       />
@@ -508,12 +374,12 @@ export function QuickAdd({
           />
           {!!projects?.items.length && (
             <Select
-              aria-label="Project"
+              aria-label={projectNames.One}
               className="w-44 [&_select]:h-9"
               value={project}
               onChange={(e) => setProject(e.target.value)}
               options={[
-                { value: "", label: "No project" },
+                { value: "", label: `No ${projectNames.one}` },
                 ...projects.items.map((p) => ({ value: String(p.id), label: p.name })),
               ]}
             />

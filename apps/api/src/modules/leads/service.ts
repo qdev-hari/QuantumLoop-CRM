@@ -24,7 +24,7 @@ import type { CurrentUser } from "../../lib/context";
 import { badRequest, found, notFound } from "../../lib/errors";
 import { sameText } from "../../lib/sqlx";
 import { transaction } from "../../lib/tx";
-import { cleanBuiltIn, cleanCustom, leadConfig } from "../customize/service";
+import { cleanBuiltIn, cleanCustom, leadConfig, newCompanyStatus } from "../customize/service";
 import { tieFiles } from "../files/service";
 import { visibleLeads } from "./policy";
 
@@ -175,7 +175,7 @@ export async function addLead(user: CurrentUser, input: AddLeadInput) {
             name: input.companyName,
             industry: fields.industry,
             gbpLink: extra.gbpLink,
-            status: "Prospect",
+            status: await newCompanyStatus(tx),
             accountOwnerId: user.id,
             createdAt: now,
             updatedAt: now,
@@ -455,7 +455,7 @@ export async function importLeads(user: CurrentUser, rows: Array<Record<string, 
             .values({
               name: companyName,
               industry: get("industry"),
-              status: "Prospect",
+              status: await newCompanyStatus(tx),
               accountOwnerId: user.id,
               createdAt: now,
               updatedAt: now,

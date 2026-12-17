@@ -138,7 +138,8 @@ export type Viewer = { role: Role; modules: readonly ModuleKey[]; grants: Grants
 /** The menu for a person. Given just one of the original roles, that role's preset is used. */
 export function navFor(
   who: Viewer | Role,
-  names?: { leads: { Many: string }; cases: { Many: string } },
+  /** What the company calls its records, by module. */
+  names?: Partial<Record<ModuleKey, { Many: string }>>,
 ): NavSection[] {
   const viewer: Viewer =
     typeof who === "string"
@@ -152,9 +153,9 @@ export function navFor(
     (!i.module || viewer.modules.includes(i.module));
   // Records go by the names the company gave them.
   const named = (i: NavItem) => {
-    if (!names) return i;
-    if (i.module === "leads") return { ...i, label: i.label.replace("Leads", names.leads.Many) };
-    return i.module === "cases" ? { ...i, label: names.cases.Many } : i;
+    const own = i.module && names?.[i.module];
+    if (!own) return i;
+    return { ...i, label: i.module === "leads" ? i.label.replace("Leads", own.Many) : own.Many };
   };
   return NAV.map((s) => ({ ...s, items: s.items.filter(allowed).map(named) })).filter((s) => s.items.length);
 }

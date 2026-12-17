@@ -1,4 +1,4 @@
-import { PROJECT_TYPES } from "@crm/shared/enums";
+import { findField, hasOptions, isShown, offered, optionLabel } from "@crm/shared/records";
 import { shortDate } from "@crm/shared/time";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
@@ -10,7 +10,9 @@ import { Button } from "@/components/ui/button";
 import { Avatar, EmptyState, Panel } from "@/components/ui/display";
 import { Select } from "@/components/ui/field";
 import { Segmented } from "@/components/ui/segmented";
+import { ListedFields } from "@/features/tasks/bits";
 import { isManager, useMe } from "@/lib/auth";
+import { useNames, useOption, useSetup } from "@/lib/setup";
 import { cn } from "@/lib/utils";
 import { Bar, money, PriorityBadge, ProjectStatusBadge } from "./bits";
 import { type ProjectListItem, projectsListQuery } from "./queries";
@@ -59,7 +61,24 @@ export function ProjectsPage() {
   const { data } = useSuspenseQuery(projectsListQuery(search));
   const me = useMe();
   const [view, setView] = useStoredView();
-  const filtered = !!(data.typeFilter || data.clientFilter);
+  const config = useSetup("project");
+  const names = useNames("project");
+  const taskNames = useNames("task");
+  const type = findField(config, "projectType")!;
+  const filters = config.fields.filter(
+    (f) => f.inList && !f.hidden && !f.builtIn && (hasOptions(f.type) || f.type === "yes_no"),
+  );
+  const [where, setWhere] = useState<Record<string, string>>({});
+  const items = data.items.filter((p) =>
+    filters.every((f) => {
+      const want = where[f.key];
+      const has = p.custom[f.key];
+      if (!want) return true;
+      if (f.type === "yes_no") return has === (want === "yes");
+      return Array.isArray(has) ? has.includes(want) : has === want;
+    }),
+  );
+  const filtered = !!(data.typeFilter || data.clientFilter || Object.values(where).some(Boolean));
 
   const setFilter = (key: "type" | "client", value: string) =>
     navigate({ search: (prev) => ({ ...prev, [key]: value || undefined }), replace: true });
@@ -67,13 +86,13 @@ export function ProjectsPage() {
   return (
     <>
       <PageHeader
-        title="Projects"
+        title={names.Many}
         subtitle="Delivery work, deadlines and responsibilities in one place."
         actions={
           isManager(me) ? (
             <Button asChild>
               <Link to="/projects/new" search={{}}>
-                <Plus /> New project
+                <Plus /> New {names.one}
               </Link>
             </Button>
           ) : null
@@ -81,21 +100,50 @@ export function ProjectsPage() {
       />
 
       <div className="mb-5 grid grid-cols-[repeat(2,minmax(0,1fr))] gap-3 lg:grid-cols-[repeat(4,minmax(0,1fr))] sm:gap-4">
-        <Tile label="Active projects" value={data.summary.active} />
-        <Tile label="Past target date" value={data.summary.atRisk} tone="danger" />
-        <Tile label="Completed projects" value={data.summary.completed} />
-        <Tile label="Tasks visible to you" value={data.summary.tasks} />
+        <Tile label={`Active ${names.many}`} value={data.summary.active} />
+        <Tile
+          label={`Past ${findField(config, "targetDate")!.label.toLowerCase()}`}
+          value={data.summary.atRisk}
+          tone="danger"
+        />
+        <Tile label={`Completed ${names.many}`} value={data.summary.completed} />
+        <Tile label={`${taskNames.Many} visible to you`} value={data.summary.tasks} />
       </div>
 
       <div className="mb-4 flex min-w-0 flex-wrap items-center gap-2">
-        <Select
-          aria-label="Filter by project type"
-          className="w-full sm:w-48"
-          value={data.typeFilter}
-          onChange={(e) => setFilter("type", e.target.value)}
-          placeholder="All types"
-          options={[...new Set([...PROJECT_TYPES, ...data.types])]}
-        />
+        {!type.hidden && (
+          <Select
+            aria-label={`Filter by ${type.label}`}
+            className="w-full sm:w-48"
+            value={data.typeFilter}
+            onChange={(e) => setFilter("type", e.target.value)}
+            placeholder="All types"
+            options={[
+              ...offered(type.options, null),
+              ...data.types
+                .filter((t) => !type.options.some((o) => o.key === t && !o.off))
+                .map((t) => ({ value: t, label: optionLabel(type.options, t) })),
+            ]}
+          />
+        )}
+        {filters.map((f) => (
+          <Select
+            key={f.key}
+            aria-label={`Filter by ${f.label}`}
+            className="w-full sm:w-48"
+            value={where[f.key] ?? ""}
+            onChange={(e) => setWhere({ ...where, [f.key]: e.target.value })}
+            placeholder={`${f.label}: all`}
+            options={
+              f.type === "yes_no"
+                ? [
+                    { value: "yes", label: `${f.label}: yes` },
+                    { value: "no", label: `${f.label}: no` },
+                  ]
+                : offered(f.options, where[f.key])
+            }
+          />
+        ))}
         <Select
           aria-label="Filter by client"
           className="w-full sm:w-60"
@@ -103,7 +151,7 @@ export function ProjectsPage() {
           onChange={(e) => setFilter("client", e.target.value)}
           placeholder="All clients"
         >
-          <option value="internal">Internal projects</option>
+          <option value="internal">No client (internal)</option>
           {data.clients.map((c) => (
             <option key={c.id} value={String(c.id)}>
               {c.name}
@@ -111,7 +159,14 @@ export function ProjectsPage() {
           ))}
         </Select>
         {filtered && (
-          <Button variant="ghost" size="sm" onClick={() => navigate({ search: {}, replace: true })}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setWhere({});
+              navigate({ search: {}, replace: true });
+            }}
+          >
             <X /> Clear filters
           </Button>
         )}
@@ -141,15 +196,15 @@ export function ProjectsPage() {
         />
       </div>
 
-      {data.items.length === 0 ? (
+      {items.length === 0 ? (
         <Panel>
           <EmptyState
             icon={<FolderKanban />}
-            title={filtered ? "No projects match these filters." : "No projects are assigned to you yet."}
+            title={
+              filtered ? `No ${names.many} match these filters.` : `No ${names.many} are assigned to you yet.`
+            }
           >
-            {!filtered &&
-              isManager(me) &&
-              "Create one from a won lead or start an independent internal project."}
+            {!filtered && isManager(me) && "Create one from a lead you won, or start one on its own."}
           </EmptyState>
         </Panel>
       ) : view === "cards" ? (
@@ -157,14 +212,14 @@ export function ProjectsPage() {
           key={`${data.typeFilter}|${data.clientFilter}`}
           className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-[repeat(2,minmax(0,1fr))] sm:gap-4 xl:grid-cols-[repeat(3,minmax(0,1fr))] 2xl:grid-cols-[repeat(4,minmax(0,1fr))]"
         >
-          {data.items.map((p) => (
+          {items.map((p) => (
             <StaggerItem key={p.id} className="min-w-0">
               <ProjectCard p={p} />
             </StaggerItem>
           ))}
         </Stagger>
       ) : (
-        <DetailsView items={data.items} />
+        <DetailsView items={items} />
       )}
     </>
   );
@@ -182,6 +237,8 @@ function TargetDate({ p }: { p: ProjectListItem }) {
 }
 
 function ProjectCard({ p }: { p: ProjectListItem }) {
+  const typeOf = useOption("project", "projectType");
+  const taskNames = useNames("task");
   return (
     <Link
       to="/projects/$id"
@@ -196,17 +253,18 @@ function ProjectCard({ p }: { p: ProjectListItem }) {
         <h2 className="break-words text-[16px] font-bold leading-snug">{p.name}</h2>
         <p className="mt-0.5 flex min-w-0 flex-wrap gap-x-2 text-[13px] text-soft">
           <span className="truncate">{p.companyName ?? "Internal"}</span>
-          {p.projectType && <span className="text-faint">· {p.projectType}</span>}
+          {p.projectType && <span className="text-faint">· {typeOf(p.projectType)}</span>}
         </p>
+        <ListedFields type="project" custom={p.custom} className="mt-1" />
       </div>
       <div className="mt-auto grid gap-1.5">
         <Bar
           fraction={p.taskCount ? p.completedTaskCount / p.taskCount : 0}
-          label={`${p.progress}% of tasks complete`}
+          label={`${p.progress}% of ${taskNames.many} done`}
         />
         <div className="flex items-center justify-between gap-2 text-[12.5px] text-soft">
           <span className="tabular">
-            {p.completedTaskCount}/{p.taskCount} tasks
+            {p.completedTaskCount}/{p.taskCount} {taskNames.many}
           </span>
           <TargetDate p={p} />
         </div>
@@ -224,6 +282,12 @@ function ProjectCard({ p }: { p: ProjectListItem }) {
 }
 
 function DetailsView({ items }: { items: ProjectListItem[] }) {
+  const config = useSetup("project");
+  const names = useNames("project");
+  const taskNames = useNames("task");
+  const typeOf = useOption("project", "projectType");
+  const shows = (key: string) => isShown(config, key);
+  const label = (key: string) => findField(config, key)!.label;
   return (
     <>
       {/* Phones: stacked cards */}
@@ -240,12 +304,12 @@ function DetailsView({ items }: { items: ProjectListItem[] }) {
                 <ProjectStatusBadge status={p.status} className="shrink-0" />
               </div>
               <div className="text-[13px] text-soft">
-                {p.companyName ?? "Internal"} {p.projectType && `· ${p.projectType}`}
+                {p.companyName ?? "Internal"} {p.projectType && `· ${typeOf(p.projectType)}`}
               </div>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-soft">
                 <span>{p.managerName ?? "Unassigned"}</span>
                 <span className="tabular">
-                  {p.completedTaskCount}/{p.taskCount} tasks
+                  {p.completedTaskCount}/{p.taskCount} {taskNames.many}
                 </span>
                 <TargetDate p={p} />
               </div>
@@ -255,19 +319,19 @@ function DetailsView({ items }: { items: ProjectListItem[] }) {
       </ul>
       {/* Tablet and up: a table */}
       <Panel className="hidden overflow-x-auto sm:block">
-        <table className="w-full min-w-[860px] text-left text-[13.5px]" aria-label="Projects">
+        <table className="w-full min-w-[860px] text-left text-[13.5px]" aria-label={names.Many}>
           <thead className="border-b border-line text-[12px] font-semibold text-faint">
             <tr>
               {[
-                "Project / client",
-                "Type",
+                `${names.One} / client`,
+                ...(shows("projectType") ? [label("projectType")] : []),
                 "Owner",
                 "Status",
-                "Priority",
-                "Start date",
-                "Target date",
-                "Budget",
-                "Tasks done",
+                ...(shows("priority") ? [label("priority")] : []),
+                ...(shows("startDate") ? [label("startDate")] : []),
+                label("targetDate"),
+                ...(shows("budget") ? [label("budget")] : []),
+                `${taskNames.Many} done`,
               ].map((h) => (
                 <th key={h} scope="col" className="px-3 py-2.5 first:pl-4 last:pr-4">
                   {h}
@@ -289,8 +353,13 @@ function DetailsView({ items }: { items: ProjectListItem[] }) {
                   <span className="block truncate text-[12.5px] text-soft">
                     {p.companyName ?? "Internal"}
                   </span>
+                  <ListedFields type="project" custom={p.custom} />
                 </th>
-                <td className="px-3 py-2.5">{p.projectType ?? <span className="text-faint">—</span>}</td>
+                {shows("projectType") && (
+                  <td className="px-3 py-2.5">
+                    {typeOf(p.projectType) || <span className="text-faint">—</span>}
+                  </td>
+                )}
                 <td className="px-3 py-2.5">
                   <span className="inline-flex min-w-0 items-center gap-2">
                     <Avatar name={p.managerName} id={p.projectManagerId} size="xs" />
@@ -300,18 +369,24 @@ function DetailsView({ items }: { items: ProjectListItem[] }) {
                 <td className="px-3 py-2.5">
                   <ProjectStatusBadge status={p.status} />
                 </td>
-                <td className="px-3 py-2.5">
-                  <PriorityBadge priority={p.priority} />
-                </td>
-                <td className="tabular whitespace-nowrap px-3 py-2.5">
-                  {p.startDate ? shortDate(p.startDate) : <span className="text-faint">—</span>}
-                </td>
+                {shows("priority") && (
+                  <td className="px-3 py-2.5">
+                    <PriorityBadge priority={p.priority} />
+                  </td>
+                )}
+                {shows("startDate") && (
+                  <td className="tabular whitespace-nowrap px-3 py-2.5">
+                    {p.startDate ? shortDate(p.startDate) : <span className="text-faint">—</span>}
+                  </td>
+                )}
                 <td className="tabular whitespace-nowrap px-3 py-2.5">
                   <TargetDate p={p} />
                 </td>
-                <td className="tabular whitespace-nowrap px-3 py-2.5">
-                  {p.budget !== null ? money.format(p.budget) : <span className="text-faint">—</span>}
-                </td>
+                {shows("budget") && (
+                  <td className="tabular whitespace-nowrap px-3 py-2.5">
+                    {p.budget !== null ? money.format(p.budget) : <span className="text-faint">—</span>}
+                  </td>
+                )}
                 <td className="tabular whitespace-nowrap px-3 py-2.5 pr-4">
                   <div className="grid w-24 gap-1">
                     <span>

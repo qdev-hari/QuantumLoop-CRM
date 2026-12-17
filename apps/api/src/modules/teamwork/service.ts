@@ -264,7 +264,7 @@ export async function statusProjects(viewer: Viewer) {
   return db
     .select({ id: projects.id, name: projects.name })
     .from(projects)
-    .where(and(visibleProjects(viewer), sql`${projects.status} NOT IN ('Completed', 'Cancelled')`))
+    .where(and(visibleProjects(viewer), isNull(projects.closedAs)))
     .orderBy(asc(projects.name));
 }
 

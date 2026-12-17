@@ -1,4 +1,4 @@
-import { isClosedTask } from "@crm/shared/enums";
+import { isFinished } from "@crm/shared/records";
 import { dueView } from "@crm/shared/time";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -7,18 +7,20 @@ import { Button } from "@/components/ui/button";
 import { Badge, Panel, PanelHeader, Skeleton } from "@/components/ui/display";
 import { tasksQuery } from "@/features/tasks/api";
 import { useMe } from "@/lib/auth";
+import { useNames } from "@/lib/setup";
 
 /** Open tasks given to this person, soonest first. */
 export function MyTasksWidget() {
   const me = useMe();
   const { data } = useQuery(tasksQuery);
+  const names = useNames("task");
   const mine = (data?.items ?? [])
-    .filter((t) => !isClosedTask(t.status) && t.assignees.some((a) => a.id === me.id))
+    .filter((t) => !isFinished(t) && t.assignees.some((a) => a.id === me.id))
     .sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999"));
   return (
     <Panel>
       <PanelHeader
-        title="My tasks"
+        title={`My ${names.many}`}
         description={data && `${mine.length} open`}
         actions={
           <Button asChild variant="ghost" size="sm">

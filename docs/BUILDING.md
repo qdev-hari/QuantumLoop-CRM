@@ -62,6 +62,11 @@ A company can rename, require and hide built-in fields, add its own, and set its
 - A new built-in field goes in `LEAD_BUILT_INS`. Companies that already saved a setup get it hidden.
 - Another kind of record (Cases) joins by adding it to `RECORD_TYPES`, its built-ins and its table in
   `modules/customize/service.ts`; it needs `stage` and `custom` columns.
+- Five kinds of record have a setup: lead, case, task, project and company (`RECORD_INFO` in
+  `shared/records.ts`). To make something new built in, add it to that kind's `*_BUILT_INS`; `later` means it
+  can't be required, `typed` that people may type an option of their own.
+- Screens take names, labels and options from `useSetup`, `useNames` and `useOption`, never from a constant.
+- A company made along the way (a lead, an import) starts in `newCompanyStatus()`.
 
 ## Recovery cases
 
@@ -100,7 +105,10 @@ cases as it does for leads.
 - A task belongs to a project or to a case, never both. An open task opens its case to whoever has it
   (`givenTo` in `cases/policy.ts`), so giving one to someone else takes `cases.manage`.
 - Notifications name a task on a case by the case's number only. They show on lock screens.
-- "Open" means not in `CLOSED_TASKS` (`openTasks()` in SQL, `isClosedTask()` elsewhere), not `<> 'Complete'`.
+- Companies name their own task and project statuses, so code never compares a status. What it means is kept
+  beside it in `closed_as` (`won`, `lost`, `stopped`, or null while open): `openTasks` in SQL, `isFinished()`
+  elsewhere. Write both together with `closedAs(config, status)`; `syncClosed` puts them right after a setup
+  change or an import.
 - On the web, `useSetStatus`, `useSetDates` and `useUpdateTask` ask for the reason themselves.
 
 ## Starting, supporting and deleting a company

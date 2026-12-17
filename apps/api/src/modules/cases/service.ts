@@ -1,6 +1,5 @@
 // Recovery cases: creating, editing, assigning, moving between stages and closing.
 import { seesOthers } from "@crm/shared/access";
-import { CLOSED_TASKS } from "@crm/shared/enums";
 import {
   BORROWER_FIELDS,
   type CustomValues,
@@ -19,11 +18,12 @@ import {
   optionLabel,
   type RecordConfig,
   showValue,
+  stageFor,
   stageLabel,
   type VisitRules,
 } from "@crm/shared/records";
 import { isIsoDate, longDate, todayIst } from "@crm/shared/time";
-import { and, eq, notInArray, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { db, type Tx } from "../../db/client";
 import {
   borrowers,
@@ -44,7 +44,7 @@ import { badRequest, conflict } from "../../lib/errors";
 import { broadcast } from "../../lib/realtime";
 import { sameText } from "../../lib/sqlx";
 import { afterCommit, transaction } from "../../lib/tx";
-import { caseConfig, cleanBuiltIn, cleanCustom } from "../customize/service";
+import { caseConfig, cleanBuiltIn, cleanCustom, taskConfig } from "../customize/service";
 import { tieFiles } from "../files/service";
 import { notify } from "../notifications/service";
 import {
@@ -404,7 +404,7 @@ export async function assign(
         ),
       );
     const theirs = sql`${workTaskAssignees.userId} = ${before} AND ${workTaskAssignees.taskId} IN (
-      SELECT t.id FROM ${workTasks} t WHERE t.case_id = ${row.id} AND t.status NOT IN ('Complete', 'Unsuccessful', 'Cancelled'))`;
+      SELECT t.id FROM ${workTasks} t WHERE t.case_id = ${row.id} AND t.closed_as IS NULL)`;
     await tx
       .insert(workTaskAssignees)
       .select(
@@ -514,8 +514,13 @@ export async function moveCase(
         .where(and(eq(caseFollowups.caseId, id), eq(caseFollowups.status, "open")));
       await tx
         .update(workTasks)
-        .set({ status: "Cancelled", closeReason: "The case was finished", completedAt: new Date() })
-        .where(and(eq(workTasks.caseId, id), notInArray(workTasks.status, [...CLOSED_TASKS])));
+        .set({
+          status: stageFor(await taskConfig(tx), "stopped"),
+          closedAs: "stopped",
+          closeReason: "The case was finished",
+          completedAt: new Date(),
+        })
+        .where(and(eq(workTasks.caseId, id), isNull(workTasks.closedAs)));
     } else if (was && !note) throw badRequest("Say why it is being reopened.", { note: "Say why." });
 
     await tx

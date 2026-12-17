@@ -3,7 +3,7 @@
 
 import { closedStages, stagesOf } from "@crm/shared/records";
 import { addDays, istToDate, monthStartIst, todayIst } from "@crm/shared/time";
-import { and, eq, notInArray, type SQL, sql } from "drizzle-orm";
+import { and, eq, isNull, notInArray, type SQL, sql } from "drizzle-orm";
 import { db } from "../../db/client";
 import {
   callLogs,
@@ -203,14 +203,14 @@ async function attendanceFigures({ me, day, f }: Context): Promise<Figures> {
 
 async function taskFigures({ me, day, f }: Context): Promise<Figures> {
   const scope = both(await seenIn(me, "tasks"), f.people);
-  const open = openTasks(workTasks.status);
+  const open = openTasks;
   const [r] = await db
     .select({
       due: when(sql`${open} AND ${workTasks.dueDate} = ${day}`),
       late: when(sql`${open} AND ${workTasks.dueDate} < ${day}`),
       open: when(open),
       done: when(
-        sql`${workTasks.status} = 'Complete' AND ${istDate(workTasks.completedAt)} BETWEEN ${addDays(day, -6)} AND ${day}`,
+        sql`${workTasks.closedAs} = 'won' AND ${istDate(workTasks.completedAt)} BETWEEN ${addDays(day, -6)} AND ${day}`,
       ),
     })
     .from(workTasks)
@@ -235,7 +235,7 @@ async function projectFigures({ me }: Context): Promise<Figures> {
   const [r] = await db
     .select({ active: countInt(), late: when(sql`${projects.targetDate} < ${todayIst()}`) })
     .from(projects)
-    .where(and(visibleProjects(me), sql`${projects.status} NOT IN ('Completed', 'Cancelled')`));
+    .where(and(visibleProjects(me), isNull(projects.closedAs)));
   return { projects_active: { value: r!.active }, projects_late: { value: r!.late, tone: "bad" } };
 }
 

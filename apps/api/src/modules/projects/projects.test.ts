@@ -13,7 +13,7 @@ import {
   workTasks,
   workTaskTime,
 } from "../../db/schema";
-import { client, makeUser, resetDb, type TestUser } from "../../test/helpers";
+import { client, endedAs, makeUser, resetDb, type TestUser } from "../../test/helpers";
 
 beforeEach(resetDb);
 
@@ -32,6 +32,7 @@ async function makeProject(
       projectManagerId: ownerId,
       status: "Planning",
       priority: "Medium",
+      closedAs: endedAs(fields.status),
       ...fields,
     })
     .returning();
@@ -48,7 +49,13 @@ async function makeTask(
   counter += 1;
   const [row] = await db
     .insert(workTasks)
-    .values({ title: `Task ${counter}`, status: "To Do", createdBy: creatorId, ...fields })
+    .values({
+      title: `Task ${counter}`,
+      status: "To Do",
+      closedAs: endedAs(fields.status),
+      createdBy: creatorId,
+      ...fields,
+    })
     .returning();
   for (const userId of assignees) await db.insert(workTaskAssignees).values({ taskId: row!.id, userId });
   return row!;
@@ -95,7 +102,7 @@ describe("projects (Flask tests 5-8)", () => {
       form(manager, { name: "Typeless", projectType: "" }),
     );
     expect(typeless.status).toBe(400);
-    expect((await typeless.json()).error.message).toBe("Choose a project type.");
+    expect((await typeless.json()).error.message).toBe("Project type is required.");
 
     const made = await client(manager).json(
       "POST",
@@ -322,8 +329,8 @@ describe("time and billing, list filters (Flask test 13)", () => {
     const d = await makeProject(m.id, [], { name: "Doing", status: "In Progress", targetDate: "2999-01-01" });
     const e = await makeProject(m.id, [], { name: "Hold", status: "On Hold" });
     const list = await client(m).json("GET", "/api/projects");
-    expect(list.items.map((p: { id: number }) => p.id)).toEqual([d.id, b.id, c.id, e.id, a.id]);
-    expect(list.summary).toEqual({ active: 3, atRisk: 1, completed: 1, tasks: 0 });
+    expect(list.items.map((p: { id: number }) => p.id)).toEqual([b.id, d.id, e.id, c.id, a.id]);
+    expect(list.summary).toEqual({ active: 4, atRisk: 1, completed: 1, tasks: 0 });
   });
 });
 
@@ -558,6 +565,7 @@ describe("client report PDF (Flask tests 29-30)", () => {
       parentId,
       title: `T${id}`,
       status: "To Do",
+      closedAs: null,
       startDate,
       dueDate,
       estimateMinutes: null,

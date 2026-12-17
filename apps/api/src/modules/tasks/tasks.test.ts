@@ -19,7 +19,7 @@ import {
   workTaskTime,
 } from "../../db/schema";
 import { storage } from "../../lib/storage";
-import { client, makeUser, resetDb, type TestUser } from "../../test/helpers";
+import { client, endedAs, makeUser, resetDb, type TestUser } from "../../test/helpers";
 import { checkDueTasks, resetDueCheck } from "../notifications/service";
 import { fileKey, fileTaskFiles, refileProjectTaskFiles } from "./files";
 import {
@@ -64,7 +64,13 @@ async function makeTask(
 ) {
   const [t] = await db
     .insert(workTasks)
-    .values({ title: "Task", status: "To Do", createdBy: creator.id, ...fields })
+    .values({
+      title: "Task",
+      status: "To Do",
+      closedAs: endedAs(fields.status),
+      createdBy: creator.id,
+      ...fields,
+    })
     .returning();
   for (const u of assignees) await db.insert(workTaskAssignees).values({ taskId: t!.id, userId: u.id });
   return t!.id;
@@ -419,6 +425,7 @@ type T = Parameters<typeof ganttLayout>[0][number];
 const g = (id: number, f: Partial<T> = {}): T => ({
   id,
   status: "To Do",
+  closedAs: null,
   startDate: null,
   dueDate: null,
   startTime: null,
@@ -610,7 +617,7 @@ describe("Gantt layout (Flask tests 14-19)", () => {
   });
 
   test("closed tasks are hidden when asked", () => {
-    const top = [g(1, { status: "Complete", dueDate: today }), g(2, { dueDate: today })];
+    const top = [g(1, { status: "Complete", closedAs: "won", dueDate: today }), g(2, { dueDate: today })];
     const layout = ganttLayout(top, { scale: "month", showClosed: false, group: false, today, nowMs });
     expect(layout.rows.map((r) => (r.kind === "task" ? r.task.id : 0))).toEqual([2]);
   });

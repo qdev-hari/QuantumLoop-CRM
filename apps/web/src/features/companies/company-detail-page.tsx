@@ -1,9 +1,9 @@
+import { firstStage, isShown } from "@crm/shared/records";
 import { shortDate } from "@crm/shared/time";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import {
   ChevronLeft,
-  ExternalLink,
   FileText,
   FolderKanban,
   History,
@@ -21,18 +21,19 @@ import { Button } from "@/components/ui/button";
 import { confirmAction } from "@/components/ui/confirm";
 import { Badge, EmptyState, Facts, Panel, PanelHeader, Skeleton, StageBadge } from "@/components/ui/display";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
+import { RecordDetails } from "@/features/customize/record-fields";
 import { TimelineEntry } from "@/features/leads/lead-detail-panels";
 import { CompanyRenewals } from "@/features/renewals/company-renewals";
 import { api, call } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { useOptimistic } from "@/lib/query";
-import { useLeadNames } from "@/lib/setup";
+import { useLeadNames, useNames, useOption, useSetup } from "@/lib/setup";
 import { formatMoney } from "@/lib/utils";
 import { CompanyInitials } from "./companies-page";
 import { CompanyFormDialog } from "./company-form";
 import { ContactDialog } from "./contact-dialog";
 import { ContactsList } from "./contacts-list";
-import { companyQuery, STATUS_TONES } from "./queries";
+import { companyQuery } from "./queries";
 
 export function CompanyDetailPage() {
   const { id } = useParams({ from: "/_app/contacts/companies/$id" });
@@ -43,7 +44,11 @@ export function CompanyDetailPage() {
   const [editing, setEditing] = useState(false);
   const [addingContact, setAddingContact] = useState(false);
   const { company } = data;
-  const status = company.status || "Prospect";
+  const config = useSetup("company");
+  const own = useNames("company");
+  const projectNames = useNames("project");
+  const projectType = useOption("project", "projectType");
+  const status = company.status || firstStage(config);
   const names = useLeadNames();
   const manager = me.role === "manager";
 
@@ -57,8 +62,8 @@ export function CompanyDetailPage() {
   const del = async () => {
     const ok = await confirmAction({
       title: `Delete ${company.name}?`,
-      description: `This deletes the company and its ${data.contacts.length === 1 ? "contact" : `${data.contacts.length} contacts`}. Leads, visits, projects and invoices keep existing without a company. This cannot be undone.`,
-      confirmLabel: "Delete company",
+      description: `This deletes the ${own.one} and its ${data.contacts.length === 1 ? "contact" : `${data.contacts.length} contacts`}. ${names.Many}, visits, ${projectNames.many} and invoices keep existing without it. This cannot be undone.`,
+      confirmLabel: `Delete ${own.one}`,
       danger: true,
     });
     if (ok) remove.mutate();
@@ -75,7 +80,7 @@ export function CompanyDetailPage() {
             to="/contacts"
             className="inline-flex items-center gap-1 text-[13px] font-semibold text-soft hover:text-ink"
           >
-            <ChevronLeft className="size-4" /> Companies
+            <ChevronLeft className="size-4" /> {own.Many}
           </Link>
         }
         title={
@@ -86,8 +91,8 @@ export function CompanyDetailPage() {
         }
         subtitle={
           <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
-            <Badge tone={STATUS_TONES[status] ?? "neutral"}>{status}</Badge>
-            <span>{company.industry || "No industry set"}</span>
+            <StageBadge type="company" stage={status} />
+            {isShown(config, "industry") && company.industry && <span>{company.industry}</span>}
             {company.city && <span>· {company.city}</span>}
           </span>
         }
@@ -114,7 +119,7 @@ export function CompanyDetailPage() {
               </MenuTrigger>
               <MenuContent>
                 <MenuItem danger onSelect={del}>
-                  <Trash2 /> Delete company
+                  <Trash2 /> Delete {own.one}
                 </MenuItem>
               </MenuContent>
             </Menu>
@@ -129,7 +134,7 @@ export function CompanyDetailPage() {
           {manager ? (
             <Fact label="Invoices">{data.invoices.length}</Fact>
           ) : (
-            <Fact label="Projects">{data.projects.length}</Fact>
+            <Fact label={projectNames.Many}>{data.projects.length}</Fact>
           )}
           <Fact label="Phone">
             {company.phone ? (
@@ -175,7 +180,11 @@ export function CompanyDetailPage() {
           <Panel>
             <PanelHeader title={names.Many} actions={<Badge>{data.leads.length}</Badge>} />
             {data.leads.length === 0 ? (
-              <EmptyState icon={<UserRound />} title="No leads yet for this company" className="py-8" />
+              <EmptyState
+                icon={<UserRound />}
+                title={`No ${names.many} yet for this ${own.one}`}
+                className="py-8"
+              />
             ) : (
               <ul className="divide-y divide-line">
                 {data.leads.map((l) => (
@@ -201,11 +210,11 @@ export function CompanyDetailPage() {
           </Panel>
 
           <Panel>
-            <PanelHeader title="Projects" actions={<Badge>{data.projects.length}</Badge>} />
+            <PanelHeader title={projectNames.Many} actions={<Badge>{data.projects.length}</Badge>} />
             {data.projects.length === 0 ? (
               <EmptyState
                 icon={<FolderKanban />}
-                title={`No projects for this company${manager ? "" : " that you are part of"}`}
+                title={`No ${projectNames.many} for this ${own.one}${manager ? "" : " that you are part of"}`}
                 className="py-8"
               />
             ) : (
@@ -218,8 +227,10 @@ export function CompanyDetailPage() {
                       className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 transition-colors hover:bg-panel-tint"
                     >
                       <span className="min-w-0 flex-1 basis-40 truncate font-semibold">{p.name}</span>
-                      {p.projectType && <span className="text-[13px] text-soft">{p.projectType}</span>}
-                      <Badge>{p.status}</Badge>
+                      {p.projectType && (
+                        <span className="text-[13px] text-soft">{projectType(p.projectType)}</span>
+                      )}
+                      <StageBadge type="project" stage={p.status} />
                       <span className="tabular w-20 text-right text-[12.5px] text-faint">
                         {p.targetDate ? shortDate(p.targetDate) : "—"}
                       </span>
@@ -244,7 +255,11 @@ export function CompanyDetailPage() {
                 actions={<Badge>{data.invoices.length}</Badge>}
               />
               {data.invoices.length === 0 ? (
-                <EmptyState icon={<FileText />} title="No invoices yet for this company" className="py-8" />
+                <EmptyState
+                  icon={<FileText />}
+                  title={`No invoices yet for this ${own.one}`}
+                  className="py-8"
+                />
               ) : (
                 <ul className="divide-y divide-line">
                   {data.invoices.map((i) => {
@@ -259,7 +274,7 @@ export function CompanyDetailPage() {
                           <span className="min-w-0 flex-1 basis-32 truncate font-semibold tabular">
                             {i.invoiceNo}
                           </span>
-                          <span className="tabular text-[13px] text-soft">{shortDate(i.invoiceDate)}</span>
+                          <span className="tabular text-[13px] text-soft">{i.invoiceDate}</span>
                           <span className="tabular w-28 text-right font-semibold">
                             {formatMoney(Number(i.totalAmount ?? 0))}
                           </span>
@@ -278,11 +293,7 @@ export function CompanyDetailPage() {
           <Panel>
             <PanelHeader title="Activity" description="Last 50 changes" />
             {data.activity.length === 0 ? (
-              <EmptyState
-                icon={<History />}
-                title="No activity logged for this company yet"
-                className="py-8"
-              />
+              <EmptyState icon={<History />} title="No activity logged yet" className="py-8" />
             ) : (
               <ol className="grid gap-4 p-4">
                 {data.activity.map((a) => (
@@ -298,7 +309,7 @@ export function CompanyDetailPage() {
         <div className="grid content-start gap-4">
           <Panel className="lg:sticky lg:top-20">
             <PanelHeader
-              title="Company details"
+              title={`${own.One} details`}
               actions={
                 <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
                   <Pencil /> Edit
@@ -306,104 +317,8 @@ export function CompanyDetailPage() {
               }
             />
             <div className="grid gap-5 p-4">
-              <Facts
-                className="sm:grid-cols-[repeat(2,minmax(0,1fr))] lg:grid-cols-[minmax(0,1fr)] 2xl:grid-cols-[repeat(2,minmax(0,1fr))]"
-                items={[
-                  ["Phone", company.phone],
-                  ["Alternate phone", company.alternatePhone],
-                  ["Email", company.email],
-                  ["Website", company.website],
-                  [
-                    "Google Business Profile",
-                    company.gbpLink ? (
-                      <a
-                        key="gbp"
-                        href={company.gbpLink}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-link hover:underline"
-                      >
-                        Open profile <ExternalLink className="size-3.5" aria-hidden />
-                      </a>
-                    ) : (
-                      ""
-                    ),
-                  ],
-                  ["Account owner", company.ownerName ?? "Unassigned"],
-                ]}
-              />
-              <Sub title="Address">
-                <Facts
-                  className="sm:grid-cols-[repeat(2,minmax(0,1fr))] lg:grid-cols-[minmax(0,1fr)] 2xl:grid-cols-[repeat(2,minmax(0,1fr))]"
-                  items={[
-                    [
-                      "Address",
-                      company.address ? (
-                        <span key="addr" className="whitespace-pre-wrap">
-                          {company.address}
-                        </span>
-                      ) : (
-                        ""
-                      ),
-                    ],
-                    ["City / State", [company.city, company.state].filter(Boolean).join(", ")],
-                    ["Pincode", company.pincode],
-                    ["Country", company.country],
-                  ]}
-                />
-              </Sub>
-              <Sub title="Billing and tax">
-                <Facts
-                  className="sm:grid-cols-[repeat(2,minmax(0,1fr))] lg:grid-cols-[minmax(0,1fr)] 2xl:grid-cols-[repeat(2,minmax(0,1fr))]"
-                  items={[
-                    [
-                      "Billing address",
-                      company.billingAddress ? (
-                        <span key="bill" className="whitespace-pre-wrap">
-                          {company.billingAddress}
-                        </span>
-                      ) : (
-                        ""
-                      ),
-                    ],
-                    [
-                      "GSTIN",
-                      company.gstin ? (
-                        <span key="gstin" className="tabular">
-                          {company.gstin}
-                        </span>
-                      ) : (
-                        ""
-                      ),
-                    ],
-                    [
-                      "PAN",
-                      company.pan ? (
-                        <span key="pan" className="tabular">
-                          {company.pan}
-                        </span>
-                      ) : (
-                        ""
-                      ),
-                    ],
-                    [
-                      "CIN",
-                      company.cin ? (
-                        <span key="cin" className="tabular">
-                          {company.cin}
-                        </span>
-                      ) : (
-                        ""
-                      ),
-                    ],
-                  ]}
-                />
-              </Sub>
-              {company.notes && (
-                <Sub title="Notes">
-                  <p className="whitespace-pre-wrap break-words text-[13.5px]">{company.notes}</p>
-                </Sub>
-              )}
+              <Facts items={[["Account owner", company.ownerName ?? "Unassigned"]]} />
+              <RecordDetails type="company" config={config} record={company} />
             </div>
           </Panel>
         </div>
@@ -427,15 +342,6 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
       <p className="text-[12px] font-semibold text-faint">{label}</p>
       <div className="tabular mt-1 min-w-0 truncate text-[14px]">{children}</div>
     </div>
-  );
-}
-
-function Sub({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="grid gap-2.5 border-t border-line pt-4">
-      <h3 className="text-[12px] font-bold uppercase tracking-wide text-faint">{title}</h3>
-      {children}
-    </section>
   );
 }
 

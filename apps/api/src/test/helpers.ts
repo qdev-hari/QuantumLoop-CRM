@@ -87,3 +87,9 @@ export async function setupTest() {
   await resetDb();
   return { user: makeUser, as: client, anon: client() };
 }
+
+/** How a record in one of the standard statuses has ended, for rows tests write straight to the database. */
+export const endedAs = (status: string | null | undefined) =>
+  (({ Complete: "won", Completed: "won", Unsuccessful: "lost", Cancelled: "stopped" }) as const)[
+    status as "Complete"
+  ] ?? null;

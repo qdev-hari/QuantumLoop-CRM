@@ -3,12 +3,11 @@
 // A task is "controlled" when it is linked to a case, or when the company switched strict task rules on.
 // Moving, reassigning, cancelling or reopening one is for whoever looks after it, with a reason that stays
 // in its history. Any other task is as free as it always was.
-import { CLOSED_TASKS, isClosedTask } from "@crm/shared/enums";
-import { caseNumber } from "@crm/shared/records";
+import { type ClosedAs, caseNumber } from "@crm/shared/records";
 import { longDate } from "@crm/shared/time";
-import { and, eq, inArray, notInArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { db, type Tx } from "../../db/client";
-import { taskSettings, users, workTaskAssignees, type workTasks } from "../../db/schema";
+import { taskSettings, users, workTaskAssignees, workTasks } from "../../db/schema";
 import { logActivity, logTaskEvent } from "../../lib/audit";
 import type { CurrentUser } from "../../lib/context";
 import { badRequest, forbidden } from "../../lib/errors";
@@ -162,7 +161,7 @@ export async function setAssignees(
     );
   for (const p of removed)
     await logTaskEvent(tx, me, task.id, `unassigned ${p.name}${reason ? `: ${reason}` : ""}`);
-  if (!isClosedTask(task.status))
+  if (!task.closedAs)
     await tellTask(
       tx,
       me,
@@ -233,19 +232,19 @@ export async function moveDates(
 }
 
 /** Whether this status may be set, and why not. */
-export function checkStatus(rules: TaskRules, from: string, to: string, reason: string) {
+export function checkStatus(rules: TaskRules, from: ClosedAs | null, to: ClosedAs | null, reason: string) {
   needPart(rules);
-  if (isClosedTask(from)) needManage(rules, "reopen or change it once it is finished");
-  if (to === "Cancelled") needManage(rules, "cancel it");
-  needReason(to === "Cancelled", reason, "Say why it is being cancelled.");
-  needReason(to === "Unsuccessful", reason, "Say why it could not be done.");
-  needReason(rules.controlled && isClosedTask(from) && !isClosedTask(to), reason, "Say why it is reopened.");
+  if (from) needManage(rules, "reopen or change it once it is finished");
+  if (to === "stopped") needManage(rules, "cancel it");
+  needReason(to === "stopped", reason, "Say why it is being cancelled.");
+  needReason(to === "lost", reason, "Say why it could not be done.");
+  needReason(rules.controlled && from !== null && !to, reason, "Say why it is reopened.");
 }
 
-const STATUS_EVENTS: Record<string, [event: string, title: string]> = {
-  Complete: ["Task Completed", "A task was completed"],
-  Unsuccessful: ["Task Unsuccessful", "A task could not be done"],
-  Cancelled: ["Task Cancelled", "A task was cancelled"],
+const STATUS_EVENTS: Record<ClosedAs, [event: string, title: string]> = {
+  won: ["Task Completed", "A task was completed"],
+  lost: ["Task Unsuccessful", "A task could not be done"],
+  stopped: ["Task Cancelled", "A task was cancelled"],
 };
 
 /** After a status was saved: the people it concerns, and the history. */
@@ -253,18 +252,20 @@ export async function tellStatus(
   tx: Tx,
   me: CurrentUser,
   task: TaskRow,
-  to: string,
+  to: { closedAs: ClosedAs | null; label: string; before: string },
   rules: TaskRules,
   reason: string,
 ) {
-  const reopened = isClosedTask(task.status) && !isClosedTask(to);
-  const known = reopened ? (["Task Reopened", "A task was reopened"] as const) : STATUS_EVENTS[to];
+  const reopened = task.closedAs !== null && !to.closedAs;
+  const known = reopened
+    ? (["Task Reopened", "A task was reopened"] as const)
+    : to.closedAs && STATUS_EVENTS[to.closedAs];
   if (!known) {
-    if (task.caseId) await noteTask(tx, me, task, "Task Updated", `${task.status} → ${to}`);
+    if (task.caseId) await noteTask(tx, me, task, "Task Updated", `${to.before} → ${to.label}`);
     return;
   }
   const [event, title] = known;
-  if (to === "Cancelled" || reopened || (rules.controlled && to !== "Complete"))
+  if (to.closedAs === "stopped" || reopened || (rules.controlled && to.closedAs !== "won"))
     await tellTask(
       tx,
       me,
@@ -274,11 +275,12 @@ export async function tellStatus(
       reason,
     );
   if (rules.controlled || reason)
-    await noteTask(tx, me, task, event, `${task.status} → ${to}`, {
-      before: { status: task.status },
-      after: { status: to },
+    await noteTask(tx, me, task, event, `${to.before} → ${to.label}`, {
+      before: { status: to.before },
+      after: { status: to.label },
       reason: reason || null,
     });
 }
 
-export const openTasks = (column: typeof workTasks.status) => notInArray(column, [...CLOSED_TASKS]);
+/** Tasks nobody has finished, given up or cancelled. */
+export const openTasks = isNull(workTasks.closedAs);

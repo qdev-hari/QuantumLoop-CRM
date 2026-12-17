@@ -4,16 +4,20 @@ import {
   builtIn,
   type CustomValues,
   cleanValue,
+  closedAs,
+  closedStages,
   customFields,
   defaultConfig,
   FIELD_TYPES,
   type FieldDef,
   type FieldType,
   type FileValue,
+  firstStage,
   hasOptions,
   isBlank,
   MAX_HIGHLIGHTS,
   type Option,
+  RECORD_INFO,
   type RecordConfig,
   type RecordType,
   STAGE_KINDS,
@@ -25,7 +29,7 @@ import {
 import { eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, type Tx } from "../../db/client";
-import { cases, leads, recordSettings, users } from "../../db/schema";
+import { cases, companies, leads, projects, recordSettings, users, workTasks } from "../../db/schema";
 import { changesIn, logActivity } from "../../lib/audit";
 import type { CurrentUser } from "../../lib/context";
 import { badRequest, conflict } from "../../lib/errors";
@@ -36,7 +40,13 @@ import { currentTenant } from "../../tenancy/context";
 import { fileValue } from "../files/service";
 
 /** The table each kind of record lives in. */
-const TABLES = { lead: leads, case: cases } as const;
+const TABLES = {
+  lead: { table: leads, stage: leads.stage },
+  case: { table: cases, stage: cases.stage },
+  task: { table: workTasks, stage: workTasks.status },
+  project: { table: projects, stage: projects.status },
+  company: { table: companies, stage: companies.status },
+} as const;
 
 export async function loadConfig(type: RecordType, reader: Tx = db) {
   const agency = currentTenant().isPrimary;
@@ -47,6 +57,11 @@ export async function loadConfig(type: RecordType, reader: Tx = db) {
 }
 export const leadConfig = async (reader: Tx = db) => (await loadConfig("lead", reader)).config;
 export const caseConfig = async (reader: Tx = db) => (await loadConfig("case", reader)).config;
+export const taskConfig = async (reader: Tx = db) => (await loadConfig("task", reader)).config;
+export const projectConfig = async (reader: Tx = db) => (await loadConfig("project", reader)).config;
+export const companyConfig = async (reader: Tx = db) => (await loadConfig("company", reader)).config;
+/** The status of a company made along the way, by adding a lead or importing a list. */
+export const newCompanyStatus = async (reader: Tx = db) => firstStage(await companyConfig(reader));
 
 // ---------- saving ----------
 
@@ -178,7 +193,7 @@ export function applyInput(type: RecordType, old: RecordConfig, input: ConfigInp
       type: f.type as FieldType,
       section,
       hint: f.hint,
-      required: f.required && !f.hidden,
+      required: f.required && !f.hidden && !(before?.builtIn && builtIn(type, f.key)?.later),
       hidden: f.hidden,
       inList: f.inList && !f.hidden,
       options: list,
@@ -208,6 +223,11 @@ export function applyInput(type: RecordType, old: RecordConfig, input: ConfigInp
   };
   if (input.stages[0]!.kind !== "open")
     throw badRequest("The first stage is where new records start, so it can't be a finished one.");
+  const info = RECORD_INFO[type];
+  for (const s of input.stages) if (!info.kinds[s.kind]) throw badRequest(`Choose what "${s.label}" means.`);
+  for (const kind of info.needs)
+    if (!input.stages.some((s) => s.kind === kind))
+      throw badRequest(`Keep at least one status that means "${info.kinds[kind]}". The app needs it.`);
   if (input.stages.filter((s) => s.highlight).length > MAX_HIGHLIGHTS)
     throw badRequest(`Show at most ${MAX_HIGHLIGHTS} stages on the dashboard.`);
   const stages = input.stages.map((s) => ({
@@ -270,12 +290,27 @@ function describe(old: RecordConfig, now: RecordConfig) {
   });
 }
 
+/** Keeps `closed_as` in step when a status comes to mean something else. Also used after an import. */
+export async function syncClosed(tx: Tx, type: RecordType, config: RecordConfig) {
+  if (type !== "task" && type !== "project") return;
+  const { table, stage } = TABLES[type];
+  const cases = closedStages(config).map((k) => sql`WHEN ${k}::text THEN ${closedAs(config, k)}::text`);
+  const now = cases.length ? sql`(CASE ${stage} ${sql.join(cases, sql` `)} END)` : sql`NULL::text`;
+  const when =
+    type === "task"
+      ? sql`, completed_at = CASE WHEN ${now} IS NULL THEN NULL ELSE coalesce(completed_at, updated_at) END`
+      : sql``;
+  await tx.execute(
+    sql`UPDATE ${table} SET closed_as = ${now}${when} WHERE closed_as IS DISTINCT FROM ${now}`,
+  );
+}
+
 export async function saveConfig(
   me: CurrentUser,
   type: RecordType,
   body: { version: number; config: ConfigInput; moves: Record<string, string>; erase: string[] },
 ) {
-  const table = TABLES[type];
+  const { table, stage: column } = TABLES[type];
   return transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('record-settings'))`);
     const { version, config: old } = await loadConfig(type, tx);
@@ -286,15 +321,15 @@ export async function saveConfig(
     // Records in a stage that is going away must be sent somewhere first.
     const inUse = removedStages.length
       ? await tx
-          .select({ stage: table.stage, n: countInt() })
+          .select({ stage: sql<string>`${column}`, n: countInt() })
           .from(table)
           .where(
             inArray(
-              table.stage,
+              column,
               removedStages.map((s) => s.key),
             ),
           )
-          .groupBy(table.stage)
+          .groupBy(column)
       : [];
     const homeless = inUse.filter((r) => !body.moves[r.stage]);
     // Deleting a field erases what was typed into it, so that is agreed to field by field.
@@ -318,13 +353,21 @@ export async function saveConfig(
       const target = config.stages.find((s) => s.key === to)!;
       if (target.kind === "lost")
         throw badRequest(`Records can't all be moved to ${target.label}: each needs its own reason.`);
-      await tx.update(table).set({ stage: to }).where(eq(table.stage, r.stage));
+      // Finishing a task or project tells people and may start the next one, so it is never a side effect.
+      const was = removedStages.find((s) => s.key === r.stage)!;
+      if (RECORD_INFO[type].needs.length && (was.kind === "open") !== (target.kind === "open"))
+        throw badRequest(
+          `${was.label} and ${target.label} mean different things. Choose one that is ${was.kind === "open" ? "not finished" : "also finished"}.`,
+        );
+      await tx.execute(
+        sql`UPDATE ${table} SET ${sql.identifier(column.name)} = ${to} WHERE ${column} = ${r.stage}`,
+      );
     }
     for (const f of removedFields)
-      await tx
-        .update(table)
-        .set({ custom: sql`${table.custom} - ${f.key}::text` })
-        .where(sql`${table.custom} ? ${f.key}`);
+      await tx.execute(
+        sql`UPDATE ${table} SET custom = ${table.custom} - ${f.key}::text WHERE ${table.custom} ? ${f.key}`,
+      );
+    await syncClosed(tx, type, config);
 
     const values = { config, version: version + 1, updatedAt: new Date(), updatedBy: me.id };
     await tx
@@ -340,7 +383,21 @@ export async function saveConfig(
       await logActivity(tx, me, "Setup Changed", type, null, config.names.many, notes.join("; "), changes);
     }
     afterCommit(() =>
-      broadcast({ type: "invalidate", keys: ["customize", "leads", "lead", "cases", "dashboard"] }),
+      broadcast({
+        type: "invalidate",
+        keys: [
+          "customize",
+          "leads",
+          "lead",
+          "cases",
+          "tasks",
+          "task",
+          "projects",
+          "companies",
+          "company",
+          "dashboard",
+        ],
+      }),
     );
     return { version: version + 1, config };
   });
@@ -410,6 +467,11 @@ export function cleanBuiltIn(
     }
     if (!applies(type, f, (k) => values[k])) {
       out[f.key] = blank;
+      continue;
+    }
+    // Checked by the records themselves, which also take an option someone typed.
+    if (builtIn(type, f.key)?.typed) {
+      out[f.key] = values[f.key] ?? blank;
       continue;
     }
     if (f.type === "money" || f.type === "number") {

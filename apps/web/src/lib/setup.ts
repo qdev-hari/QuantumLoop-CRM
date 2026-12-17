@@ -1,6 +1,14 @@
 // How this company has set up its records. Loaded with the app shell, so screens can read it at once.
 import { seesOthers } from "@crm/shared/access";
-import { findStage, type RecordConfig, type RecordType, type StageDef } from "@crm/shared/records";
+import {
+  findField,
+  findStage,
+  optionLabel,
+  RECORD_INFO,
+  type RecordConfig,
+  type RecordType,
+  type StageDef,
+} from "@crm/shared/records";
 import { queryOptions, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { api, call } from "./api";
 import { type Me, meQuery } from "./auth";
@@ -23,6 +31,14 @@ export function useNames(type: RecordType) {
   return { One: one, Many: many, one: one.toLowerCase(), many: many.toLowerCase() };
 }
 export const useLeadNames = () => useNames("lead");
+/** For the menu. */
+export const useMenuNames = () => ({
+  leads: useNames("lead"),
+  cases: useNames("case"),
+  tasks: useNames("task"),
+  projects: useNames("project"),
+  companies: useNames("company"),
+});
 
 /** For small parts that may be drawn before the setup is there (badges): never starts a request. */
 export function useStage(key: string, type: RecordType = "lead"): StageDef | undefined {
@@ -30,11 +46,17 @@ export function useStage(key: string, type: RecordType = "lead"): StageDef | und
   return data && findStage(data[type].config, key);
 }
 
+/** How one of the company's options reads, by the key a record keeps. */
+export function useOption(type: RecordType, field: string) {
+  const f = findField(useSetup(type), field);
+  return (key: string | null | undefined) => (key ? optionLabel(f?.options ?? [], key) : "");
+}
+
 /** The signed-in person, for the rules about moving a record between stages. */
 export function useMover(type: RecordType = "lead") {
   const me = useSuspenseQuery(meQuery).data.user as Me;
   return {
     manager: me.role === "manager",
-    oversees: seesOthers(me.grants, type === "lead" ? "leads" : "cases"),
+    oversees: seesOthers(me.grants, RECORD_INFO[type].module),
   };
 }

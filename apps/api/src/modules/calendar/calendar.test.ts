@@ -269,7 +269,7 @@ describe("syncing", () => {
 
     await db
       .update(workTasks)
-      .set({ title: "Send revised proposal", status: "Complete" })
+      .set({ title: "Send revised proposal", status: "Complete", closedAs: "won" })
       .where(eq(workTasks.id, task.id));
     await db.delete(workTasks).where(eq(workTasks.id, gone.id));
     await db.update(leads).set({ stage: "Lost" }).where(eq(leads.id, lead!.id));

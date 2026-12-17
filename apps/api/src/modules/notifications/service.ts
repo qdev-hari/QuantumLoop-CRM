@@ -1,10 +1,9 @@
 // Notifications, unread counts and the live state payload (app.py L5685-5911, SPEC 13.3-13.4).
 
-import { CLOSED_TASKS } from "@crm/shared/enums";
 import type { LiveCounts, LiveState } from "@crm/shared/realtime";
 import { caseNumber } from "@crm/shared/records";
 import { addDays, shortDate, todayIst } from "@crm/shared/time";
-import { and, asc, sql as dsql, eq, gt, isNull, ne, notInArray, or } from "drizzle-orm";
+import { and, asc, sql as dsql, eq, gt, isNull, ne, or } from "drizzle-orm";
 import { db, type Tx } from "../../db/client";
 import {
   chatGroupMembers,
@@ -280,7 +279,7 @@ export async function checkDueTasks(userId: number, force = false) {
     .where(
       and(
         eq(workTaskAssignees.userId, userId),
-        notInArray(workTasks.status, [...CLOSED_TASKS]),
+        isNull(workTasks.closedAs),
         dsql`${workTasks.dueDate} BETWEEN ${addDays(today, -3)} AND ${addDays(today, 1)}`,
       ),
     );

@@ -13,12 +13,20 @@ import { storage } from "../../lib/storage";
 import { idParam, v } from "../../lib/validate";
 import { visibleCase } from "../cases/policy";
 import { getVisibleLead } from "../leads/service";
+import { loadVisibleProject } from "../projects/service";
 import { extensionOf, TASK_FILE_KINDS } from "../tasks/logic";
+import { getVisibleTask } from "../tasks/service";
 import { recordFileKey } from "./service";
 
 /** Throws "not found" unless they can see the record. */
-const seeRecord = (me: CurrentUser, type: RecordType, id: number) =>
-  type === "lead" ? getVisibleLead(db, me, id) : visibleCase(db, me, id);
+const SEE: Record<RecordType, (me: CurrentUser, id: number) => Promise<unknown>> = {
+  lead: (me, id) => getVisibleLead(db, me, id),
+  case: (me, id) => visibleCase(db, me, id),
+  task: (me, id) => getVisibleTask(db, me, id),
+  project: (me, id) => loadVisibleProject(me, id),
+  // Companies are shared by everyone who has the module.
+  company: async () => {},
+};
 
 export const filesRoutes = router()
   .post(
@@ -57,7 +65,7 @@ export const filesRoutes = router()
       .where(and(eq(recordFiles.id, c.req.valid("param").id)));
     const type = RECORD_TYPES.find((t) => t === row?.type);
     if (!row || !type || !me.modules.includes(RECORD_INFO[type].module)) throw notFound("File not found.");
-    if (row.recordId) await seeRecord(me, type, row.recordId);
+    if (row.recordId) await SEE[type](me, row.recordId);
     else if (row.uploadedBy !== me.id) throw notFound("File not found.");
     if (!storage.exists(recordFileKey(row.storedName))) throw notFound("File not found.");
     const [mime, kind] = TASK_FILE_KINDS[extensionOf(row.storedName)] ?? ["application/octet-stream", "File"];

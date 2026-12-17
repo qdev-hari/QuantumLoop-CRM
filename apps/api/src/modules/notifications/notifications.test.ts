@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { addDays, todayIst } from "@crm/shared/time";
 import { db } from "../../db/client";
 import { chatMessages, notifications, workTaskAssignees, workTasks } from "../../db/schema";
-import { client, makeUser, resetDb } from "../../test/helpers";
+import { client, endedAs, makeUser, resetDb } from "../../test/helpers";
 import { checkDueTasks, resetDueCheck } from "./service";
 
 beforeEach(async () => {
@@ -11,7 +11,10 @@ beforeEach(async () => {
 });
 
 async function task(title: string, dueDate: string, assignee: number, status = "To Do") {
-  const [row] = await db.insert(workTasks).values({ title, dueDate, status }).returning();
+  const [row] = await db
+    .insert(workTasks)
+    .values({ title, dueDate, status, closedAs: endedAs(status) })
+    .returning();
   await db.insert(workTaskAssignees).values({ taskId: row!.id, userId: assignee });
   return row!;
 }

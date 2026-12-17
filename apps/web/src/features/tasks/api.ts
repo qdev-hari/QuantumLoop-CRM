@@ -1,11 +1,12 @@
 // Task queries and optimistic mutations. One cached list feeds the list, board, calendar and Gantt
 // views (SPEC 12.4); a task's detail is cached under ["task", "<id>"] so live "task:<id>" pushes hit it.
-import { isClosedTask } from "@crm/shared/enums";
+import { type ClosedAs, type CustomValues, closedAs, isFinished } from "@crm/shared/records";
 import { type QueryClient, queryOptions, useQueryClient } from "@tanstack/react-query";
 import type { RunningTimer } from "@/components/layout/timer-chip";
 import { askReason } from "@/components/ui/confirm";
 import { api, call, upload } from "@/lib/api";
 import { useOptimistic } from "@/lib/query";
+import { setupQuery } from "@/lib/setup";
 
 export const fetchTasks = () => call(api.tasks.$get());
 export const fetchTask = (id: number) => call(api.tasks[":id"].$get({ param: { id: String(id) } }));
@@ -43,7 +44,7 @@ export const timeReportQuery = (q: { period: string; assignee?: string; project?
     queryFn: () => fetchTimeReport(q),
   });
 
-type Fields = Partial<TaskItem> & { description?: string };
+type Fields = Partial<TaskItem> & { description?: string; custom?: CustomValues };
 
 /** Cache updaters that change one task wherever it is shown. */
 function patchList(id: number, fields: Fields) {
@@ -81,6 +82,7 @@ export type TaskPatch = {
   tags?: string[];
   projectId?: number | null;
   caseId?: number | null;
+  custom?: Record<string, unknown>;
   reason?: string;
 };
 
@@ -95,21 +97,21 @@ const cached = (qc: QueryClient, id: number): TaskItem | undefined =>
  * The reason a change needs, asked before it is sent: undefined when none is needed, null when the person
  * changed their mind. The server has the rules (tasks/rules.ts) and checks them again.
  */
-async function reasonForStatus(task: TaskItem | undefined, status: string) {
+async function reasonForStatus(task: TaskItem | undefined, status: string, ends: ClosedAs | null) {
   if (!task || task.status === status) return undefined;
-  if (status === "Cancelled")
+  if (ends === "stopped")
     return askReason({
       title: `Cancel “${task.title}”?`,
       reason: { label: "Why it is being cancelled" },
       confirmLabel: "Cancel task",
       danger: true,
     });
-  if (status === "Unsuccessful")
+  if (ends === "lost")
     return askReason({
       title: `“${task.title}” could not be done`,
       reason: { label: "Why it could not be done" },
     });
-  if (task.controlled && isClosedTask(task.status) && !isClosedTask(status))
+  if (task.controlled && isFinished(task) && !ends)
     return askReason({ title: `Reopen “${task.title}”?`, reason: { label: "Why it is being reopened" } });
   return undefined;
 }
@@ -150,16 +152,20 @@ export function useUpdateTask() {
 
 export function useSetStatus() {
   const qc = useQueryClient();
+  const endOf = (status: string) => {
+    const setup = qc.getQueryData(setupQuery.queryKey);
+    return setup ? closedAs(setup.task.config, status) : null;
+  };
   const m = useOptimistic({
     mutationFn: ({ id, ...json }: { id: number; status: string; reason?: string }) =>
       call(api.tasks[":id"].status.$post({ param: { id: String(id) }, json })),
-    apply: (v) => everywhere(v.id, { status: v.status }),
+    apply: (v) => everywhere(v.id, { status: v.status, closedAs: endOf(v.status) }),
     invalidate: (v) => settle(v.id),
   });
   return {
     isPending: m.isPending,
     mutate: async (v: { id: number; status: string }) => {
-      const reason = await reasonForStatus(cached(qc, v.id), v.status);
+      const reason = await reasonForStatus(cached(qc, v.id), v.status, endOf(v.status));
       if (reason !== null) m.mutate(reason ? { ...v, reason } : v);
     },
   };
@@ -205,6 +211,7 @@ export function useCreateTask() {
       parentId?: number | null;
       caseId?: number | null;
       priority?: string | null;
+      custom?: Record<string, unknown>;
       description?: string;
       assigneeIds?: number[];
     }) => call(api.tasks.$post({ json: v })),
@@ -213,7 +220,13 @@ export function useCreateTask() {
         old && !old.items.some((t) => t.id === r.task.id) ? { ...old, items: [...old.items, r.task] } : old,
       );
     },
-    invalidate: (v) => [["tasks"], ...(v.parentId ? [["task", String(v.parentId)]] : [])],
+    invalidate: (v) => [
+      ["tasks"],
+      ...(v.parentId ? [["task", String(v.parentId)]] : []),
+      ...(v.caseId ? [["cases"]] : []),
+    ],
+    // The form shows what is missing beside the field.
+    silent: true,
   });
 }
 

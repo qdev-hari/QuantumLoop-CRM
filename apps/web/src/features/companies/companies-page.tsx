@@ -1,4 +1,4 @@
-import { COMPANY_STATUSES } from "@crm/shared/enums";
+import { findField, hasOptions, isShown, offered } from "@crm/shared/records";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Building2, Loader2, Phone, Plus, Search, X } from "lucide-react";
@@ -6,15 +6,17 @@ import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/layout/app-shell";
 import { AnimatedList, ListItem } from "@/components/motion";
 import { Button } from "@/components/ui/button";
-import { Badge, EmptyState, Panel, Skeleton } from "@/components/ui/display";
-import { Input } from "@/components/ui/field";
+import { EmptyState, Panel, Skeleton, StageBadge } from "@/components/ui/display";
+import { Input, Select } from "@/components/ui/field";
 import { Segmented } from "@/components/ui/segmented";
 import { OwnerLabel } from "@/features/leads/lead-bits";
 import { orUndef, useDebounced, useSentinel } from "@/features/leads/lib";
+import { ListedFields } from "@/features/tasks/bits";
 import { useMe } from "@/lib/auth";
+import { useNames, useSetup } from "@/lib/setup";
 import { cn, plural } from "@/lib/utils";
 import { CompanyFormDialog } from "./company-form";
-import { type CompanyRow, companiesListQuery, STATUS_TONES } from "./queries";
+import { type CompanyRow, companiesListQuery } from "./queries";
 
 const ROW_GRID =
   "lg:grid lg:grid-cols-[minmax(0,2.4fr)_minmax(0,0.9fr)_minmax(0,0.6fr)_minmax(0,0.6fr)_minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1.1fr)] lg:items-center lg:gap-4";
@@ -33,7 +35,7 @@ export function CompaniesPage() {
   }, [dq]);
 
   const query = useInfiniteQuery({
-    ...companiesListQuery({ status: search.status, q: search.q }),
+    ...companiesListQuery({ status: search.status, q: search.q, where: search.where }),
     placeholderData: keepPreviousData,
   });
   const first = query.data?.pages[0];
@@ -41,20 +43,27 @@ export function CompaniesPage() {
   const sentinel = useSentinel(() => {
     if (query.hasNextPage && !query.isFetchingNextPage) query.fetchNextPage();
   }, !!query.hasNextPage);
-  const filtered = !!(search.q || search.status);
+  const filtered = !!(search.q || search.status || search.where);
+  const config = useSetup("company");
+  const names = useNames("company");
+  const leadNames = useNames("lead");
+  const heading = (key: string) => findField(config, key)?.label ?? "";
+  const filters = config.fields.filter(
+    (f) => f.inList && !f.hidden && !f.builtIn && (hasOptions(f.type) || f.type === "yes_no"),
+  );
 
   return (
     <>
       <PageHeader
-        title="Companies"
+        title={names.Many}
         subtitle={
           first
-            ? `${plural(first.total, "company", "companies")} shown. Contacts, leads and invoices all live under a company.`
-            : "Contacts, leads and invoices all live under a company."
+            ? `${plural(first.total, names.one, names.many)} shown. Contacts, ${leadNames.many} and invoices all live here.`
+            : `Contacts, ${leadNames.many} and invoices all live here.`
         }
         actions={
           <Button size="sm" onClick={() => setAdding(true)}>
-            <Plus /> Add company
+            <Plus /> Add {names.one}
           </Button>
         }
       />
@@ -68,12 +77,16 @@ export function CompaniesPage() {
           }
           options={[
             { value: "all", label: "All", count: first?.totalAll },
-            ...COMPANY_STATUSES.map((s) => ({ value: s, label: s, count: first?.statusCounts[s] })),
+            ...config.stages.map((s) => ({
+              value: s.key,
+              label: s.label,
+              count: first?.statusCounts[s.key],
+            })),
           ]}
         />
-        <div className="flex min-w-0 items-center gap-2">
-          <label className="relative min-w-0 flex-1 md:max-w-md">
-            <span className="sr-only">Search companies by name, industry or city</span>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <label className="relative min-w-0 flex-1 basis-48 md:max-w-md">
+            <span className="sr-only">Search {names.many} by name, industry or city</span>
             <Search
               className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint"
               aria-hidden
@@ -86,6 +99,31 @@ export function CompaniesPage() {
               className="pl-9"
             />
           </label>
+          {filters.map((f) => (
+            <Select
+              key={f.key}
+              aria-label={`Filter by ${f.label}`}
+              className="w-40"
+              value={search.where?.[f.key] ?? ""}
+              onChange={(e) => {
+                const { [f.key]: _, ...rest } = search.where ?? {};
+                const where = e.target.value ? { ...rest, [f.key]: e.target.value } : rest;
+                navigate({
+                  search: (prev) => ({ ...prev, where: Object.keys(where).length ? where : undefined }),
+                  replace: true,
+                });
+              }}
+              placeholder={`${f.label}: all`}
+              options={
+                f.type === "yes_no"
+                  ? [
+                      { value: "yes", label: `${f.label}: yes` },
+                      { value: "no", label: `${f.label}: no` },
+                    ]
+                  : offered(f.options, search.where?.[f.key])
+              }
+            />
+          ))}
           {filtered && (
             <Button variant="ghost" onClick={() => navigate({ search: {} })}>
               <X /> Clear
@@ -102,16 +140,16 @@ export function CompaniesPage() {
           )}
           aria-hidden
         >
-          <span>Company</span>
+          <span>{names.One}</span>
           <span>Status</span>
           <span className="text-right">Contacts</span>
-          <span className="text-right">Leads</span>
-          <span>Phone</span>
-          <span>City</span>
+          <span className="text-right">{leadNames.Many}</span>
+          <span>{heading("phone")}</span>
+          <span>{heading("city")}</span>
           <span>Account owner</span>
         </div>
         {query.isPending ? (
-          <ul aria-label="Loading companies" className="divide-y divide-line">
+          <ul aria-label="Loading" className="divide-y divide-line">
             {Array.from({ length: 8 }, (_, i) => (
               <li key={i} className="flex items-center gap-3 px-4 py-3.5">
                 <Skeleton className="size-9 rounded-lg" />
@@ -127,7 +165,7 @@ export function CompaniesPage() {
           filtered ? (
             <EmptyState
               icon={<Search />}
-              title="No companies match"
+              title={`No ${names.many} match`}
               action={
                 <Button variant="secondary" onClick={() => navigate({ search: {} })}>
                   Clear filters
@@ -139,14 +177,14 @@ export function CompaniesPage() {
           ) : (
             <EmptyState
               icon={<Building2 />}
-              title="No companies yet"
+              title={`No ${names.many} yet`}
               action={
                 <Button onClick={() => setAdding(true)}>
-                  <Plus /> Add company
+                  <Plus /> Add {names.one}
                 </Button>
               }
             >
-              Add the first company to start keeping contacts, leads and invoices together.
+              Add the first one to start keeping contacts, {leadNames.many} and invoices together.
             </EmptyState>
           )
         ) : (
@@ -164,7 +202,7 @@ export function CompaniesPage() {
             <div ref={sentinel} aria-hidden />
             {query.isFetchingNextPage && (
               <div className="flex items-center justify-center gap-2 border-t border-line py-4 text-[13px] text-soft">
-                <Loader2 className="size-4 animate-spin" /> Loading more companies…
+                <Loader2 className="size-4 animate-spin" /> Loading more…
               </div>
             )}
           </div>
@@ -201,7 +239,11 @@ function CompanyRowView({ c, meId }: { c: CompanyRow; meId: number }) {
       {c.name}
     </Link>
   );
-  const status = <Badge tone={STATUS_TONES[c.status] ?? "neutral"}>{c.status}</Badge>;
+  const status = <StageBadge type="company" stage={c.status} />;
+  const config = useSetup("company");
+  const leadNames = useNames("lead");
+  const shows = (key: string) => isShown(config, key);
+  const industry = shows("industry") ? c.industry || `${findField(config, "industry")!.label} not set` : "";
   const phone = c.phone ? (
     <a
       href={`tel:${c.phone}`}
@@ -217,14 +259,17 @@ function CompanyRowView({ c, meId }: { c: CompanyRow; meId: number }) {
           <CompanyInitials name={c.name} />
           <div className="min-w-0">
             <div className="flex min-w-0">{link}</div>
-            <p className="truncate text-[12.5px] text-soft">{c.industry || "No industry set"}</p>
+            <p className="truncate text-[12.5px] text-soft">{industry}</p>
+            <ListedFields type="company" custom={c.extra} />
           </div>
         </div>
         <div>{status}</div>
         <span className="tabular text-right">{c.contactCount}</span>
         <span className="tabular text-right">{c.leadCount}</span>
-        <div className="min-w-0 truncate">{phone ?? <span className="text-faint">—</span>}</div>
-        <span className="truncate text-soft">{c.city || "—"}</span>
+        <div className="min-w-0 truncate">
+          {(shows("phone") && phone) || <span className="text-faint">—</span>}
+        </div>
+        <span className="truncate text-soft">{(shows("city") && c.city) || "—"}</span>
         <OwnerLabel ownerId={c.ownerId} ownerName={c.ownerName} meId={meId} className="text-[13px]" />
       </div>
       <div className="flex min-w-0 gap-3 px-4 py-3 lg:hidden">
@@ -234,15 +279,16 @@ function CompanyRowView({ c, meId }: { c: CompanyRow; meId: number }) {
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0">{link}</div>
               <p className="truncate text-[13px] text-soft">
-                {[c.industry || "No industry set", c.city].filter(Boolean).join(" · ")}
+                {[industry, shows("city") && c.city].filter(Boolean).join(" · ")}
               </p>
+              <ListedFields type="company" custom={c.extra} />
             </div>
             {status}
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-soft">
             <span>{plural(c.contactCount, "contact")}</span>
-            <span>{plural(c.leadCount, "lead")}</span>
-            {phone}
+            <span>{plural(c.leadCount, leadNames.one, leadNames.many)}</span>
+            {shows("phone") && phone}
           </div>
           <OwnerLabel
             ownerId={c.ownerId}

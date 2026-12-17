@@ -35,7 +35,7 @@ import { pushCounts } from "../../lib/realtime";
 import { countInt, ilike } from "../../lib/sqlx";
 import { afterCommit, transaction } from "../../lib/tx";
 import { idParam, optId, str, v } from "../../lib/validate";
-import { leadConfig } from "../customize/service";
+import { leadConfig, newCompanyStatus } from "../customize/service";
 import { markRead, notify } from "../notifications/service";
 import { visibleLeads } from "./policy";
 import {
@@ -641,7 +641,7 @@ export const leadsRoutes = router()
                 .insert(companies)
                 .values({
                   name: body.companyName,
-                  status: "Prospect",
+                  status: await newCompanyStatus(tx),
                   accountOwnerId: user.id,
                   createdAt: now,
                   updatedAt: now,

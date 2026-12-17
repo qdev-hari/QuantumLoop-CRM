@@ -4,8 +4,8 @@
 import { REACHES } from "@crm/shared/access";
 import type { Appearance } from "@crm/shared/appearance";
 import type { LayoutItem } from "@crm/shared/dashboard";
-import { PROJECT_STATUSES, ROLES, TASK_STATUSES, VISIT_STATUSES } from "@crm/shared/enums";
-import type { CustomValues, RecordConfig, VisitRules } from "@crm/shared/records";
+import { ROLES, VISIT_STATUSES } from "@crm/shared/enums";
+import type { ClosedAs, CustomValues, RecordConfig, VisitRules } from "@crm/shared/records";
 import { type SQL, sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -247,6 +247,7 @@ export const companies = pgTable(
     status: text("status").default("Prospect"),
     accountOwnerId: integer("account_owner_id").references(() => users.id, { onDelete: "set null" }),
     gbpLink: text("gbp_link"),
+    custom: jsonb("custom").$type<CustomValues>().notNull().default({}),
     createdAt: createdAt(),
     updatedAt: ts("updated_at"),
   },
@@ -602,6 +603,9 @@ export const projects = pgTable(
     targetDate: day("target_date"),
     budget: money("budget"),
     description: text("description"),
+    custom: jsonb("custom").$type<CustomValues>().notNull().default({}),
+    // How it ended, from what its status means (records.ts closedAs); null while it goes on.
+    closedAs: text("closed_as").$type<ClosedAs>(),
     createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
@@ -609,7 +613,6 @@ export const projects = pgTable(
   (t) => [
     index("projects_manager").on(t.projectManagerId, t.status),
     index("projects_company").on(t.companyId),
-    check("projects_status_check", inList(t.status, PROJECT_STATUSES)),
   ],
 );
 
@@ -702,6 +705,10 @@ export const workTasks = pgTable(
     moveReason: text("move_reason"),
     // Why it was cancelled or could not be done.
     closeReason: text("close_reason"),
+    custom: jsonb("custom").$type<CustomValues>().notNull().default({}),
+    // How it ended, from what its status means (records.ts closedAs); null while it is open. Companies name
+    // their own statuses, so queries go by this and never by a status.
+    closedAs: text("closed_as").$type<ClosedAs>(),
     createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
@@ -713,7 +720,6 @@ export const workTasks = pgTable(
     index("work_tasks_parent").on(t.parentId),
     index("work_tasks_due").on(t.dueDate),
     index("work_tasks_case").on(t.caseId),
-    check("work_tasks_status_check", inList(t.status, TASK_STATUSES)),
     check("work_tasks_start_time_check", hhmm(t.startTime)),
     check("work_tasks_due_time_check", hhmm(t.dueTime)),
   ],

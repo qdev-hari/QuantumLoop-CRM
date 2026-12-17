@@ -15,7 +15,7 @@ import {
 } from "@crm/shared/records";
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink, Paperclip, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge, Facts, Tag } from "@/components/ui/display";
@@ -269,6 +269,7 @@ export function RecordSections<T extends FormValues>({
   skip = [],
   cols = 3,
   titleClass = "mb-3 text-[12px] font-bold uppercase tracking-wide text-faint",
+  render = {},
 }: {
   type: RecordType;
   config: RecordConfig;
@@ -279,6 +280,16 @@ export function RecordSections<T extends FormValues>({
   skip?: string[];
   cols?: 2 | 3;
   titleClass?: string;
+  /** Built-in fields with an input of their own, by key. */
+  render?: Record<
+    string,
+    (p: {
+      field: FieldDef;
+      value: unknown;
+      onChange: (v: unknown) => void;
+      error: string | undefined;
+    }) => React.ReactNode
+  >;
 }) {
   const wide = (f: FieldDef) => f.type === "long_text" || f.type === "multi_choice";
   return config.sections.map((s) => {
@@ -295,21 +306,32 @@ export function RecordSections<T extends FormValues>({
       <fieldset key={s.key} className="min-w-0">
         <legend className={titleClass}>{s.label}</legend>
         <FormGrid cols={cols} className="items-start">
-          {fields.map((f) => (
-            <FieldInput
-              key={f.key}
-              record={type}
-              field={f}
-              value={readField(values, f.key)}
-              onChange={(v) => onChange(withField(values, f, v))}
-              error={errors[f.key]}
-              className={cn(
-                wide(f) && (cols === 3 ? "sm:col-span-2 lg:col-span-3" : "sm:col-span-2"),
-                // The section already says it.
-                alone && f.type === "multi_choice" && "[&>legend]:sr-only",
-              )}
-            />
-          ))}
+          {fields.map((f) =>
+            render[f.key] ? (
+              <Fragment key={f.key}>
+                {render[f.key]!({
+                  field: f,
+                  value: readField(values, f.key),
+                  onChange: (v) => onChange(withField(values, f, v)),
+                  error: errors[f.key],
+                })}
+              </Fragment>
+            ) : (
+              <FieldInput
+                key={f.key}
+                record={type}
+                field={f}
+                value={readField(values, f.key)}
+                onChange={(v) => onChange(withField(values, f, v))}
+                error={errors[f.key]}
+                className={cn(
+                  wide(f) && (cols === 3 ? "sm:col-span-2 lg:col-span-3" : "sm:col-span-2"),
+                  // The section already says it.
+                  alone && f.type === "multi_choice" && "[&>legend]:sr-only",
+                )}
+              />
+            ),
+          )}
         </FormGrid>
       </fieldset>
     );

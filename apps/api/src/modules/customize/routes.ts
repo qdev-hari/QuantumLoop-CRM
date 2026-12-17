@@ -81,7 +81,8 @@ async function removePicture(c: Context<AppEnv>, which: Picture) {
 export const customizeRoutes = router()
   .get("/", async (c) => {
     c.header("Cache-Control", "no-store");
-    return c.json({ lead: await loadConfig("lead"), case: await loadConfig("case") });
+    const [lead, case_, task, project, company] = await Promise.all(RECORD_TYPES.map((t) => loadConfig(t)));
+    return c.json({ lead: lead!, case: case_!, task: task!, project: project!, company: company! });
   })
   .put(
     "/records/:type",

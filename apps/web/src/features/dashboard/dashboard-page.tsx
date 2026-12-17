@@ -52,7 +52,7 @@ import { RenewalsAttention } from "@/features/renewals/extras";
 import { TeamWorkToday } from "@/features/teamwork/dashboard-card";
 import { api, call, errorMessage } from "@/lib/api";
 import { can, oversees, useCompany, useMe } from "@/lib/auth";
-import { useLeadNames, useNames } from "@/lib/setup";
+import { useLeadNames, useMenuNames, useNames } from "@/lib/setup";
 import { cn } from "@/lib/utils";
 import { DayInput, FilterBar } from "./filter-bar";
 import { MyTasksWidget } from "./my-tasks-widget";
@@ -109,14 +109,13 @@ export const PANELS: Record<string, React.ComponentType<{ filters: DashboardFilt
 
 /** Widget names in the company's own words: "Open leads" may be "Open enquiries". */
 function useWidgetLabel() {
-  const leads = useLeadNames();
-  const cases = useNames("case");
+  const names = useMenuNames();
   return (w: WidgetDef) => {
-    const n = w.module === "leads" ? leads : w.module === "cases" ? cases : null;
+    const n = w.module && w.module in names ? names[w.module as keyof typeof names] : null;
     if (!n) return w.label;
     return w.label
-      .replace(/\b(Leads|Cases)\b/, n.Many)
-      .replace(/\b(leads|cases)\b/, n.many)
+      .replace(/\b(Leads|Cases|Tasks|Projects)\b/, n.Many)
+      .replace(/\b(leads|cases|tasks|projects)\b/, n.many)
       .replace(/\b(Lead|Case)\b/, n.One);
   };
 }

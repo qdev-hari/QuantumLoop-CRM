@@ -4,7 +4,7 @@
 // created by them with nobody assigned, their reminders, and follow-ups on leads they own), compares
 // each with the hash of what was last sent, and sends only the differences. Nothing in the task, reminder or lead code has to remember
 // to call it, and a missed run (Google down, server restart) is caught up by the next one.
-import { closedStages, stageLabel } from "@crm/shared/records";
+import { closedStages, findField, optionLabel, stageLabel } from "@crm/shared/records";
 import { addDays, todayIst } from "@crm/shared/time";
 import { and, eq, gte, inArray, isNotNull, isNull, ne, notInArray, or, type SQL, sql } from "drizzle-orm";
 import type { MiddlewareHandler } from "hono";
@@ -23,7 +23,7 @@ import {
 import { env } from "../../env";
 import type { AppEnv } from "../../lib/context";
 import { perTenant } from "../../tenancy/context";
-import { leadConfig } from "../customize/service";
+import { leadConfig, taskConfig } from "../customize/service";
 import { toWall } from "../reminders/recurrence";
 import { contentHash, eventId, type Kind, leadEvent, reminderEvent, type TaskRow, taskEvent } from "./events";
 import { accessToken, calendarApi, forgetAccessToken, GoogleError, type GoogleEvent } from "./google";
@@ -63,6 +63,7 @@ async function wantedEvents(
         title: workTasks.title,
         description: workTasks.description,
         status: workTasks.status,
+        closedAs: workTasks.closedAs,
         priority: workTasks.priority,
         startDate: workTasks.startDate,
         dueDate: workTasks.dueDate,
@@ -74,8 +75,17 @@ async function wantedEvents(
       .from(workTasks)
       .leftJoin(projects, eq(projects.id, workTasks.projectId))
       .where(and(...taskScope));
+    const setup = tasks.length ? await taskConfig() : null;
+    const priorities = (setup && findField(setup, "priority")?.options) ?? [];
     for (const t of tasks) {
-      const event = taskEvent(t, userId);
+      const event = taskEvent(
+        {
+          ...t,
+          status: stageLabel(setup!, t.status),
+          priority: t.priority && optionLabel(priorities, t.priority),
+        },
+        userId,
+      );
       if (event) wanted.set(keyOf("task", t.id), { kind: "task", itemId: t.id, event });
     }
   }

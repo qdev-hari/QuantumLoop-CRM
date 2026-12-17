@@ -3,8 +3,16 @@
 // someone's role lets them export.
 import { seesOthers } from "@crm/shared/access";
 import { DAY_STATUS, dayStatus, hoursLabel, LEAVE_LABELS } from "@crm/shared/attendance";
-import { isClosedTask } from "@crm/shared/enums";
-import { caseNumber, optionLabel, PLACE_CHECKS, type PlaceCheck, stageLabel } from "@crm/shared/records";
+import {
+  caseNumber,
+  customFields,
+  findField,
+  optionLabel,
+  PLACE_CHECKS,
+  type PlaceCheck,
+  showValue,
+  stageLabel,
+} from "@crm/shared/records";
 import type { ReportColumn, ReportKey, ReportRow } from "@crm/shared/reports";
 import { addDays, daysBetween, nowTimeIst, todayIst } from "@crm/shared/time";
 import { and, asc, between, desc, eq, gte, lte, notInArray, type SQL, sql } from "drizzle-orm";
@@ -30,7 +38,7 @@ import { allowedFor, both, type Ids, seenIn, within } from "../../lib/scope";
 import { istDate, outer } from "../../lib/sqlx";
 import { attendancePeople, getSettings, holidayMap, leaveMap } from "../attendance/service";
 import { casesIn, visibleCases, workOf } from "../cases/policy";
-import { caseConfig } from "../customize/service";
+import { caseConfig, taskConfig } from "../customize/service";
 import { assignedWithin } from "../dashboard/numbers";
 import { openTasks } from "../tasks/rules";
 import { caseMatches, type Filters, isOneOf } from "./filters";
@@ -313,7 +321,7 @@ async function pending(q: ReportInput): Promise<ReportResult> {
         .limit(q.limit);
     const nobody = sql`NOT EXISTS (SELECT 1 FROM work_task_assignees a WHERE a.task_id = ${workTasks.id})`;
     const given = and(assignedWithin(only), sql`NOT (${nobody})`);
-    const active = openTasks(workTasks.status);
+    const active = openTasks;
     const overdue = sql`${workTasks.dueDate} < ${today}`;
     if (wants("task_late")) add("Task overdue", await task(and(active, given, overdue)));
     // With nobody on it, whoever made it says whose it is.
@@ -324,7 +332,7 @@ async function pending(q: ReportInput): Promise<ReportResult> {
         "Task unsuccessful",
         await task(
           and(
-            eq(workTasks.status, "Unsuccessful"),
+            eq(workTasks.closedAs, "lost"),
             given,
             sql`${workTasks.completedAt} > now() - interval '30 days'`,
           ),
@@ -573,19 +581,27 @@ async function attendance(q: ReportInput): Promise<ReportResult> {
 
 async function tasks(q: ReportInput): Promise<ReportResult> {
   const today = todayIst();
-  const open = openTasks(workTasks.status);
+  const config = await taskConfig();
+  const priorities = findField(config, "priority")?.options ?? [];
+  const extra = customFields(config).filter((f) => f.inList && !f.hidden);
+  const names = extra.some((f) => f.type === "person")
+    ? new Map((await db.select({ id: users.id, name: users.name }).from(users)).map((u) => [u.id, u.name]))
+    : new Map<number, string>();
+  const open = openTasks;
   const status = {
     open,
     late: sql`${open} AND ${workTasks.dueDate} < ${today}`,
     moved: sql`${workTasks.movedFrom} IS NOT NULL`,
-    done: eq(workTasks.status, "Complete"),
-    failed: eq(workTasks.status, "Unsuccessful"),
-    cancelled: eq(workTasks.status, "Cancelled"),
+    done: eq(workTasks.closedAs, "won"),
+    failed: eq(workTasks.closedAs, "lost"),
+    cancelled: eq(workTasks.closedAs, "stopped"),
   }[q.status ?? ""];
   const rows = await db
     .select({
       title: workTasks.title,
       status: workTasks.status,
+      closedAs: workTasks.closedAs,
+      custom: workTasks.custom,
       priority: workTasks.priority,
       due: sql<string>`${workTasks.dueDate}::text`,
       finished: workTasks.completedAt,
@@ -603,7 +619,7 @@ async function tasks(q: ReportInput): Promise<ReportResult> {
   return {
     columns: [
       { key: "due", label: "Due", type: "date" },
-      { key: "title", label: "Task" },
+      { key: "title", label: config.names.one },
       { key: "number", label: "Case", link: "case" },
       { key: "person", label: "Given to" },
       { key: "status", label: "Status" },
@@ -612,11 +628,17 @@ async function tasks(q: ReportInput): Promise<ReportResult> {
       { key: "finished", label: "Finished", type: "date" },
       { key: "movedFrom", label: "Moved from", type: "date" },
       { key: "reason", label: "Reason given" },
+      ...extra.map((f) => ({ key: `c:${f.key}`, label: f.label })),
     ],
-    rows: rows.map((r) => ({
+    rows: rows.map(({ custom, ...r }) => ({
       ...r,
+      ...Object.fromEntries(
+        extra.map((f) => [`c:${f.key}`, showValue(f, custom[f.key], (id) => names.get(id)) || null]),
+      ),
+      status: stageLabel(config, r.status),
+      priority: r.priority && optionLabel(priorities, r.priority),
       number: r.caseId ? caseNumber(r.caseId) : null,
-      late: !isClosedTask(r.status) && r.due < today ? daysBetween(r.due, today) : null,
+      late: !r.closedAs && r.due < today ? daysBetween(r.due, today) : null,
       finished: r.finished ? todayIst(r.finished) : null,
     })),
   };

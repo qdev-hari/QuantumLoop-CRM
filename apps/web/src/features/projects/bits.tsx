@@ -1,40 +1,33 @@
+import { findField, optionLabel, type StageTone } from "@crm/shared/records";
 import { motion } from "motion/react";
 import { quick, useReducedMotion } from "@/components/motion";
-import { Badge, type Tone } from "@/components/ui/display";
+import { Badge, StageBadge, type Tone } from "@/components/ui/display";
+import { useSetup } from "@/lib/setup";
 import { cn } from "@/lib/utils";
 
-export const PROJECT_STATUS_TONES: Record<string, Tone> = {
-  Planning: "violet",
-  "In Progress": "blue",
-  "On Hold": "neutral",
-  "Client Review": "orange",
-  Completed: "success",
-  Cancelled: "danger",
-};
-
 export function ProjectStatusBadge({ status, className }: { status: string; className?: string }) {
-  return (
-    <Badge tone={PROJECT_STATUS_TONES[status] ?? "neutral"} className={className}>
-      {status}
-    </Badge>
-  );
+  return <StageBadge type="project" stage={status} className={className} />;
 }
 
-const PRIORITY_TONES: Record<string, Tone> = { High: "danger", Medium: "warning", Low: "neutral" };
+/** The first option is the most urgent. */
+const PRIORITY_TONES: Tone[] = ["danger", "warning"];
 
 export function PriorityBadge({ priority }: { priority: string }) {
-  return <Badge tone={PRIORITY_TONES[priority] ?? "neutral"}>{priority}</Badge>;
+  const field = findField(useSetup("project"), "priority");
+  if (!priority || !field || field.hidden) return null;
+  const at = field.options.findIndex((o) => o.key === priority);
+  return <Badge tone={PRIORITY_TONES[at] ?? "neutral"}>{optionLabel(field.options, priority)}</Badge>;
 }
 
 /** Task status colours, as on the task board and in the PDF report. */
-export const TASK_STATUS_BAR: Record<string, string> = {
-  "To Do": "bg-line-strong",
-  Planning: "bg-[#7a5ce0]",
-  "In Progress": "bg-accent",
-  "At Risk": "bg-danger",
-  "Update Required": "bg-warning",
-  "On Hold": "bg-faint",
-  Complete: "bg-success",
+export const TONE_BAR: Record<StageTone, string> = {
+  neutral: "bg-line-strong",
+  blue: "bg-accent",
+  violet: "bg-[#7a5ce0]",
+  orange: "bg-[#c9762b]",
+  warning: "bg-warning",
+  danger: "bg-danger",
+  success: "bg-success",
 };
 
 /** A horizontal bar that grows from the left (scaleX, so only transform animates). */

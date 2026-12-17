@@ -13,16 +13,17 @@ import {
   nowWallMs,
   wallStamp,
 } from "@crm/api/src/modules/tasks/logic";
-import { isClosedTask } from "@crm/shared/enums";
+import { isFinished, stageLabel } from "@crm/shared/records";
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight, FolderClosed, Layers } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/display";
 import { Segmented } from "@/components/ui/segmented";
+import { useSetup } from "@/lib/setup";
 import { cn, plural } from "@/lib/utils";
 import { type DatesPayload, type TaskItem, useSetDates } from "./api";
-import { AvatarStack, DueLabel, STATUS_TONE, StatusIcon, searchText, TaskLink, useOpenTask } from "./bits";
+import { AvatarStack, DueLabel, StatusIcon, searchText, statusTone, TaskLink, useOpenTask } from "./bits";
 import { type Nested, QuickAdd, useTasksView } from "./layout";
 import { useStored } from "./use-stored";
 
@@ -96,6 +97,7 @@ export function GanttView({ start }: { start?: string }) {
   const navigate = useNavigate();
   const openTask = useOpenTask();
   const setDates = useSetDates();
+  const config = useSetup("task");
   const [scale, setScale] = useStored<GanttScale>("tasks-gantt-scale", GANTT_SCALES, "day");
   const [grouping, setGrouping] = useStored<"project" | "none">(
     "tasks-gantt-group",
@@ -516,7 +518,7 @@ export function GanttView({ start }: { start?: string }) {
                 const live = preview && preview.taskId === task.id ? preview : null;
                 const s = live ? live.s : bar?.start;
                 const n = live ? live.n : bar?.n;
-                const done = isClosedTask(task.status);
+                const done = isFinished(task);
                 return (
                   <div
                     key={task.id}
@@ -577,7 +579,7 @@ export function GanttView({ start }: { start?: string }) {
                             type="button"
                             className={cn(
                               "absolute inset-y-[7px] touch-none rounded-md border-0 bg-transparent p-0 text-left outline-offset-2",
-                              STATUS_TONE[task.status],
+                              statusTone(config, task.status),
                               bar?.clipped ? "cursor-pointer" : "cursor-grab",
                               live && "z-10 shadow-pop",
                             )}
@@ -600,7 +602,7 @@ export function GanttView({ start }: { start?: string }) {
                                 y: keyed ? r.bottom : e.clientY,
                               });
                             }}
-                            aria-label={`${task.title}, ${task.status}, ${bar?.label ?? ""}`}
+                            aria-label={`${task.title}, ${stageLabel(config, task.status)}, ${bar?.label ?? ""}`}
                             title={`${task.title} · ${bar?.label ?? ""}`}
                           >
                             <span className="absolute inset-0 rounded-md bg-current opacity-85" aria-hidden />

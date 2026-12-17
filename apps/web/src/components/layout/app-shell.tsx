@@ -15,7 +15,7 @@ import { type Me, useCompany, useMe } from "@/lib/auth";
 import type { Ink } from "@/lib/backgrounds";
 import { directoryQuery } from "@/lib/people";
 import { COUNTS_KEY, type Counts } from "@/lib/realtime";
-import { useLeadNames, useNames } from "@/lib/setup";
+import { useLeadNames, useMenuNames } from "@/lib/setup";
 import { cn, formatDateTime } from "@/lib/utils";
 import { BackgroundCanvas } from "./background-canvas";
 import { CommandPalette, openCommandPalette } from "./command-palette";
@@ -417,7 +417,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   // Names, pictures and who is online, for every avatar on every screen.
   useQuery(directoryQuery);
-  const sections = navFor(me, { leads: useLeadNames(), cases: useNames("case") });
+  const sections = navFor(me, useMenuNames());
   const current = currentSection(sections, pathname);
   const [collapsed, toggleCollapsed] = useCollapsed();
   const [drawer, setDrawer] = useState(false);

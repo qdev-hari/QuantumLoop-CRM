@@ -1,6 +1,15 @@
 // Task business rules (app.py L4596-4730, L5085-5685).
-import { isClosedTask } from "@crm/shared/enums";
-import { caseNumber } from "@crm/shared/records";
+
+import { seesOthers } from "@crm/shared/access";
+import {
+  type ClosedAs,
+  caseNumber,
+  closedAs as endOf,
+  findStage,
+  firstStage,
+  moveProblem,
+  stageLabel,
+} from "@crm/shared/records";
 import { durationLabel, todayIst } from "@crm/shared/time";
 import { and, asc, eq, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import { db, type Tx } from "../../db/client";
@@ -16,9 +25,10 @@ import {
 } from "../../db/schema";
 import { logProjectEvent, logTaskEvent } from "../../lib/audit";
 import type { CurrentUser } from "../../lib/context";
-import { notFound } from "../../lib/errors";
+import { badRequest, notFound } from "../../lib/errors";
 import { broadcast, publish } from "../../lib/realtime";
 import { afterCommit } from "../../lib/tx";
+import { taskConfig } from "../customize/service";
 import { notifyTaskAssigned } from "../notifications/service";
 import { momentLabel, nextOccurrence, REPEAT_LABELS } from "./logic";
 import { visibleTasks } from "./policy";
@@ -63,6 +73,8 @@ export async function taskItems(where: SQL | undefined) {
       movedFrom: workTasks.movedFrom,
       moveReason: workTasks.moveReason,
       closeReason: workTasks.closeReason,
+      closedAs: workTasks.closedAs,
+      custom: workTasks.custom,
     })
     .from(workTasks)
     .leftJoin(projects, eq(projects.id, workTasks.projectId))
@@ -147,6 +159,12 @@ export async function noteOnProject(
   await tx.update(projects).set({ updatedAt: new Date() }).where(eq(projects.id, projectId));
 }
 
+/** A file belongs to the one record it was put on. */
+const withoutFiles = (custom: TaskRow["custom"]) =>
+  Object.fromEntries(
+    Object.entries(custom).filter(([, v]) => v === null || typeof v !== "object" || Array.isArray(v)),
+  );
+
 /** _spawn_next_task: open the next occurrence of a completed repeating task, once. */
 export async function spawnNextTask(tx: Tx, actor: CurrentUser, task: TaskRow) {
   if (!task.repeat || task.nextTaskId) return null;
@@ -162,7 +180,8 @@ export async function spawnNextTask(tx: Tx, actor: CurrentUser, task: TaskRow) {
       caseId: task.caseId,
       title: task.title,
       description: task.description,
-      status: "To Do",
+      status: firstStage(await taskConfig(tx)),
+      custom: withoutFiles(task.custom),
       priority: task.priority,
       startDate: next.startDate,
       startTime: task.startTime,
@@ -202,35 +221,45 @@ export async function spawnNextTask(tx: Tx, actor: CurrentUser, task: TaskRow) {
 /** _set_task_status. `task` must hold the saved values (C12), so a repeat set in the same save counts. */
 export async function setTaskStatus(tx: Tx, actor: CurrentUser, task: TaskRow, status: string, reason = "") {
   if (status === task.status) return false;
+  const config = await taskConfig(tx);
+  const target = findStage(config, status);
+  if (!target) throw badRequest("Choose a valid status.");
+  const closedAs: ClosedAs | null = endOf(config, status);
   const rules = await taskRules(tx, actor, task);
-  checkStatus(rules, task.status, status, reason);
+  checkStatus(rules, task.closedAs, closedAs, reason);
+  const problem = moveProblem(config, task.status, status, {
+    manager: actor.role === "manager",
+    oversees: (rules.controlled && rules.manage) || seesOthers(actor.grants, "tasks"),
+  });
+  if (problem) throw badRequest(problem);
   const now = new Date();
-  const closed = isClosedTask(status);
+  const before = stageLabel(config, task.status);
   await tx
     .update(workTasks)
     .set({
       status,
       updatedAt: now,
-      completedAt: closed ? now : null,
-      closeReason: closed && reason ? reason : null,
+      closedAs,
+      completedAt: closedAs ? now : null,
+      closeReason: closedAs && reason ? reason : null,
     })
     .where(eq(workTasks.id, task.id));
   await logTaskEvent(
     tx,
     actor,
     task.id,
-    `changed status from ${task.status} to ${status}${reason ? `: ${reason}` : ""}`,
+    `changed status from ${before} to ${target.label}${reason ? `: ${reason}` : ""}`,
   );
-  await tellStatus(tx, actor, task, status, rules, reason);
+  await tellStatus(tx, actor, task, { closedAs, label: target.label, before }, rules, reason);
   await noteOnProject(
     tx,
     actor,
     task.projectId,
     "Task status updated",
-    `${task.title}: ${task.status} → ${status}`,
+    `${task.title}: ${before} → ${target.label}`,
   );
   // A repeating task comes round again even when it could not be done. Cancelling one ends it.
-  if (status === "Complete" || status === "Unsuccessful") await spawnNextTask(tx, actor, task);
+  if (closedAs === "won" || closedAs === "lost") await spawnNextTask(tx, actor, task);
   return true;
 }
 

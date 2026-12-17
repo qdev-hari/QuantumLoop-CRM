@@ -81,6 +81,7 @@ def project_report(payload):
         payload.get("tasks") or [],
         today=today,
         logo_path=logo,
+        statuses=payload.get("statuses"),
     )
     return buf.getvalue()
 

@@ -14,8 +14,11 @@ import {
   INTEREST_LEVELS,
   LOST_REASONS,
   PRIORITIES,
+  PROJECT_DELIVERABLES,
+  PROJECT_TYPES,
   SERVICES,
   SOCIAL_PRESENCE,
+  TASK_PRIORITIES,
   WEBSITE_QUALITY,
   WEBSITE_STATUS,
 } from "./enums";
@@ -62,6 +65,7 @@ export const STAGE_KINDS = {
   open: "In progress",
   won: "Finished: won",
   lost: "Finished: lost",
+  stopped: "Finished: cancelled",
 } as const;
 export type StageKind = keyof typeof STAGE_KINDS;
 
@@ -91,7 +95,7 @@ export type RecordConfig = {
 /** Lists that belong to a kind of record rather than to one of its fields. */
 export type ListKey = "lostReasons" | "callOutcomes" | "visitOutcomes" | "failReasons";
 
-export const RECORD_TYPES = ["lead", "case"] as const;
+export const RECORD_TYPES = ["lead", "case", "task", "project", "company"] as const;
 export type RecordType = (typeof RECORD_TYPES)[number];
 
 /** What differs between kinds of record on the Customise page. */
@@ -101,7 +105,14 @@ export const RECORD_INFO: Record<
     module: ModuleKey;
     /** Asked for outside the fields. */
     always: string;
-    kinds: Record<StageKind, string>;
+    /** What its stages are called. */
+    stages: "Stages" | "Statuses";
+    /** What a stage can mean; a kind left out is not offered. */
+    kinds: Partial<Record<StageKind, string>>;
+    /** Kinds the app itself moves records to, so one of each must stay. */
+    needs: StageKind[];
+    /** A follow-up can move it to a stage. */
+    followUp: boolean;
     kindHelp: string;
     lists: Array<{ key: ListKey; label: string; description: string }>;
     /** Already columns of the list. */
@@ -111,6 +122,9 @@ export const RECORD_INFO: Record<
   lead: {
     module: "leads",
     always: "Company and contact name",
+    stages: "Stages",
+    needs: [],
+    followUp: true,
     kinds: { open: "In progress", won: "Finished: won", lost: "Finished: lost" },
     kindHelp:
       "“Finished: won” counts towards conversion and can become a project. “Finished: lost” asks for a reason. Neither shows as overdue.",
@@ -127,6 +141,9 @@ export const RECORD_INFO: Record<
   case: {
     module: "cases",
     always: "Lender and borrower name",
+    stages: "Stages",
+    needs: [],
+    followUp: true,
     kinds: { open: "In progress", won: "Finished: resolved", lost: "Finished: closed, with a reason" },
     kindHelp:
       "Finishing or reopening a case needs the permission to close cases. Its open visits and follow-ups are cancelled.",
@@ -145,6 +162,45 @@ export const RECORD_INFO: Record<
     ],
     listed: ["reference", "priority", "amountDue", "area"],
   },
+  task: {
+    module: "tasks",
+    always: "The name, status and people",
+    stages: "Statuses",
+    kinds: {
+      open: "Still to do",
+      won: "Finished: done",
+      lost: "Finished: could not be done",
+      stopped: "Finished: cancelled",
+    },
+    needs: ["won", "stopped"],
+    followUp: false,
+    kindHelp:
+      "Reports, reminders and repeating tasks go by the meaning, whatever the status is called. “Could not be done” and “cancelled” ask for a reason.",
+    lists: [],
+    listed: ["priority", "dueDate", "tags", "description", "repeat", "startDate", "estimate"],
+  },
+  project: {
+    module: "projects",
+    always: "The name, owner, team, client and status",
+    stages: "Statuses",
+    kinds: { open: "In progress", won: "Finished: completed", stopped: "Finished: cancelled" },
+    needs: ["won"],
+    followUp: false,
+    kindHelp: "A finished project is never past its target date.",
+    lists: [],
+    listed: ["projectType", "priority", "startDate", "targetDate", "budget", "deliverables", "description"],
+  },
+  company: {
+    module: "companies",
+    always: "The name, status and account owner",
+    stages: "Statuses",
+    kinds: { open: "In use" },
+    needs: [],
+    followUp: false,
+    kindHelp: "",
+    lists: [],
+    listed: ["industry", "phone", "city"],
+  },
 };
 export const MAX_HIGHLIGHTS = 3;
 
@@ -161,6 +217,12 @@ type BuiltIn = {
   locked?: boolean;
   /** Asked when adding; afterwards it belongs to the contact or company. */
   addOnly?: boolean;
+  /** Required until a company says otherwise. */
+  required?: boolean;
+  /** Filled in afterwards, so it can't be made required. */
+  later?: boolean;
+  /** People may also type an option of their own. */
+  typed?: boolean;
   /** Specific to a web agency: hidden in a new company until someone wants it. */
   agency?: boolean;
   /** Shown only when another field includes a value. */
@@ -403,6 +465,96 @@ export const CASE_BUILT_INS: BuiltIn[] = [
     hint: "What the field executive should know",
   },
 ];
+export const TASK_BUILT_INS: BuiltIn[] = [
+  {
+    key: "priority",
+    label: "Priority",
+    type: "choice",
+    section: "task",
+    hint: "The first option is the most urgent.",
+    options: TASK_PRIORITIES,
+  },
+  { key: "startDate", label: "Start", type: "date", section: "task", later: true },
+  { key: "dueDate", label: "Due", type: "date", section: "task", locked: true },
+  { key: "repeat", label: "Repeats", type: "text", section: "task", later: true },
+  { key: "estimate", label: "Estimate", type: "text", section: "task", hint: "e.g. 2h 30m", later: true },
+  { key: "tags", label: "Tags", type: "text", section: "task", later: true },
+  {
+    key: "description",
+    label: "Description",
+    type: "long_text",
+    section: "task",
+    hint: "Add a description. Drop or paste images and files to attach them.",
+  },
+];
+export const PROJECT_BUILT_INS: BuiltIn[] = [
+  {
+    key: "projectType",
+    label: "Project type",
+    type: "choice",
+    section: "project",
+    options: PROJECT_TYPES,
+    required: true,
+    typed: true,
+  },
+  {
+    key: "deliverables",
+    label: "Project deliverables",
+    type: "multi_choice",
+    section: "project",
+    options: PROJECT_DELIVERABLES,
+    typed: true,
+    agency: true,
+  },
+  { key: "priority", label: "Priority", type: "choice", section: "project", options: PRIORITIES },
+  { key: "startDate", label: "Start date", type: "date", section: "project" },
+  { key: "targetDate", label: "Target date", type: "date", section: "project" },
+  { key: "budget", label: "Budget (₹)", type: "money", section: "project", hint: "Optional" },
+  {
+    key: "description",
+    label: "Scope / delivery notes",
+    type: "long_text",
+    section: "notes",
+    hint: "What is being delivered, client expectations, exclusions and handover notes.",
+  },
+];
+export const COMPANY_BUILT_INS: BuiltIn[] = [
+  { key: "industry", label: "Industry", type: "text", section: "basics", hint: "e.g. Manufacturing" },
+  { key: "email", label: "Company email", type: "email", section: "contact", hint: "name@company.com" },
+  { key: "phone", label: "Company phone", type: "phone", section: "contact", hint: "Phone number" },
+  {
+    key: "alternatePhone",
+    label: "Alternate phone",
+    type: "phone",
+    section: "contact",
+    hint: "Second phone number",
+  },
+  { key: "website", label: "Website", type: "text", section: "contact", hint: "company.com" },
+  {
+    key: "gbpLink",
+    label: "Google Business Profile link",
+    type: "link",
+    section: "contact",
+    hint: "https://g.page/…",
+    agency: true,
+  },
+  { key: "address", label: "Address", type: "long_text", section: "address", hint: "Street and building" },
+  { key: "city", label: "City", type: "text", section: "address", hint: "City or town" },
+  { key: "state", label: "State", type: "text", section: "address" },
+  { key: "pincode", label: "Pincode", type: "text", section: "address", hint: "Postal code" },
+  { key: "country", label: "Country", type: "text", section: "address", hint: "Country name" },
+  {
+    key: "billingAddress",
+    label: "Billing address",
+    type: "long_text",
+    section: "billing",
+    hint: "Address used on invoices",
+  },
+  { key: "gstin", label: "GSTIN", type: "text", section: "billing", hint: "15-character GSTIN" },
+  { key: "pan", label: "PAN", type: "text", section: "billing", hint: "10-character PAN" },
+  { key: "cin", label: "CIN", type: "text", section: "billing", hint: "Corporate identification number" },
+  { key: "notes", label: "Notes", type: "long_text", section: "notes", hint: "Add a note" },
+];
 /** Built-in case fields kept with the borrower, so every case of the same person shares them. */
 export const BORROWER_FIELDS = [
   "phone",
@@ -417,6 +569,9 @@ export const BORROWER_FIELDS = [
 const BUILT_INS: Record<RecordType, Map<string, BuiltIn>> = {
   lead: new Map(LEAD_BUILT_INS.map((b) => [b.key, b])),
   case: new Map(CASE_BUILT_INS.map((b) => [b.key, b])),
+  task: new Map(TASK_BUILT_INS.map((b) => [b.key, b])),
+  project: new Map(PROJECT_BUILT_INS.map((b) => [b.key, b])),
+  company: new Map(COMPANY_BUILT_INS.map((b) => [b.key, b])),
 };
 export const builtIn = (type: RecordType, key: string) => BUILT_INS[type].get(key);
 
@@ -430,6 +585,13 @@ const stage = (key: string, tone: StageTone, kind: StageKind = "open", highlight
   highlight,
 });
 
+/** Options for companies that are not a web agency. */
+const ELSEWHERE: Record<string, string[]> = {
+  servicesRequired: ["Other"],
+  projectType: ["Client project", "Internal project", "Other"],
+  deliverables: [],
+};
+
 const fieldsFrom = (list: BuiltIn[], agency: boolean): FieldDef[] =>
   list.map((b) => ({
     key: b.key,
@@ -437,18 +599,73 @@ const fieldsFrom = (list: BuiltIn[], agency: boolean): FieldDef[] =>
     type: b.type,
     section: b.section,
     hint: b.hint ?? "",
-    required: false,
+    required: Boolean(b.required),
     hidden: !agency && Boolean(b.agency),
     inList: false,
     // The services a web agency sells mean nothing elsewhere.
-    options: options(b.key === "servicesRequired" && !agency ? ["Other"] : (b.options ?? [])),
+    options: options(agency ? (b.options ?? []) : (ELSEWHERE[b.key] ?? b.options ?? [])),
     builtIn: true,
   }));
 
 /** How records are set up before a company changes anything. `agency`: the first company's own setup. */
 export function defaultConfig(type: RecordType, agency: boolean): RecordConfig {
-  return type === "case" ? caseConfig() : leadDefaults(agency);
+  return DEFAULTS[type](agency);
 }
+const DEFAULTS: Record<RecordType, (agency: boolean) => RecordConfig> = {
+  lead: (agency) => leadDefaults(agency),
+  case: () => caseConfig(),
+  task: () => ({
+    ...PLAIN,
+    names: { one: "Task", many: "Tasks" },
+    sections: [{ key: "task", label: "Details" }],
+    fields: fieldsFrom(TASK_BUILT_INS, true),
+    stages: [
+      stage("To Do", "neutral"),
+      stage("Planning", "violet"),
+      stage("In Progress", "blue"),
+      stage("At Risk", "danger"),
+      stage("Update Required", "warning"),
+      stage("On Hold", "orange"),
+      stage("Complete", "success", "won"),
+      stage("Unsuccessful", "danger", "lost"),
+      stage("Cancelled", "neutral", "stopped"),
+    ],
+  }),
+  project: (agency) => ({
+    ...PLAIN,
+    names: { one: "Project", many: "Projects" },
+    sections: [
+      { key: "project", label: "Project" },
+      { key: "notes", label: "Notes" },
+    ],
+    fields: fieldsFrom(PROJECT_BUILT_INS, agency),
+    stages: [
+      stage("Planning", "violet"),
+      stage("In Progress", "blue"),
+      stage("On Hold", "neutral"),
+      stage("Client Review", "orange"),
+      stage("Completed", "success", "won"),
+      stage("Cancelled", "danger", "stopped"),
+    ],
+  }),
+  company: (agency) => ({
+    ...PLAIN,
+    names: { one: "Company", many: "Companies" },
+    sections: [
+      { key: "basics", label: "Basics" },
+      { key: "contact", label: "Contact details" },
+      { key: "address", label: "Address" },
+      { key: "billing", label: "Billing and tax" },
+      { key: "notes", label: "Notes" },
+    ],
+    fields: fieldsFrom(COMPANY_BUILT_INS, agency),
+    stages: [stage("Prospect", "blue"), stage("Customer", "success"), stage("Inactive", "neutral")],
+  }),
+};
+const PLAIN: Pick<RecordConfig, "followUpStage" | "lists"> = {
+  followUpStage: null,
+  lists: { lostReasons: [], callOutcomes: [], visitOutcomes: [], failReasons: [] },
+};
 
 function caseConfig(): RecordConfig {
   const managers = { restricted: true };
@@ -565,7 +782,17 @@ export const stageLabel = (c: RecordConfig, key: string) => findStage(c, key)?.l
 export const stagesOf = (c: RecordConfig, ...kinds: StageKind[]) =>
   c.stages.filter((s) => kinds.includes(s.kind)).map((s) => s.key);
 /** Finished stages: nothing is due or overdue in them. */
-export const closedStages = (c: RecordConfig) => stagesOf(c, "won", "lost");
+export const closedStages = (c: RecordConfig) => stagesOf(c, "won", "lost", "stopped");
+/** How a task or project in this stage ended, as kept in its `closedAs`; null while it is open. */
+export const closedAs = (c: RecordConfig, key: string): ClosedAs | null => {
+  const kind = findStage(c, key)?.kind ?? "open";
+  return kind === "open" ? null : kind;
+};
+export type ClosedAs = Exclude<StageKind, "open">;
+/** The first stage of a kind: where the app itself puts a record. */
+export const stageFor = (c: RecordConfig, kind: StageKind) =>
+  c.stages.find((s) => s.kind === kind)?.key ?? firstStage(c);
+export const isFinished = (r: { closedAs: string | null }) => r.closedAs !== null;
 export const isClosed = (c: RecordConfig, key: string) => closedStages(c).includes(key);
 /** New records start in the first stage. */
 export const firstStage = (c: RecordConfig) => c.stages[0]!.key;

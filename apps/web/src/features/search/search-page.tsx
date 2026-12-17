@@ -118,6 +118,7 @@ export function SearchPage() {
 function Results({ data, modules }: { data: SearchResults; modules: readonly ModuleKey[] }) {
   const names = useLeadNames();
   const caseNames = useNames("case");
+  const companyNames = useNames("company");
   const has = (m: ModuleKey) => modules.includes(m);
   const crm = has("companies") || has("leads");
   return (
@@ -162,7 +163,11 @@ function Results({ data, modules }: { data: SearchResults; modules: readonly Mod
       )}
       {crm && (
         <StaggerItem>
-          <Group title="Companies" count={data.companies.length} empty="No matching companies.">
+          <Group
+            title={companyNames.Many}
+            count={data.companies.length}
+            empty={`No matching ${companyNames.many}.`}
+          >
             {data.companies.map((c) => (
               <Row key={c.id} icon={<Building2 />}>
                 <Link to="/contacts/companies/$id" params={{ id: String(c.id) }} className={rowLink}>

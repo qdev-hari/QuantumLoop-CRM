@@ -109,7 +109,18 @@ export function CustomizePage({ tab: askedTab, record }: { tab?: Tab; record?: R
       setDraft(null);
       setInUse(null);
     },
-    invalidate: [["customize"], ["leads"], ["lead"], ["cases"], ["dashboard"]],
+    invalidate: [
+      ["customize"],
+      ["leads"],
+      ["lead"],
+      ["cases"],
+      ["tasks"],
+      ["task"],
+      ["projects"],
+      ["companies"],
+      ["company"],
+      ["dashboard"],
+    ],
     success: (r) => r.message,
     silent: true,
   });
@@ -145,8 +156,8 @@ export function CustomizePage({ tab: askedTab, record }: { tab?: Tab; record?: R
             ...(kinds.length
               ? ([
                   { value: "fields", label: `${config.names.one} fields` },
-                  { value: "stages", label: "Stages" },
-                  { value: "lists", label: "Names and lists" },
+                  { value: "stages", label: RECORD_INFO[type].stages },
+                  { value: "lists", label: RECORD_INFO[type].lists.length ? "Names and lists" : "Names" },
                 ] as const)
               : []),
             ...(type === "case" ? ([{ value: "visits", label: "Lenders and visits" }] as const) : []),
@@ -170,7 +181,7 @@ export function CustomizePage({ tab: askedTab, record }: { tab?: Tab; record?: R
       {dirty && (
         <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-raised px-4 py-3 pb-safe shadow-pop">
           <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-end gap-2">
-            <p className="min-w-0 flex-1 text-[13.5px] text-soft">
+            <p className="min-w-0 flex-1 text-right text-[13.5px] text-soft">
               Changes are not saved yet. Saving applies them for everyone.
             </p>
             <Button variant="secondary" onClick={() => setDraft(null)} disabled={save.isPending}>
@@ -184,6 +195,8 @@ export function CustomizePage({ tab: askedTab, record }: { tab?: Tab; record?: R
       )}
       {inUse && (
         <InUseDialog
+          type={type}
+          saved={data[type].config}
           inUse={inUse}
           config={config}
           busy={save.isPending}
@@ -203,12 +216,17 @@ type InUse = {
 };
 
 function InUseDialog({
+  type,
+  saved,
   inUse,
   config,
   busy,
   onClose,
   onConfirm,
 }: {
+  type: RecordType;
+  /** The setup as it stands, with the stages that are going. */
+  saved: RecordConfig;
   inUse: InUse;
   config: RecordConfig;
   busy: boolean;
@@ -217,9 +235,16 @@ function InUseDialog({
 }) {
   const { one, many } = config.names;
   const count = (n: number) => plural(n, one.toLowerCase(), many.toLowerCase());
-  const targets = config.stages.filter((s) => s.kind !== "lost");
+  // Where finishing means something to others, finished ones go with finished ones.
+  const kindOf = (key: string) => saved.stages.find((s) => s.key === key)?.kind ?? "open";
+  const targetsFor = (key: string) =>
+    config.stages.filter(
+      (s) =>
+        s.kind !== "lost" &&
+        (!RECORD_INFO[type].needs.length || (s.kind === "open") === (kindOf(key) === "open")),
+    );
   const [moves, setMoves] = useState<Record<string, string>>(
-    Object.fromEntries(inUse.stages.map((s) => [s.key, targets[0]!.key])),
+    Object.fromEntries(inUse.stages.map((s) => [s.key, targetsFor(s.key)[0]?.key ?? ""])),
   );
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -238,7 +263,7 @@ function InUseDialog({
                   {...p}
                   value={moves[s.key]}
                   onChange={(e) => setMoves({ ...moves, [s.key]: e.target.value })}
-                  options={targets.map((t) => ({ value: t.key, label: t.label }))}
+                  options={targetsFor(s.key).map((t) => ({ value: t.key, label: t.label }))}
                 />
               )}
             </Field>
@@ -633,7 +658,12 @@ function FieldDialog({
           </FormGrid>
           <div>
             <Checkbox
-              label="Required"
+              label={
+                builtIn(type, f.key)?.later
+                  ? "Required (not for this field: it is filled in later)"
+                  : "Required"
+              }
+              disabled={f.builtIn && builtIn(type, f.key)?.later}
               checked={f.required}
               onChange={(e) => set({ required: e.target.checked })}
             />
@@ -692,6 +722,7 @@ function StagesTab({ type, config, edit }: TabProps) {
   const { stages } = config;
   const [editing, setEditing] = useState<StageDef | null>(null);
   const many = config.names.many.toLowerCase();
+  const word = RECORD_INFO[type].stages === "Stages" ? "stage" : "status";
   const remove = (key: string) =>
     edit({
       stages: stages
@@ -704,7 +735,7 @@ function StagesTab({ type, config, edit }: TabProps) {
     <>
       <Panel className="overflow-hidden">
         <PanelHeader
-          title="Stages"
+          title={RECORD_INFO[type].stages}
           description={`New ${many} start in the first one. Managers can always make any move.`}
           actions={
             <Button
@@ -721,7 +752,7 @@ function StagesTab({ type, config, edit }: TabProps) {
                 })
               }
             >
-              <Plus /> Add stage
+              <Plus /> Add {word}
             </Button>
           }
         />
@@ -741,7 +772,7 @@ function StagesTab({ type, config, edit }: TabProps) {
                 </p>
                 <p className="mt-0.5 truncate text-[12.5px] text-soft">
                   {s.next === null
-                    ? "Can go to any stage"
+                    ? `Can go to any ${word}`
                     : s.next.length
                       ? `Can go to ${s.next.map(label).filter(Boolean).join(", ")}`
                       : "Stays here"}
@@ -764,7 +795,11 @@ function StagesTab({ type, config, edit }: TabProps) {
               <Button
                 variant="ghost"
                 size="icon-sm"
-                disabled={stages.length === 1}
+                disabled={
+                  stages.length === 1 ||
+                  (RECORD_INFO[type].needs.includes(s.kind) &&
+                    stages.filter((x) => x.kind === s.kind).length === 1)
+                }
                 aria-label={`Remove ${s.label}`}
                 onClick={() => remove(s.key)}
               >
@@ -774,25 +809,27 @@ function StagesTab({ type, config, edit }: TabProps) {
           ))}
         </ul>
       </Panel>
-      <Field
-        label={
-          type === "lead"
-            ? "When someone asks a manager to follow up, move it to"
-            : "When a follow-up is added, move it to"
-        }
-        hint="Finished ones are never moved."
-        className="max-w-md"
-      >
-        {(p) => (
-          <Select
-            {...p}
-            value={config.followUpStage ?? ""}
-            onChange={(e) => edit({ followUpStage: e.target.value || null })}
-            placeholder="Leave it where it is"
-            options={stages.filter((s) => s.kind === "open").map((s) => ({ value: s.key, label: s.label }))}
-          />
-        )}
-      </Field>
+      {RECORD_INFO[type].followUp && (
+        <Field
+          label={
+            type === "lead"
+              ? "When someone asks a manager to follow up, move it to"
+              : "When a follow-up is added, move it to"
+          }
+          hint="Finished ones are never moved."
+          className="max-w-md"
+        >
+          {(p) => (
+            <Select
+              {...p}
+              value={config.followUpStage ?? ""}
+              onChange={(e) => edit({ followUpStage: e.target.value || null })}
+              placeholder="Leave it where it is"
+              options={stages.filter((s) => s.kind === "open").map((s) => ({ value: s.key, label: s.label }))}
+            />
+          )}
+        </Field>
+      )}
       {editing && (
         <StageDialog
           type={type}
@@ -823,6 +860,8 @@ function StageDialog({
   onClose: () => void;
   onSave: (s: StageDef) => void;
 }) {
+  const word = RECORD_INFO[type].stages === "Stages" ? "stage" : "status";
+  const kinds = Object.entries(RECORD_INFO[type].kinds);
   const [s, setS] = useState(stage);
   const [error, setError] = useState<string | null>(null);
   const set = (patch: Partial<StageDef>) => setS({ ...s, ...patch });
@@ -830,7 +869,7 @@ function StageDialog({
   const full = others.filter((x) => x.highlight).length >= MAX_HIGHLIGHTS;
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent title={stage.label ? `Edit "${stage.label}"` : "Add stage"}>
+      <DialogContent title={stage.label ? `Edit "${stage.label}"` : `Add ${word}`}>
         <form
           className="grid gap-4"
           noValidate
@@ -839,7 +878,7 @@ function StageDialog({
             const label = s.label.trim();
             if (!label) return setError("Enter a name.");
             if (others.some((x) => x.label.toLowerCase() === label.toLowerCase()))
-              return setError("Another stage has this name.");
+              return setError("Another one has this name.");
             onSave({ ...s, label });
           }}
         >
@@ -858,19 +897,18 @@ function StageDialog({
                 />
               )}
             </Field>
-            <Field label="Meaning">
-              {(p) => (
-                <Select
-                  {...p}
-                  value={s.kind}
-                  onChange={(e) => set({ kind: e.target.value as StageKind })}
-                  options={Object.entries(RECORD_INFO[type].kinds).map(([value, label]) => ({
-                    value,
-                    label,
-                  }))}
-                />
-              )}
-            </Field>
+            {kinds.length > 1 && (
+              <Field label="Meaning">
+                {(p) => (
+                  <Select
+                    {...p}
+                    value={s.kind}
+                    onChange={(e) => set({ kind: e.target.value as StageKind })}
+                    options={kinds.map(([value, label]) => ({ value, label }))}
+                  />
+                )}
+              </Field>
+            )}
             <Field label="Colour">
               {(p) => (
                 <Select

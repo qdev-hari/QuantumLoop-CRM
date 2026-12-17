@@ -1,6 +1,14 @@
 // Task list grouped by status (templates/tasks.html, _task_rows.html). Groups run Complete first and
 // To Do last, as in Flask (SPEC A4); empty groups are hidden except To Do.
-import { CLOSED_TASKS, isClosedTask, TASK_STATUSES } from "@crm/shared/enums";
+import {
+  findField,
+  firstStage,
+  isFinished,
+  isShown,
+  stageFor,
+  stageLabel,
+  stagesOf,
+} from "@crm/shared/records";
 import { durationLabel } from "@crm/shared/time";
 import {
   ChevronRight,
@@ -15,6 +23,7 @@ import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useState } from "react";
 import { spring, useReducedMotion } from "@/components/motion";
 import { EmptyState } from "@/components/ui/display";
+import { useSetup } from "@/lib/setup";
 import { cn } from "@/lib/utils";
 import { useSetStatus } from "./api";
 import {
@@ -22,6 +31,7 @@ import {
   byDueAndPriority,
   CaseChip,
   DueLabel,
+  ListedFields,
   PriorityFlag,
   ProjectChip,
   StatusBadge,
@@ -37,6 +47,7 @@ const COLS = "sm:grid-cols-[minmax(0,1fr)_96px_104px_92px] lg:grid-cols-[minmax(
 
 export function ListView() {
   const { top, showClosed, term, filters } = useTasksView();
+  const config = useSetup("task");
   const [open, setOpen] = useState<Set<number>>(new Set());
   const [folded, setFolded] = useState<Set<string>>(new Set());
   const hit = (t: Nested) => !term || searchText(t).includes(term);
@@ -44,22 +55,27 @@ export function ListView() {
   if (filters.when) return <Flat when={filters.when} />;
 
   // Finished ones first, then from the furthest along to the ones not begun.
-  const unfinished = TASK_STATUSES.filter((s) => !isClosedTask(s)).reverse();
-  const groups = [...(showClosed ? CLOSED_TASKS : []), ...unfinished]
+  const first = firstStage(config);
+  const unfinished = stagesOf(config, "open").reverse();
+  const groups = [...(showClosed ? stagesOf(config, "won", "lost", "stopped") : []), ...unfinished]
     .map((status) => {
       const tasks = top
         .filter((t) => t.status === status)
         .filter((t) => hit(t) || t.subtasks.some(hit))
-        .sort(byDueAndPriority);
+        .sort(byDueAndPriority(config));
       return { status, tasks };
     })
-    .filter((g) => g.tasks.length || (g.status === "To Do" && !term));
+    .filter((g) => g.tasks.length || (g.status === first && !term));
   const shown = groups.reduce((n, g) => n + g.tasks.length, 0);
 
   return (
     <div className="min-w-0 overflow-hidden rounded-panel border border-line bg-panel shadow-card">
       <div className="border-b border-line px-3 py-2 sm:px-4">
-        <QuickAdd full projectId={filters.project ?? null} placeholder="Add a task" />
+        <QuickAdd
+          full
+          projectId={filters.project ?? null}
+          placeholder={`Add ${config.names.one.toLowerCase()}`}
+        />
       </div>
       <div
         className={cn("hidden border-b border-line px-4 py-2 text-[12px] font-bold text-faint sm:grid", COLS)}
@@ -67,8 +83,8 @@ export function ListView() {
       >
         <span>Name</span>
         <span>Assignee</span>
-        <span>Due date</span>
-        <span>Priority</span>
+        <span>{findField(config, "dueDate")?.label}</span>
+        <span>{isShown(config, "priority") && findField(config, "priority")?.label}</span>
       </div>
       {term && !shown && <EmptyState title="No tasks match your search." />}
       <LayoutGroup>
@@ -78,7 +94,7 @@ export function ListView() {
             <section
               key={g.status}
               className="border-b border-line last:border-b-0"
-              aria-label={`${g.status}, ${g.tasks.length} tasks`}
+              aria-label={`${stageLabel(config, g.status)}, ${g.tasks.length}`}
             >
               <button
                 type="button"
@@ -149,12 +165,13 @@ const EMPTY: Record<When, string> = {
 /** Tasks and subtasks of one kind, soonest first. Completed ones show the latest first. */
 function Flat({ when }: { when: When }) {
   const { all, term, today, filters } = useTasksView();
+  const config = useSetup("task");
   const tasks = all
     .filter((t) => isWhen(t, when, today) && (!term || searchText(t).includes(term)))
     .sort(
       when === "completed"
         ? (a, b) => String(b.completedAt).localeCompare(String(a.completedAt))
-        : byDueAndPriority,
+        : byDueAndPriority(config),
     );
   return (
     <div className="min-w-0 overflow-hidden rounded-panel border border-line bg-panel shadow-card">
@@ -223,7 +240,8 @@ export function TaskRow({
   showProject: boolean;
 }) {
   const setStatus = useSetStatus();
-  const done = isClosedTask(task.status);
+  const done = isFinished(task);
+  const config = useSetup("task");
   return (
     <div
       className={cn(
@@ -252,7 +270,7 @@ export function TaskRow({
         {nested && <CornerDownRight className="size-3.5 shrink-0 text-faint" aria-hidden />}
         <button
           type="button"
-          onClick={() => setStatus.mutate({ id: task.id, status: done ? "To Do" : "Complete" })}
+          onClick={() => setStatus.mutate({ id: task.id, status: stageFor(config, done ? "open" : "won") })}
           className="grid size-8 shrink-0 place-items-center rounded-full transition-transform hover:bg-panel-tint active:scale-90"
           aria-label={`${done ? "Reopen" : "Mark complete"}: ${task.title}`}
           title={done ? "Reopen task" : "Mark complete"}
@@ -273,6 +291,7 @@ export function TaskRow({
           {showProject && !nested && <ProjectChip project={task.project} />}
           {!nested && <CaseChip task={task} />}
           <TagList tags={task.tags} />
+          <ListedFields type="task" custom={task.custom} />
         </div>
       </div>
       {/* Phones: one meta line under the name. Tablet and up: columns. */}

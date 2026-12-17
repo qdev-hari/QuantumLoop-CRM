@@ -394,6 +394,7 @@ async function fill(tenant: Tenant) {
           projectManagerId: boss.id,
           projectType: "Internal",
           status: ["In Progress", "Planning", "Client Review", "Completed"][i]!,
+          closedAs: i === 3 ? "won" : null,
           priority: ["High", "Medium", "Low", "Medium"][i]!,
           startDate: ago(25),
           targetDate: addDays(today, [10, 30, -2, -5][i]!),
@@ -445,6 +446,7 @@ async function fill(tenant: Tenant) {
             createdBy: boss.id,
             createdAt: on(ago(7), "10:30"),
             completedAt: finished,
+            closedAs: finished ? "won" : null,
           })
           .returning();
         await db.insert(workTaskAssignees).values({ taskId: t!.id, userId: p.id });
@@ -466,6 +468,7 @@ async function fill(tenant: Tenant) {
               title,
               status: k ? "To Do" : "Complete",
               completedAt: k ? null : on(ago(1), "15:00"),
+              closedAs: k ? null : ("won" as const),
               createdBy: p.id,
             })),
           );
