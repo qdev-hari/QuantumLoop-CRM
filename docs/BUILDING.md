@@ -12,10 +12,19 @@ One server runs many companies, each with its own database. The address of a req
 - `db` is always the current company's database. There is no company id in any table and none is needed.
 - **Never keep per-user or per-record state in a plain module-level `Map` or variable.** Ids repeat
   between companies. Use `perTenant(() => new Map())` from `tenancy/context.ts`.
-- `registerJob({ run })` runs once for every active company. Give it a `module` if it belongs to one.
+- `registerJob({ run })` runs once for every active company. Give it a `module` if it belongs to one. Each
+  company's turn has connections of its own that are closed when it ends (`withOwnConnections` in
+  `db/client.ts`), so going round every company never holds a connection open for each. Use the same for
+  anything else that visits many companies; work that outlives its turn falls back to the ordinary pool.
+- Hash and check passwords only through `lib/passwords.ts`. Each one takes 64 MB and the service has 300 MB,
+  so they run two at a time; a sign-in counts its failed attempts again inside `passwordWork`.
 - Callbacks that start outside a request (a socket event) must be put back with `runInTenant`.
 - Files go through `storage`, which adds the company's folder. Links to the app use `tenantOrigin()`.
-- Nothing may say "QuantumLoop" or use its details for other companies: use `currentTenant().name`.
+- Nothing may say "QuantumLoop" or use its details for other companies: use `currentTenant().name`. That
+  includes where it is: the state a company sells from, for GST, is the one its own GSTIN names
+  (`homeState` in `modules/invoices/service.ts`).
+- A company's own domain is never under `PLATFORM_DOMAIN` (`moveCompany` refuses it), and may start with
+  anything, "admin." included: the web app asks the server whether an address is the super admin site.
 - Anything taken from this server's settings (`env`) that grants access belongs to the first company only.
 - Tables for companies and super admins live in the control database: `tenancy/schema.ts`, then
   `bun run db:generate:control` in `apps/api`.
@@ -91,7 +100,9 @@ cases as it does for leads.
   until the server has it.
 - `case_events` is append-only, like the activity log. Corrections log what was there before.
 - **Files** on leads and cases go through `/api/files`: uploaded first, tied to the record on save
-  (`tieFiles`), opened only by people who see the record, cleared after a day if never used.
+  (`tieFiles`), opened only by people who see the record, cleared after a day if never used. Nothing in the
+  database ties a file to its record, so whatever deletes a record calls `dropFilesOf`, and deleting a File
+  field calls `dropFilesOfFields`. The hourly `clearOrphanedFiles` is only the net under those.
 - **Punching with a selfie or location** (`attendance/evidence.ts`) is a setting. The plain punch routes
   refuse when it is on.
 - For an action that needs a reason or a day, describe it as an `Ask` (`components/ui/ask.tsx`).

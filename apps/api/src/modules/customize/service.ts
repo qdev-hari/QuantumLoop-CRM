@@ -37,7 +37,7 @@ import { broadcast } from "../../lib/realtime";
 import { countInt } from "../../lib/sqlx";
 import { afterCommit, transaction } from "../../lib/tx";
 import { currentTenant } from "../../tenancy/context";
-import { fileValue } from "../files/service";
+import { dropFilesOfFields, fileValue } from "../files/service";
 
 /** The table each kind of record lives in. */
 const TABLES = {
@@ -367,6 +367,12 @@ export async function saveConfig(
       await tx.execute(
         sql`UPDATE ${table} SET custom = ${table.custom} - ${f.key}::text WHERE ${table.custom} ? ${f.key}`,
       );
+    // Erasing a File field erases the files themselves, not only what pointed to them.
+    await dropFilesOfFields(
+      tx,
+      type,
+      removedFields.filter((f) => f.type === "file").map((f) => f.key),
+    );
     await syncClosed(tx, type, config);
 
     const values = { config, version: version + 1, updatedAt: new Date(), updatedBy: me.id };

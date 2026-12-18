@@ -50,7 +50,7 @@ import { idParam, optId, v } from "../../lib/validate";
 import { assertAssignable, caseFor, mayWork, visibleCase, visibleCases } from "../cases/policy";
 import { assertOpen } from "../cases/service";
 import { caseConfig, cleanCustom, taskConfig } from "../customize/service";
-import { tieFiles } from "../files/service";
+import { dropFilesOf, tieFiles } from "../files/service";
 import { markRead, notifyTaskComment } from "../notifications/service";
 import { visibleProjects } from "../projects/policy";
 import { fileKey, fileTaskFiles, folderForTask, freeStoredName, removeTaskFiles } from "./files";
@@ -1009,6 +1009,8 @@ export const tasksRoutes = router()
         .select({ storedName: workTaskFiles.storedName })
         .from(workTaskFiles)
         .where(inArray(workTaskFiles.taskId, [id, ...subIds]));
+      // Its subtasks go with it, so their files do too.
+      await dropFilesOf(tx, "task", [id, ...subIds]);
       await tx.delete(workTasks).where(eq(workTasks.id, id));
       await logActivity(tx, user, "Deleted task", "task", id, task.title);
       publishTaskChange(id, task.parentId, ...subIds);

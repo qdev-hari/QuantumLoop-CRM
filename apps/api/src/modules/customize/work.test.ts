@@ -5,8 +5,10 @@ import type { FieldDef, RecordConfig, StageDef } from "@crm/shared/records";
 import { addDays, todayIst } from "@crm/shared/time";
 import { eq } from "drizzle-orm";
 import { db } from "../../db/client";
-import { companies, notifications, projects, users, workTasks } from "../../db/schema";
+import { companies, notifications, projects, recordFiles, users, workTasks } from "../../db/schema";
+import { storage } from "../../lib/storage";
 import { client, makeUser, resetDb, type TestUser } from "../../test/helpers";
+import { clearOrphanedFiles, recordFileKey } from "../files/service";
 import { checkDueTasks, resetDueCheck } from "../notifications/service";
 
 let boss: TestUser;
@@ -347,6 +349,59 @@ describe("a company's own fields", () => {
     await db.update(workTasks).set({ projectId: id, createdBy: boss.id }).where(eq(workTasks.id, t.id));
     expect(await status(client(other).get(`/api/files/${file.id}`))).toBe(404);
     expect(await status(client(boss).get(`/api/files/${file.id}`))).toBe(200);
+  });
+
+  test("a file goes when its record does, or the field it was uploaded into", async () => {
+    const config = await must("task", addField(field("Photo", { type: "file" })));
+    const key = keyOf(config, "Photo");
+    const upload = async (name: string) => {
+      const form = new FormData();
+      form.set("file", new File([name], `${name}.txt`));
+      const { file } = await (await client(staff).post("/api/files/task", form)).json();
+      const [row] = await db.select().from(recordFiles).where(eq(recordFiles.id, file.id));
+      return {
+        value: file,
+        id: file.id as number,
+        onDisk: () => storage.exists(recordFileKey(row!.storedName)),
+      };
+    };
+    const there = async (id: number) =>
+      (await db.select().from(recordFiles).where(eq(recordFiles.id, id))).length === 1;
+
+    // Deleting a task takes its own file and its subtask's.
+    const [a, b, c, d] = [await upload("a"), await upload("b"), await upload("c"), await upload("d")];
+    const task = await newTask({ custom: { [key]: a.value } }, staff);
+    const sub = await newTask({ parentId: task.id }, staff);
+    await client(staff).json("PATCH", `/api/tasks/${sub.id}`, { custom: { [key]: b.value } });
+    const kept = await newTask({ custom: { [key]: c.value } }, staff);
+    expect([a.onDisk(), b.onDisk()]).toEqual([true, true]);
+    expect(await status(client(staff).delete(`/api/tasks/${task.id}`))).toBe(200);
+    expect([await there(a.id), await there(b.id), a.onDisk(), b.onDisk()]).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+    expect([await there(c.id), c.onDisk()]).toEqual([true, true]);
+
+    // A record that went some other way is found by the hourly sweep; what is in use is left alone.
+    const loose = await newTask({ custom: { [key]: d.value } }, staff);
+    await db.delete(workTasks).where(eq(workTasks.id, loose.id));
+    expect([await there(d.id), d.onDisk()]).toEqual([true, true]);
+    expect(await clearOrphanedFiles()).toBe(1);
+    expect([await there(d.id), d.onDisk()]).toEqual([false, false]);
+    expect([await there(c.id), c.onDisk()]).toEqual([true, true]);
+
+    // Deleting the field erases the files uploaded into it, on every record.
+    await must(
+      "task",
+      (cfg) => {
+        cfg.fields = cfg.fields.filter((f) => f.key !== key);
+      },
+      { erase: [key] },
+    );
+    expect([await there(c.id), c.onDisk()]).toEqual([false, false]);
+    expect((await db.select().from(workTasks).where(eq(workTasks.id, kept.id)))[0]!.custom).toEqual({});
   });
 
   test("only managers change the setup", async () => {

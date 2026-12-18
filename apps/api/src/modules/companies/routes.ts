@@ -24,7 +24,7 @@ import { countInt, ilike, outer } from "../../lib/sqlx";
 import { transaction } from "../../lib/tx";
 import { idParam, optId, str, v } from "../../lib/validate";
 import { cleanCustom, companyConfig } from "../customize/service";
-import { tieFiles } from "../files/service";
+import { dropFilesOf, tieFiles } from "../files/service";
 import { visibleLeads } from "../leads/policy";
 import { visibleProjects } from "../projects/policy";
 
@@ -455,6 +455,7 @@ export const companiesRoutes = router()
         ).map((r) => r.id);
         // v2: clear leads.contact_id for the deleted contacts too (SPEC 6)
         if (ids.length) await tx.update(leads).set({ contactId: null }).where(inArray(leads.contactId, ids));
+        await dropFilesOf(tx, "company", [id]);
         await tx.delete(companies).where(eq(companies.id, id)); // contacts cascade; leads/visits/projects/invoices set null
         await logActivity(tx, user, "Company Deleted", "company", id, company.name);
         return { ok: true, message: `${(await companyConfig(tx)).names.one} and its contacts deleted.` };

@@ -25,7 +25,7 @@ import { badRequest, found, notFound } from "../../lib/errors";
 import { sameText } from "../../lib/sqlx";
 import { transaction } from "../../lib/tx";
 import { cleanBuiltIn, cleanCustom, leadConfig, newCompanyStatus } from "../customize/service";
-import { tieFiles } from "../files/service";
+import { dropFilesOf, tieFiles } from "../files/service";
 import { visibleLeads } from "./policy";
 
 export async function getVisibleLead(tx: Tx, user: CurrentUser, id: number) {
@@ -641,6 +641,7 @@ export async function deleteLeadRow(user: CurrentUser, id: number) {
     const lead = await getVisibleLead(tx, user, id);
     if (lead.ownerId !== user.id && user.role !== "manager")
       throw badRequest("Only the owner or a manager can delete this lead.");
+    await dropFilesOf(tx, "lead", [id]);
     await tx.delete(leads).where(eq(leads.id, id));
     await logActivity(tx, user, "Lead Deleted", "lead", id, lead.name);
     return { ok: true, message: "Lead deleted." };
