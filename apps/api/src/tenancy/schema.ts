@@ -1,6 +1,6 @@
 // The control database: the list of companies, the super admins and what they did. It holds no
 // company data. Its migrations are in db/control-migrations (bun run db:generate:control).
-import type { CompanyTheme } from "@crm/shared/appearance";
+import type { Appearance, CompanyTheme } from "@crm/shared/appearance";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -112,6 +112,8 @@ export const platformAdmins = pgTable(
     // A one-time link to choose a password and add the authenticator app.
     setupTokenHash: text("setup_token_hash"),
     setupExpiresAt: ts("setup_expires_at"),
+    // How they see this site; null is the standard look.
+    appearance: jsonb("appearance").$type<Appearance>(),
     disabledAt: ts("disabled_at"),
     lastLoginAt: ts("last_login_at"),
     createdAt: createdAt(),

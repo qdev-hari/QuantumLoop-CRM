@@ -1,5 +1,6 @@
 // Super admins: the people who run the platform. They have no access to any company's records; a
 // password and an authenticator code are both always needed.
+import { type Appearance, cleanAppearance } from "@crm/shared/appearance";
 import { and, count, sql as dsql, eq, gt, gte, isNull, lt, or } from "drizzle-orm";
 import { hashToken, randomToken } from "../auth/sessions";
 import { env } from "../env";
@@ -16,7 +17,15 @@ const SESSION_HOURS = 12;
 export const MIN_PASSWORD = 12;
 const ISSUER = "QuantumLoop CRM Admin";
 
-export type Admin = { id: number; name: string; email: string };
+export type Admin = { id: number; name: string; email: string; appearance: Appearance | null };
+
+type AdminRow = typeof platformAdmins.$inferSelect;
+const asAdmin = (a: Pick<AdminRow, keyof Admin>): Admin => ({
+  id: a.id,
+  name: a.name,
+  email: a.email,
+  appearance: a.appearance ? cleanAppearance(a.appearance) : null,
+});
 
 /** A new super admin, or a new setup link for an existing one (lost phone or password). */
 export async function inviteAdmin(rawEmail: string, rawName: string) {
@@ -105,10 +114,8 @@ export async function finishSetup(token: string, secret: string, password: strin
     // A new password ends every older session.
     await tx.delete(platformSessions).where(eq(platformSessions.adminId, admin.id));
   });
-  return { id: admin.id, name: admin.name, email: admin.email };
+  return asAdmin(admin);
 }
-
-type AdminRow = typeof platformAdmins.$inferSelect;
 
 /** A code from their app, used up so it works once, even when two requests arrive together. */
 async function useCode(admin: AdminRow, code: string) {
@@ -138,6 +145,13 @@ async function proveItsThem(admin: AdminRow, password: string, code: string) {
     throw badRequest("That code is not right. Enter the newest one from your app.", {
       code: "That code is not right. Enter the newest one from your app.",
     });
+}
+
+/** Only choices from the lists are kept. */
+export async function saveLook(id: number, look: unknown) {
+  const appearance = look ? cleanAppearance(look) : null;
+  await control.update(platformAdmins).set({ appearance }).where(eq(platformAdmins.id, id));
+  return appearance;
 }
 
 export async function renameAdmin(id: number, name: string) {
@@ -263,7 +277,7 @@ export async function signIn(rawEmail: string, password: string, code: string, r
   await control
     .delete(platformLoginAttempts)
     .where(or(eq(platformLoginAttempts.email, email), eq(platformLoginAttempts.remoteAddr, remoteAddr)));
-  return { id: admin.id, name: admin.name, email: admin.email } satisfies Admin;
+  return asAdmin(admin);
 }
 
 export async function createAdminSession(adminId: number, userAgent?: string) {
@@ -279,7 +293,12 @@ export async function createAdminSession(adminId: number, userAgent?: string) {
 export async function loadAdmin(token: string): Promise<Admin | null> {
   if (!token || token.length > 100) return null;
   const [row] = await control
-    .select({ id: platformAdmins.id, name: platformAdmins.name, email: platformAdmins.email })
+    .select({
+      id: platformAdmins.id,
+      name: platformAdmins.name,
+      email: platformAdmins.email,
+      appearance: platformAdmins.appearance,
+    })
     .from(platformSessions)
     .innerJoin(platformAdmins, eq(platformAdmins.id, platformSessions.adminId))
     .where(
@@ -289,7 +308,7 @@ export async function loadAdmin(token: string): Promise<Admin | null> {
         isNull(platformAdmins.disabledAt),
       ),
     );
-  return row ?? null;
+  return row ? asAdmin(row) : null;
 }
 
 export const endAdminSession = (token: string) =>

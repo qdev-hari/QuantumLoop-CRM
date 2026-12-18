@@ -50,6 +50,13 @@
       "when": 1797574795667,
       "tag": "0006_billing_announcements_help",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797577971251,
+      "tag": "0007_admin_appearance",
+      "breakpoints": true
     }
   ]
 }

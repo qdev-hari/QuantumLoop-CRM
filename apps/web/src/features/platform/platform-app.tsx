@@ -1,5 +1,6 @@
 // The super admin site: companies, plans and billing, announcements, help requests, super admins, the record
 // of what they did, and one's own account.
+import { cleanAppearance, STANDARD } from "@crm/shared/appearance";
 import { timeAgo } from "@crm/shared/time";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -26,6 +27,7 @@ import { Avatar, Badge, EmptyState, Panel } from "@/components/ui/display";
 import { Field, FormGrid, Input, Select } from "@/components/ui/field";
 import { Menu, MenuContent, MenuItem, MenuTrigger, TipProvider } from "@/components/ui/menu";
 import { call, errorMessage, setUnauthorizedHandler } from "@/lib/api";
+import { applyAppearance, saving } from "@/lib/appearance";
 import { useOffline } from "@/lib/online";
 import { useOptimistic } from "@/lib/query";
 import { useTheme } from "@/lib/theme";
@@ -42,6 +44,7 @@ import {
   platform,
   tenantsQuery,
 } from "./api";
+import { AdminAppearance } from "./appearance";
 import { BillingPage } from "./billing-page";
 import { ActivityRows, LoadingRows, SearchBox, ShownOnce } from "./bits";
 import { Companies } from "./companies";
@@ -83,6 +86,7 @@ const MENU: Array<{
     glyph: "admin",
     items: [
       { to: "account", label: "My account", glyph: "users" },
+      { to: "appearance", label: "Appearance", glyph: "theme" },
       { to: "admins", label: "Super admins", glyph: "team" },
       { to: "activity", label: "Activity", glyph: "logs" },
     ],
@@ -96,6 +100,7 @@ type Page =
   | "billing"
   | "plans"
   | "account"
+  | "appearance"
   | "admins"
   | "activity";
 const PAGES = new Set(MENU.flatMap((s) => s.items.map((i) => i.to as string)));
@@ -134,6 +139,12 @@ export function PlatformApp() {
     window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
   }, [qc]);
+
+  // This super admin's, not that of whoever used this device before.
+  const look = admin && JSON.stringify(admin.appearance ?? STANDARD);
+  useEffect(() => {
+    if (look && !saving.on) applyAppearance(cleanAppearance(JSON.parse(look)));
+  }, [admin?.id, look]);
 
   const logout = async () => {
     await call(platform.logout.$post());
@@ -200,6 +211,7 @@ export function PlatformApp() {
         {at.page === "activity" && <Activity />}
         {at.page === "admins" && <Admins meId={admin.id} />}
         {at.page === "account" && <Account />}
+        {at.page === "appearance" && <AdminAppearance />}
       </ShellFrame>
     );
   }

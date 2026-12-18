@@ -37,6 +37,7 @@ import {
   inviteAdmin,
   loadAdmin,
   renameAdmin,
+  saveLook,
   sessionsOf,
   signIn,
   startNewAuthenticator,
@@ -883,6 +884,11 @@ const signedIn = new Hono<Env>()
     c.header("Cache-Control", "no-store");
     return c.json({ admin: me, sessions: await sessionsOf(me.id, getCookie(c, COOKIE) ?? "") });
   })
+  .put(
+    "/account/appearance",
+    v("json", z.object({ look: z.record(z.string().max(20), z.unknown()).nullable() })),
+    async (c) => c.json({ appearance: await saveLook(c.get("admin").id, c.req.valid("json").look) }),
+  )
   .put("/account/name", v("json", z.object({ name: str(80) })), async (c) => {
     const name = await renameAdmin(c.get("admin").id, c.req.valid("json").name);
     return c.json({ name, message: "Name saved." });

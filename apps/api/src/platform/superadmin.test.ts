@@ -1,6 +1,7 @@
 // The super admin site end to end: plans and billing, managers, addresses, copies of data, help requests,
 // announcements, the activity record and a super admin's own account. Two real companies, built through it.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { THEMES } from "@crm/shared/appearance";
 import { addDays, todayIst } from "@crm/shared/time";
 import { sql as dsql, eq } from "drizzle-orm";
 import JSZip from "jszip";
@@ -463,6 +464,18 @@ describe("the activity record and my own account", () => {
     expect(acme.entries.every((e: { tenantName: string }) => e.tenantName === "Acme")).toBe(true);
     const file = await platform("/audit/file?q=plan");
     expect(file.headers.get("content-type")).toContain("spreadsheetml");
+  });
+
+  test("a super admin's look is their own, made only of the choices offered", async () => {
+    const ocean = THEMES.find((t) => t.id === "ocean")!.look;
+    const mine = async () => (await json("/me")).admin.appearance;
+    expect(await mine()).toBeNull();
+    await json("/account/appearance", { look: { ...ocean, font: "Comic Sans" } }, "PUT");
+    expect(await mine()).toEqual({ ...ocean, font: "standard" });
+    const company = await (await ask(origin(companies.acme!), "/api/auth/me")).json();
+    expect(company.company.look).toBeNull();
+    await json("/account/appearance", { look: null }, "PUT");
+    expect(await mine()).toBeNull();
   });
 
   test("a password change needs the old one and a code, and ends the other sessions", async () => {
