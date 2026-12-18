@@ -3,7 +3,8 @@
 // when a manager there allows one, happens at the company's own address (tenancy/support.ts).
 import { MODULE_KEYS, type ModuleKey } from "@crm/shared/access";
 import { COMPANY_TEMPLATES, TEMPLATE_KEYS } from "@crm/shared/templates";
-import { count, desc, sql as dsql, eq, isNull, max } from "drizzle-orm";
+import { addDays, istToDate, todayIst } from "@crm/shared/time";
+import { and, count, desc, sql as dsql, eq, gte, ilike, isNull, lt, max, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
@@ -14,25 +15,63 @@ import { db } from "../db/client";
 import { users } from "../db/schema";
 import { AppError, badRequest, conflict, found } from "../lib/errors";
 import { closeAllSockets } from "../lib/realtime";
-import { idParam, isEmail, required, str, v } from "../lib/validate";
+import { idParam, isEmail, optDate, required, str, v } from "../lib/validate";
 import { runInTenant } from "../tenancy/context";
 import { KEEP_DAYS } from "../tenancy/deletion";
 import { clientAddress, sameSiteOnly } from "../tenancy/middleware";
 import { buildTenant, cleanModules, dbNameFor } from "../tenancy/provision";
 import { control, refreshTenants, slugProblem, tenantOrigin, toTenant } from "../tenancy/registry";
-import { platformAdmins, platformAudit, platformSessions, tenants } from "../tenancy/schema";
+import { payments, plans, platformAdmins, platformAudit, platformSessions, tenants } from "../tenancy/schema";
 import { issueTicket, openGrant } from "../tenancy/support";
 import {
   type Admin,
   audit,
+  changePassword,
+  confirmNewAuthenticator,
   createAdminSession,
   endAdminSession,
+  endOtherSession,
   finishSetup,
   inviteAdmin,
   loadAdmin,
+  renameAdmin,
+  sessionsOf,
   signIn,
+  startNewAuthenticator,
   startSetup,
 } from "./admins";
+import { createAnnouncement, endAnnouncement, listAnnouncements, updateAnnouncement } from "./announcements";
+import {
+  applyPlan,
+  type Billing,
+  billingOf,
+  billingSummary,
+  type Plan,
+  paymentsOf,
+  planList,
+  plansById,
+  recentPayments,
+  settlePayments,
+} from "./billing";
+import {
+  addManager,
+  companyFacts,
+  exportCompany,
+  giveFirstManagerPassword,
+  managersOf,
+  mayExport,
+  moveCompany,
+  recordExport,
+  resetManagerPassword,
+} from "./companies";
+import {
+  allRequests,
+  answerFromSupport,
+  openCount,
+  requestForSupport,
+  setStatus,
+  tenantsWithOpen,
+} from "./help";
 
 type Env = { Variables: { admin: Admin } };
 type Row = typeof tenants.$inferSelect;
@@ -73,10 +112,11 @@ async function usage(row: Row) {
   }
 }
 
-const view = (t: Row) => ({
+const view = (t: Row, plan: Plan | null = null) => ({
   id: t.id,
   name: t.name,
   slug: t.slug,
+  domain: t.domain,
   status: t.status as "creating" | "active" | "suspended" | "failed",
   isPrimary: t.isPrimary,
   url: tenantOrigin(t),
@@ -90,7 +130,11 @@ const view = (t: Row) => ({
   deleteAfter: t.deleteAfter?.toISOString() ?? null,
   lastError: t.lastError,
   createdAt: t.createdAt.toISOString(),
+  billing: billingOf(t, plan) as Billing,
 });
+const planOf = async (t: Row) =>
+  t.planId ? ((await control.select().from(plans).where(eq(plans.id, t.planId)))[0] ?? null) : null;
+const viewOf = async (t: Row) => view(t, await planOf(t));
 
 async function tenantById(id: number) {
   return found((await control.select().from(tenants).where(eq(tenants.id, id)))[0], "Company not found.");
@@ -115,12 +159,70 @@ const details = {
   notes: str(2000),
 };
 
+const planBody = {
+  name: required("The plan's name", 60),
+  modules: moduleList,
+  maxUsers,
+  price: z.number().int().min(0, "Enter 0 or more.").max(100_000_000),
+  period: z.enum(["month", "year"]),
+  trialDays: z.number().int().min(0).max(365),
+  notes: str(1000),
+};
+
+const announcementBody = {
+  title: str(150),
+  body: str(2000),
+  tone: z.enum(["info", "warning"]),
+  startsAt: z.string().max(40).nullable(),
+  endsAt: z.string().max(40).nullable(),
+  tenantIds: z.array(z.number().int().positive()).max(1000).nullable(),
+};
+
+const PAGE = 100;
+const auditQuery = {
+  q: str(100),
+  tenantId: z.coerce.number().int().positive().optional(),
+  adminId: z.coerce.number().int().positive().optional(),
+  from: optDate,
+  to: optDate,
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+};
+function auditWhere(q: {
+  q: string;
+  tenantId?: number;
+  adminId?: number;
+  from: string | null;
+  to: string | null;
+}) {
+  const like = q.q && `%${q.q.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
+  return and(
+    like
+      ? or(
+          ilike(platformAudit.action, like),
+          ilike(platformAudit.tenantName, like),
+          ilike(platformAudit.adminName, like),
+        )
+      : undefined,
+    q.tenantId ? eq(platformAudit.tenantId, q.tenantId) : undefined,
+    q.adminId ? eq(platformAudit.adminId, q.adminId) : undefined,
+    q.from ? gte(platformAudit.createdAt, istToDate(q.from, "00:00")) : undefined,
+    q.to ? lt(platformAudit.createdAt, istToDate(addDays(q.to, 1), "00:00")) : undefined,
+  );
+}
+
 const signedIn = new Hono<Env>()
   .use(requireAdmin)
   .get("/tenants", async (c) => {
     const rows = await control.select().from(tenants).orderBy(desc(tenants.isPrimary), tenants.name);
+    const byId = await plansById();
+    const open = new Map((await tenantsWithOpen(rows.map((t) => t.id))).map((r) => [r.tenantId, r.n]));
     const list = [];
-    for (const t of rows) list.push({ ...view(t), usage: await usage(t) });
+    for (const t of rows)
+      list.push({
+        ...view(t, t.planId ? (byId.get(t.planId) ?? null) : null),
+        usage: await usage(t),
+        openHelp: open.get(t.id) ?? 0,
+      });
     c.header("Cache-Control", "no-store");
     return c.json({ tenants: list });
   })
@@ -135,21 +237,36 @@ const signedIn = new Hono<Env>()
         slug: str(30).transform((s) => s.toLowerCase()),
         adminName: required("The first manager's name", 80),
         adminEmail: required("The first manager's email", 200).transform((s) => s.toLowerCase()),
+        planId: z.number().int().positive().nullish(),
+        firstSignIn: z.enum(["google", "password"]).default("google"),
       }),
     ),
     async (c) => {
-      const body = c.req.valid("json");
+      const { planId, firstSignIn, ...body } = c.req.valid("json");
+      const plan = planId ? (await control.select().from(plans).where(eq(plans.id, planId)))[0] : undefined;
+      if (planId && (!plan || plan.archivedAt)) throw badRequest("Choose a plan from the list.");
       const problem = slugProblem(body.slug);
       if (problem) throw badRequest(problem, { slug: problem });
       if (!isEmail(body.adminEmail))
         throw badRequest("Enter a valid email.", { adminEmail: "Enter a valid email." });
-      if (body.emailDomain && !body.adminEmail.endsWith(`@${body.emailDomain}`)) {
+      if (firstSignIn === "google" && body.emailDomain && !body.adminEmail.endsWith(`@${body.emailDomain}`)) {
         const message = `The first manager's email must be on ${body.emailDomain}, or they could not sign in.`;
         throw badRequest(message, { adminEmail: message });
       }
       const [row] = await control
         .insert(tenants)
-        .values({ ...body, dbName: dbNameFor(body.slug) })
+        .values({
+          ...body,
+          dbName: dbNameFor(body.slug),
+          ...(plan
+            ? {
+                planId: plan.id,
+                modules: cleanModules(plan.modules as ModuleKey[]),
+                maxUsers: plan.maxUsers,
+                trialEndsAt: plan.trialDays > 0 ? addDays(todayIst(), plan.trialDays) : null,
+              }
+            : {}),
+        })
         .onConflictDoNothing()
         .returning();
       if (!row) throw conflict(`The address "${body.slug}" is already used by another company.`);
@@ -157,10 +274,16 @@ const signedIn = new Hono<Env>()
         slug: row.slug,
         modules: row.modules,
         setup: COMPANY_TEMPLATES[body.template].label,
+        plan: plan?.name ?? null,
+        firstSignIn,
       });
       const done = await buildTenant(row.id);
+      const temporaryPassword =
+        done.status === "active" && firstSignIn === "password" ? await giveFirstManagerPassword(done) : null;
+      c.header("Cache-Control", "no-store");
       return c.json({
-        tenant: view(done),
+        tenant: await viewOf(done),
+        temporaryPassword,
         message:
           done.status === "active"
             ? `${done.name} is ready.`
@@ -199,7 +322,7 @@ const signedIn = new Hono<Env>()
       .returning();
     await refreshTenants();
     if (Object.keys(after).length) await audit(c.get("admin"), "Company changed", saved!, { before, after });
-    return c.json({ tenant: view(saved!), message: `${saved!.name} saved.` });
+    return c.json({ tenant: await viewOf(saved!), message: `${saved!.name} saved.` });
   })
 
   .post(
@@ -299,10 +422,477 @@ const signedIn = new Hono<Env>()
     },
   )
 
-  .get("/audit", async (c) => {
-    const rows = await control.select().from(platformAudit).orderBy(desc(platformAudit.id)).limit(200);
+  // ---- one company ----
+  .get("/tenants/:id", v("param", idParam), async (c) => {
+    const row = await tenantById(c.req.valid("param").id);
+    const history = await control
+      .select()
+      .from(platformAudit)
+      .where(eq(platformAudit.tenantId, row.id))
+      .orderBy(desc(platformAudit.id))
+      .limit(100);
     c.header("Cache-Control", "no-store");
-    return c.json({ entries: rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })) });
+    return c.json({
+      tenant: { ...(await viewOf(row)), usage: await usage(row) },
+      facts: await companyFacts(row),
+      managers: await managersOf(row),
+      payments: await paymentsOf(row.id),
+      help: await allRequests({ tenantId: row.id }),
+      history: history.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
+      canExport: await mayExport(row),
+    });
+  })
+
+  .put(
+    "/tenants/:id/billing",
+    v("param", idParam),
+    v(
+      "json",
+      z.object({
+        planId: z.number().int().positive().nullable(),
+        price: z.number().int().min(0).max(100_000_000).nullable(),
+        trialEndsAt: optDate,
+        billingEmail: str(200),
+        autoPause: z.boolean(),
+        /** Also take the plan's modules and user limit. */
+        applyPlan: z.boolean().default(false),
+      }),
+    ),
+    async (c) => {
+      const row = await tenantById(c.req.valid("param").id);
+      if (row.isPrimary) throw badRequest("The company that runs this server has no plan.");
+      const body = c.req.valid("json");
+      const plan = body.planId
+        ? (await control.select().from(plans).where(eq(plans.id, body.planId)))[0]
+        : null;
+      if (body.planId && !plan) throw badRequest("Choose a plan from the list.");
+      if (body.billingEmail && !isEmail(body.billingEmail))
+        throw badRequest("Enter a valid email.", { billingEmail: "Enter a valid email." });
+      const set = {
+        planId: body.planId,
+        price: body.price,
+        trialEndsAt: body.trialEndsAt,
+        billingEmail: body.billingEmail || null,
+        autoPause: body.autoPause,
+        billingNotice: null,
+        ...(plan && body.applyPlan
+          ? { modules: cleanModules(plan.modules as ModuleKey[]), maxUsers: plan.maxUsers }
+          : {}),
+        updatedAt: new Date(),
+      };
+      const [saved] = await control.update(tenants).set(set).where(eq(tenants.id, row.id)).returning();
+      await refreshTenants();
+      await audit(c.get("admin"), "Billing changed", row, {
+        plan: plan?.name ?? null,
+        price: body.price,
+        trialEndsAt: body.trialEndsAt,
+        autoPause: body.autoPause,
+        appliedPlan: !!(plan && body.applyPlan),
+      });
+      return c.json({ tenant: view(saved!, plan ?? null), message: "Billing saved." });
+    },
+  )
+
+  .post(
+    "/tenants/:id/payments",
+    v("param", idParam),
+    v(
+      "json",
+      z.object({
+        amount: z.number().int().min(1, "Enter the amount.").max(100_000_000),
+        paidOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the day."),
+        coversUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the day."),
+        method: str(50),
+        reference: str(100),
+        note: str(500),
+      }),
+    ),
+    async (c) => {
+      const row = await tenantById(c.req.valid("param").id);
+      if (row.isPrimary) throw badRequest("The company that runs this server has no plan.");
+      const body = c.req.valid("json");
+      if (body.paidOn > todayIst())
+        throw badRequest("A payment can't be in the future.", { paidOn: "Not in the future." });
+      if (body.coversUntil < body.paidOn)
+        throw badRequest("It must cover time after it was paid.", {
+          coversUntil: "After the day it was paid.",
+        });
+      await control.insert(payments).values({ ...body, tenantId: row.id, recordedBy: c.get("admin").name });
+      const { tenant, resumed } = await settlePayments(row.id);
+      await audit(c.get("admin"), "Payment recorded", row, {
+        amount: body.amount,
+        coversUntil: body.coversUntil,
+        resumed,
+      });
+      return c.json({
+        tenant: await viewOf(tenant),
+        message: resumed ? `Payment saved. ${row.name} is active again.` : "Payment saved.",
+      });
+    },
+  )
+  .delete("/payments/:id", v("param", idParam), async (c) => {
+    const [gone] = await control
+      .delete(payments)
+      .where(eq(payments.id, c.req.valid("param").id))
+      .returning();
+    const payment = found(gone, "That payment was not found.");
+    const { tenant } = await settlePayments(payment.tenantId);
+    await audit(c.get("admin"), "Payment removed", tenant, {
+      amount: payment.amount,
+      paidOn: payment.paidOn,
+    });
+    return c.json({ ok: true, message: "Payment removed." });
+  })
+  .get("/payments", async (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json({ payments: await recentPayments(200) });
+  })
+
+  .post(
+    "/tenants/:id/managers",
+    v("param", idParam),
+    v(
+      "json",
+      z.object({
+        name: required("Their name", 80),
+        email: required("Their email", 200),
+        password: z.boolean(),
+      }),
+    ),
+    async (c) => {
+      const row = await tenantById(c.req.valid("param").id);
+      const body = c.req.valid("json");
+      const made = await addManager(row, body, c.get("admin").name);
+      await audit(c.get("admin"), "Manager added", row, { email: body.email, password: body.password });
+      c.header("Cache-Control", "no-store");
+      return c.json({ ...made, message: `${body.name} is a manager there now.` });
+    },
+  )
+  .post(
+    "/tenants/:id/managers/:userId/password",
+    v(
+      "param",
+      z.object({ id: z.coerce.number().int().positive(), userId: z.coerce.number().int().positive() }),
+    ),
+    v("json", z.object({ reason: required("A reason", 300) })),
+    async (c) => {
+      const { id, userId } = c.req.valid("param");
+      const row = await tenantById(id);
+      const done = await resetManagerPassword(row, userId, c.get("admin").name);
+      await audit(c.get("admin"), "Manager password reset", row, {
+        for: done.name,
+        reason: c.req.valid("json").reason,
+      });
+      c.header("Cache-Control", "no-store");
+      return c.json(done);
+    },
+  )
+
+  .put(
+    "/tenants/:id/address",
+    v("param", idParam),
+    v("json", z.object({ slug: str(30), domain: str(253) })),
+    async (c) => {
+      const row = await tenantById(c.req.valid("param").id);
+      const { row: saved, changed } = await moveCompany(row, c.req.valid("json"));
+      if (changed)
+        await audit(c.get("admin"), "Address changed", row, {
+          before: { slug: row.slug, domain: row.domain },
+          after: { slug: saved.slug, domain: saved.domain },
+        });
+      return c.json({
+        tenant: await viewOf(saved),
+        message: changed
+          ? `${row.name} is now at ${tenantOrigin(saved)}. Everyone there signs in again.`
+          : "Nothing changed.",
+      });
+    },
+  )
+
+  .get("/tenants/:id/export", v("param", idParam), async (c) => {
+    const row = await tenantById(c.req.valid("param").id);
+    if (!(await mayExport(row)))
+      throw conflict(
+        "A copy can be taken when the company is paused, or while a manager there lets support in. Its managers can also download one themselves under Customise.",
+      );
+    const { bytes, rows, files } = await runInTenant(toTenant(row), () => exportCompany());
+    await recordExport(row, { id: null, name: `Platform support (${c.get("admin").name})` });
+    await audit(c.get("admin"), "Company data downloaded", row, { rows, files });
+    return new Response(bytes as unknown as BodyInit, {
+      headers: {
+        "Content-Type": "application/zip",
+        "Content-Disposition": `attachment; filename="${row.slug}-${todayIst()}.zip"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  })
+
+  // ---- plans ----
+  .get("/plans", async (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json({ plans: await planList() });
+  })
+  .post("/plans", v("json", z.object(planBody)), async (c) => {
+    const body = c.req.valid("json");
+    const [row] = await control.insert(plans).values(body).onConflictDoNothing().returning();
+    if (!row)
+      throw conflict("A plan with that name already exists.", { name: "Another plan has this name." });
+    await audit(c.get("admin"), "Plan created", null, {
+      plan: row.name,
+      price: row.price,
+      period: row.period,
+    });
+    return c.json({ ok: true, message: `${row.name} saved.` });
+  })
+  .put(
+    "/plans/:id",
+    v("param", idParam),
+    v("json", z.object({ ...planBody, apply: z.boolean().default(false) })),
+    async (c) => {
+      const { apply, ...body } = c.req.valid("json");
+      let row: Plan | undefined;
+      try {
+        [row] = await control
+          .update(plans)
+          .set(body)
+          .where(eq(plans.id, c.req.valid("param").id))
+          .returning();
+      } catch {
+        throw conflict("A plan with that name already exists.", { name: "Another plan has this name." });
+      }
+      const plan = found(row, "That plan was not found.");
+      const moved = apply ? await applyPlan(plan) : 0;
+      await audit(c.get("admin"), "Plan changed", null, { plan: plan.name, appliedTo: moved });
+      return c.json({
+        ok: true,
+        message: apply
+          ? `${plan.name} saved, and ${moved} ${moved === 1 ? "company" : "companies"} updated.`
+          : `${plan.name} saved.`,
+      });
+    },
+  )
+  .post(
+    "/plans/:id/archive",
+    v("param", idParam),
+    v("json", z.object({ archived: z.boolean() })),
+    async (c) => {
+      const { archived } = c.req.valid("json");
+      const [row] = await control
+        .update(plans)
+        .set({ archivedAt: archived ? new Date() : null })
+        .where(eq(plans.id, c.req.valid("param").id))
+        .returning();
+      const plan = found(row, "That plan was not found.");
+      await audit(c.get("admin"), archived ? "Plan retired" : "Plan brought back", null, { plan: plan.name });
+      return c.json({
+        ok: true,
+        message: archived
+          ? `${plan.name} is no longer offered. Companies on it keep it.`
+          : `${plan.name} is offered again.`,
+      });
+    },
+  )
+
+  // ---- the overview ----
+  .get("/overview", async (c) => {
+    const rows = await control.select().from(tenants);
+    const byStatus = { active: 0, suspended: 0, creating: 0, failed: 0 } as Record<string, number>;
+    for (const t of rows) byStatus[t.status] = (byStatus[t.status] ?? 0) + 1;
+    let users = 0;
+    let bytes = 0;
+    for (const t of rows) {
+      const u = await usage(t);
+      if (u) {
+        users += u.activeUsers;
+        bytes += u.bytes;
+      }
+    }
+    const since = new Date(Date.now() - 30 * 86_400_000);
+    const recent = await control.select().from(platformAudit).orderBy(desc(platformAudit.id)).limit(10);
+    c.header("Cache-Control", "no-store");
+    return c.json({
+      companies: rows.length,
+      byStatus,
+      newThisMonth: rows.filter((t) => t.createdAt >= since).length,
+      users,
+      bytes,
+      waitingDeletion: rows.filter((t) => t.deleteAfter).length,
+      failed: rows
+        .filter((t) => t.status === "failed")
+        .map((t) => ({ id: t.id, name: t.name, error: t.lastError })),
+      openHelp: await openCount(),
+      billing: await billingSummary(),
+      recent: recent.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
+    });
+  })
+
+  // ---- announcements ----
+  .get("/announcements", async (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json({ announcements: await listAnnouncements() });
+  })
+  .post("/announcements", v("json", z.object(announcementBody)), async (c) => {
+    const made = await createAnnouncement(c.req.valid("json"), c.get("admin").name);
+    await audit(c.get("admin"), "Announcement made", null, { title: made.title });
+    return c.json({ ok: true, message: "Announcement saved." });
+  })
+  .put("/announcements/:id", v("param", idParam), v("json", z.object(announcementBody)), async (c) => {
+    const saved = await updateAnnouncement(c.req.valid("param").id, c.req.valid("json"));
+    await audit(c.get("admin"), "Announcement changed", null, { title: saved.title });
+    return c.json({ ok: true, message: "Announcement saved." });
+  })
+  .post("/announcements/:id/end", v("param", idParam), async (c) => {
+    const ended = await endAnnouncement(c.req.valid("param").id);
+    await audit(c.get("admin"), "Announcement taken down", null, { title: ended.title });
+    return c.json({ ok: true, message: "Taken down." });
+  })
+
+  // ---- help requests ----
+  .get(
+    "/help",
+    v(
+      "query",
+      z.object({
+        status: z.enum(["open", "answered", "closed"]).optional(),
+        tenantId: z.coerce.number().int().positive().optional(),
+      }),
+    ),
+    async (c) => {
+      c.header("Cache-Control", "no-store");
+      return c.json({ requests: await allRequests(c.req.valid("query")), open: await openCount() });
+    },
+  )
+  .get("/help/:id", v("param", idParam), async (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json(await requestForSupport(c.req.valid("param").id));
+  })
+  .post("/help/:id/reply", v("param", idParam), v("json", z.object({ body: str(5000) })), async (c) => {
+    const row = await answerFromSupport(c.get("admin"), c.req.valid("param").id, c.req.valid("json").body);
+    await audit(
+      c.get("admin"),
+      "Help request answered",
+      { id: row.tenantId, name: (await tenantById(row.tenantId)).name },
+      { subject: row.subject },
+    );
+    return c.json({ ok: true, message: "Reply sent." });
+  })
+  .post(
+    "/help/:id/status",
+    v("param", idParam),
+    v("json", z.object({ status: z.enum(["open", "closed"]) })),
+    async (c) => {
+      const { status } = c.req.valid("json");
+      const row = await setStatus(c.req.valid("param").id, status);
+      await audit(
+        c.get("admin"),
+        status === "closed" ? "Help request closed" : "Help request reopened",
+        { id: row.tenantId, name: (await tenantById(row.tenantId)).name },
+        { subject: row.subject },
+      );
+      return c.json({ ok: true, message: status === "closed" ? "Closed." : "Opened again." });
+    },
+  )
+
+  // ---- what super admins did ----
+  .get("/audit", v("query", z.object(auditQuery)), async (c) => {
+    const q = c.req.valid("query");
+    const where = auditWhere(q);
+    const [total] = await control.select({ n: count() }).from(platformAudit).where(where);
+    const rows = await control
+      .select()
+      .from(platformAudit)
+      .where(where)
+      .orderBy(desc(platformAudit.id))
+      .limit(PAGE)
+      .offset((q.page - 1) * PAGE);
+    c.header("Cache-Control", "no-store");
+    return c.json({
+      entries: rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
+      total: total!.n,
+      pageSize: PAGE,
+    });
+  })
+  .get("/audit/file", v("query", z.object(auditQuery)), async (c) => {
+    const rows = await control
+      .select()
+      .from(platformAudit)
+      .where(auditWhere(c.req.valid("query")))
+      .orderBy(desc(platformAudit.id))
+      .limit(20_000);
+    const ExcelJS = (await import("exceljs")).default;
+    const wb = new ExcelJS.Workbook();
+    const sheet = wb.addWorksheet("Activity");
+    sheet.columns = [
+      { header: "When (IST)", key: "at", width: 20 },
+      { header: "Super admin", key: "who", width: 22 },
+      { header: "Action", key: "action", width: 30 },
+      { header: "Company", key: "company", width: 26 },
+      { header: "Details", key: "details", width: 60 },
+    ];
+    sheet.getRow(1).font = { bold: true };
+    const safe = (s: string) => (/^[=+\-@\t\r]/.test(s) ? `'${s}` : s);
+    for (const r of rows)
+      sheet.addRow({
+        at: r.createdAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }),
+        who: safe(r.adminName),
+        action: r.action,
+        company: safe(r.tenantName ?? ""),
+        details: safe(Object.keys(r.details).length ? JSON.stringify(r.details) : ""),
+      });
+    await audit(c.get("admin"), "Activity downloaded", null, { rows: rows.length });
+    return new Response(new Uint8Array(await wb.xlsx.writeBuffer()), {
+      headers: {
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename="super-admin-activity-${todayIst()}.xlsx"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  })
+
+  // ---- my own account ----
+  .get("/account", async (c) => {
+    const me = c.get("admin");
+    c.header("Cache-Control", "no-store");
+    return c.json({ admin: me, sessions: await sessionsOf(me.id, getCookie(c, COOKIE) ?? "") });
+  })
+  .put("/account/name", v("json", z.object({ name: str(80) })), async (c) => {
+    const name = await renameAdmin(c.get("admin").id, c.req.valid("json").name);
+    return c.json({ name, message: "Name saved." });
+  })
+  .put(
+    "/account/password",
+    v("json", z.object({ current: z.string().max(500), next: z.string().max(500), code: str(6) })),
+    async (c) => {
+      const { current, next, code } = c.req.valid("json");
+      await changePassword(c.get("admin").id, current, next, code, getCookie(c, COOKIE) ?? "");
+      await audit(c.get("admin"), "Changed own password");
+      return c.json({ ok: true, message: "Password changed. Your other sessions are signed out." });
+    },
+  )
+  .post(
+    "/account/authenticator",
+    v("json", z.object({ password: z.string().max(500), code: str(6) })),
+    async (c) => {
+      const { password, code } = c.req.valid("json");
+      return c.json(await startNewAuthenticator(c.get("admin").id, password, code));
+    },
+  )
+  .post(
+    "/account/authenticator/confirm",
+    v("json", z.object({ secret: str(40), code: str(6) })),
+    async (c) => {
+      const { secret, code } = c.req.valid("json");
+      await confirmNewAuthenticator(c.get("admin").id, secret, code);
+      await audit(c.get("admin"), "Moved authenticator app");
+      return c.json({
+        ok: true,
+        message: "Your new authenticator app is set up. The old one no longer works.",
+      });
+    },
+  )
+  .delete("/account/sessions/:handle", v("param", z.object({ handle: str(16) })), async (c) => {
+    await endOtherSession(c.get("admin").id, c.req.valid("param").handle, getCookie(c, COOKIE) ?? "");
+    return c.json({ ok: true, message: "Signed out there." });
   })
 
   .get("/admins", async (c) => {

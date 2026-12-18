@@ -62,6 +62,8 @@ export function LiveToasts() {
             navigate({ to: "/attendance/team", search: { tab: "approvals" } });
           else if (n.kind?.startsWith("attendance")) navigate({ to: "/attendance" });
           else if (n.kind?.startsWith("case_")) navigate({ to: "/cases" });
+          else if (n.kind === "help_reply") navigate({ to: "/help" });
+          else if (n.kind === "billing") navigate({ to: "/customize", search: { tab: "company" } });
           else if (n.kind === "teamwork_digest") navigate({ to: "/team-work", search: { tab: "digest" } });
           else if (n.kind === "teamwork_reminder") navigate({ to: "/team-work", search: { tab: "day" } });
         };
@@ -71,7 +73,9 @@ export function LiveToasts() {
             n.case ||
             n.renewal ||
             n.kind?.startsWith("attendance") ||
-            n.kind?.startsWith("teamwork"),
+            n.kind?.startsWith("teamwork") ||
+            n.kind === "help_reply" ||
+            n.kind === "billing",
         );
         const tag = `note-${n.id}`;
         playChime(tag);

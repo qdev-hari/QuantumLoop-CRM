@@ -43,6 +43,13 @@
       "when": 1797498877593,
       "tag": "0005_company_theme",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797574795667,
+      "tag": "0006_billing_announcements_help",
+      "breakpoints": true
     }
   ]
 }

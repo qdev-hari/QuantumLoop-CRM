@@ -108,6 +108,117 @@ export async function finishSetup(token: string, secret: string, password: strin
   return { id: admin.id, name: admin.name, email: admin.email };
 }
 
+type AdminRow = typeof platformAdmins.$inferSelect;
+
+/** A code from their app, used up so it works once, even when two requests arrive together. */
+async function useCode(admin: AdminRow, code: string) {
+  if (env.DEV_ADMIN_CODE && code === env.DEV_ADMIN_CODE) return true; // env.ts refuses this in production
+  const secret = admin.totpSecret && (await unseal(admin.totpSecret));
+  const step = secret ? matchStep(secret, code) : null;
+  if (step === null) return false;
+  const used = await control
+    .update(platformAdmins)
+    .set({ totpLastStep: step })
+    .where(and(eq(platformAdmins.id, admin.id), lt(platformAdmins.totpLastStep, step)))
+    .returning({ id: platformAdmins.id });
+  return used.length > 0;
+}
+
+async function adminRow(id: number) {
+  const [row] = await control.select().from(platformAdmins).where(eq(platformAdmins.id, id));
+  if (!row || row.disabledAt) throw new AppError(401, "Sign in to continue.");
+  return row;
+}
+
+/** Changing what protects the account needs the password and a fresh code. */
+async function proveItsThem(admin: AdminRow, password: string, code: string) {
+  const ok = !!admin.passwordHash && (await Bun.password.verify(password, admin.passwordHash));
+  if (!ok) throw badRequest("Your password is not right.", { password: "Your password is not right." });
+  if (!(await useCode(admin, code)))
+    throw badRequest("That code is not right. Enter the newest one from your app.", {
+      code: "That code is not right. Enter the newest one from your app.",
+    });
+}
+
+export async function renameAdmin(id: number, name: string) {
+  const clean = name.trim().slice(0, 80);
+  if (!clean) throw badRequest("Enter your name.", { name: "Enter your name." });
+  await control.update(platformAdmins).set({ name: clean }).where(eq(platformAdmins.id, id));
+  return clean;
+}
+
+/** A new password ends every other session. */
+export async function changePassword(
+  id: number,
+  current: string,
+  next: string,
+  code: string,
+  keepSession: string,
+) {
+  const admin = await adminRow(id);
+  await proveItsThem(admin, current, code);
+  if (next.length < MIN_PASSWORD)
+    throw badRequest(`Use at least ${MIN_PASSWORD} characters.`, {
+      next: `Use at least ${MIN_PASSWORD} characters.`,
+    });
+  const passwordHash = await Bun.password.hash(next, { algorithm: "argon2id" });
+  await control.transaction(async (tx) => {
+    await tx.update(platformAdmins).set({ passwordHash }).where(eq(platformAdmins.id, id));
+    await tx
+      .delete(platformSessions)
+      .where(
+        and(eq(platformSessions.adminId, id), dsql`${platformSessions.id} <> ${hashToken(keepSession)}`),
+      );
+  });
+}
+
+/** Step one of moving to a new phone: a new secret, not saved until a code from it is entered. */
+export async function startNewAuthenticator(id: number, password: string, code: string) {
+  const admin = await adminRow(id);
+  await proveItsThem(admin, password, code);
+  const secret = newSecret();
+  const label = encodeURIComponent(`${ISSUER}:${admin.email}`);
+  return { secret, uri: `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(ISSUER)}` };
+}
+
+export async function confirmNewAuthenticator(id: number, secret: string, code: string) {
+  await adminRow(id);
+  const step = /^[A-Z2-7]{32}$/.test(secret) ? matchStep(secret, code) : null;
+  if (step === null)
+    throw badRequest("That code is not right. Enter the newest code from the new app.", {
+      code: "That code is not right. Enter the newest code from the new app.",
+    });
+  await control
+    .update(platformAdmins)
+    .set({ totpSecret: await seal(secret), totpConfirmedAt: new Date(), totpLastStep: step })
+    .where(eq(platformAdmins.id, id));
+}
+
+/** Where they are signed in. The handle is a short piece of the stored id, enough to end one. */
+export async function sessionsOf(id: number, currentToken: string) {
+  const mine = hashToken(currentToken);
+  const rows = await control
+    .select()
+    .from(platformSessions)
+    .where(and(eq(platformSessions.adminId, id), gt(platformSessions.expiresAt, new Date())))
+    .orderBy(dsql`${platformSessions.createdAt} DESC`);
+  return rows.map((s) => ({
+    handle: s.id.slice(0, 16),
+    current: s.id === mine,
+    userAgent: s.userAgent,
+    createdAt: s.createdAt.toISOString(),
+    expiresAt: s.expiresAt.toISOString(),
+  }));
+}
+
+export async function endOtherSession(id: number, handle: string, currentToken: string) {
+  if (!/^[0-9a-f]{16}$/.test(handle)) throw badRequest("That session was not found.");
+  if (hashToken(currentToken).startsWith(handle)) throw badRequest("Use Sign out to end this session.");
+  await control
+    .delete(platformSessions)
+    .where(and(eq(platformSessions.adminId, id), dsql`left(${platformSessions.id}, 16) = ${handle}`));
+}
+
 // Compared against when the email is unknown, so a wrong email takes as long as a wrong password.
 let decoy: Promise<string> | null = null;
 
@@ -136,22 +247,12 @@ export async function signIn(rawEmail: string, password: string, code: string, r
   decoy ??= Bun.password.hash(randomToken(), { algorithm: "argon2id" });
   const ready = admin?.passwordHash && admin.totpSecret && admin.totpConfirmedAt;
   const passwordOk = await Bun.password.verify(password, ready ? admin.passwordHash! : await decoy);
-  let ok = false;
-  if (ready && passwordOk && env.DEV_ADMIN_CODE && code === env.DEV_ADMIN_CODE) {
-    ok = true; // env.ts refuses to start with this set in production
-  } else if (ready && passwordOk) {
-    const secret = await unseal(admin.totpSecret!);
-    const step = secret ? matchStep(secret, code) : null;
-    if (step !== null) {
-      // Each code works once, even when two requests arrive together.
-      const used = await control
-        .update(platformAdmins)
-        .set({ totpLastStep: step, lastLoginAt: new Date() })
-        .where(and(eq(platformAdmins.id, admin.id), lt(platformAdmins.totpLastStep, step)))
-        .returning({ id: platformAdmins.id });
-      ok = used.length > 0;
-    }
-  }
+  const ok = !!ready && passwordOk && (await useCode(admin, code));
+  if (ok)
+    await control
+      .update(platformAdmins)
+      .set({ lastLoginAt: new Date() })
+      .where(eq(platformAdmins.id, admin.id));
   if (!ok || !admin) {
     await control
       .delete(platformLoginAttempts)

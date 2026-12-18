@@ -120,6 +120,15 @@ cases as it does for leads.
   download on such a session. A GET that writes or exports must be covered there.
 - Deleting (`tenancy/deletion.ts`): pause, type the name, then a week in which it can be kept. The hourly
   purge drops the database and the files. Backups keep their own retention (`deploy/backup.sh`).
+- Plans and billing (`platform/billing.ts`): written down by hand, no payment gateway. The paid-until day is
+  the furthest day any payment covers. `billingTick` runs hourly: reminders to the company's managers a week
+  before and when it ends, and a pause `GRACE_DAYS` later for companies with auto-pause; a payment lifts only
+  that automatic pause.
+- Help requests and announcements live in the control database (`platform/help.ts`,
+  `platform/announcements.ts`); the company side is `modules/help/routes.ts`.
+- A company's data as a zip (`platform/companies.ts`): its managers any time; a super admin only while it is
+  paused or support is allowed. Columns named like password, token, secret or hash are left out.
+- Development only: `DEV_ADMIN_CODE` is a super admin code that always works. `env.ts` refuses it in production.
 
 ## Dashboards and reports
 

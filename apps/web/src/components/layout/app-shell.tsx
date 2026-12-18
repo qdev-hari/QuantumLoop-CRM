@@ -17,6 +17,7 @@ import { directoryQuery } from "@/lib/people";
 import { COUNTS_KEY, type Counts } from "@/lib/realtime";
 import { useLeadNames, useMenuNames } from "@/lib/setup";
 import { cn, formatDateTime } from "@/lib/utils";
+import { Announcements } from "./announcements";
 import { BackgroundCanvas } from "./background-canvas";
 import { CommandPalette, openCommandPalette } from "./command-palette";
 import { CompanyLogo } from "./company-logo";
@@ -568,6 +569,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           className="vt-content min-w-0 px-[17px] pb-10 pt-6 outline-none nav:px-11 nav:pb-14 nav:pt-[38px]"
         >
           <SupportBanner />
+          <Announcements />
           {children}
         </main>
       </div>

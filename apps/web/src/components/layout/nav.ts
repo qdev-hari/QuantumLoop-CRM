@@ -127,6 +127,7 @@ export const NAV: NavSection[] = [
       { to: "/branches", label: "Branches", glyph: "pin", managerOnly: true },
       { to: "/roles", label: "Roles", glyph: "admin", managerOnly: true },
       { to: "/customize", label: "Customise", glyph: "settings", managerOnly: true },
+      { to: "/help", label: "Help and support", glyph: "chat", managerOnly: true },
       { to: "/activity-logs", label: "Activity Logs", glyph: "logs", module: "activity_logs" },
     ],
   },

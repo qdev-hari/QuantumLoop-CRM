@@ -4,7 +4,8 @@ import type { Tx } from "../db/client";
 import { activityLogs, leadActivities, projectActivities, workTaskEvents } from "../db/schema";
 import type { CurrentUser } from "./context";
 
-type Actor = Pick<CurrentUser, "id" | "name"> | null | undefined;
+// Someone from outside the company, such as platform support, has a name and no id here.
+type Actor = Pick<CurrentUser, "id" | "name"> | { id: null; name: string } | null | undefined;
 
 /** Only the fields that really change, for the log's before and after. Null when nothing does. */
 export function changesIn(old: Record<string, unknown>, set: Record<string, unknown>) {

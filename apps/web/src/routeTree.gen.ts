@@ -20,6 +20,7 @@ import { Route as AppAppearanceRouteImport } from './routes/_app/appearance'
 import { Route as AppBranchesRouteImport } from './routes/_app/branches'
 import { Route as AppChatRouteRouteImport } from './routes/_app/chat/route'
 import { Route as AppCustomizeRouteImport } from './routes/_app/customize'
+import { Route as AppHelpRouteImport } from './routes/_app/help'
 import { Route as AppMyTasksRouteImport } from './routes/_app/my-tasks'
 import { Route as AppPlannerRouteImport } from './routes/_app/planner'
 import { Route as AppRemindersRouteImport } from './routes/_app/reminders'
@@ -119,6 +120,11 @@ const AppChatRouteRoute = AppChatRouteRouteImport.update({
 const AppCustomizeRoute = AppCustomizeRouteImport.update({
   id: '/customize',
   path: '/customize',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppHelpRoute = AppHelpRouteImport.update({
+  id: '/help',
+  path: '/help',
   getParentRoute: () => AppRoute,
 } as any)
 const AppMyTasksRoute = AppMyTasksRouteImport.update({
@@ -364,6 +370,7 @@ export interface FileRoutesByFullPath {
   '/appearance': typeof AppAppearanceRoute
   '/branches': typeof AppBranchesRoute
   '/customize': typeof AppCustomizeRoute
+  '/help': typeof AppHelpRoute
   '/my-tasks': typeof AppMyTasksRoute
   '/planner': typeof AppPlannerRoute
   '/reminders': typeof AppRemindersRoute
@@ -419,6 +426,7 @@ export interface FileRoutesByTo {
   '/appearance': typeof AppAppearanceRoute
   '/branches': typeof AppBranchesRoute
   '/customize': typeof AppCustomizeRoute
+  '/help': typeof AppHelpRoute
   '/my-tasks': typeof AppMyTasksRoute
   '/planner': typeof AppPlannerRoute
   '/reminders': typeof AppRemindersRoute
@@ -479,6 +487,7 @@ export interface FileRoutesById {
   '/_app/appearance': typeof AppAppearanceRoute
   '/_app/branches': typeof AppBranchesRoute
   '/_app/customize': typeof AppCustomizeRoute
+  '/_app/help': typeof AppHelpRoute
   '/_app/my-tasks': typeof AppMyTasksRoute
   '/_app/planner': typeof AppPlannerRoute
   '/_app/reminders': typeof AppRemindersRoute
@@ -540,6 +549,7 @@ export interface FileRouteTypes {
     | '/appearance'
     | '/branches'
     | '/customize'
+    | '/help'
     | '/my-tasks'
     | '/planner'
     | '/reminders'
@@ -595,6 +605,7 @@ export interface FileRouteTypes {
     | '/appearance'
     | '/branches'
     | '/customize'
+    | '/help'
     | '/my-tasks'
     | '/planner'
     | '/reminders'
@@ -654,6 +665,7 @@ export interface FileRouteTypes {
     | '/_app/appearance'
     | '/_app/branches'
     | '/_app/customize'
+    | '/_app/help'
     | '/_app/my-tasks'
     | '/_app/planner'
     | '/_app/reminders'
@@ -787,6 +799,13 @@ declare module '@tanstack/react-router' {
       path: '/customize'
       fullPath: '/customize'
       preLoaderRoute: typeof AppCustomizeRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/help': {
+      id: '/_app/help'
+      path: '/help'
+      fullPath: '/help'
+      preLoaderRoute: typeof AppHelpRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/my-tasks': {
@@ -1159,6 +1178,7 @@ interface AppRouteChildren {
   AppAppearanceRoute: typeof AppAppearanceRoute
   AppBranchesRoute: typeof AppBranchesRoute
   AppCustomizeRoute: typeof AppCustomizeRoute
+  AppHelpRoute: typeof AppHelpRoute
   AppMyTasksRoute: typeof AppMyTasksRoute
   AppPlannerRoute: typeof AppPlannerRoute
   AppRemindersRoute: typeof AppRemindersRoute
@@ -1205,6 +1225,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppAppearanceRoute: AppAppearanceRoute,
   AppBranchesRoute: AppBranchesRoute,
   AppCustomizeRoute: AppCustomizeRoute,
+  AppHelpRoute: AppHelpRoute,
   AppMyTasksRoute: AppMyTasksRoute,
   AppPlannerRoute: AppPlannerRoute,
   AppRemindersRoute: AppRemindersRoute,

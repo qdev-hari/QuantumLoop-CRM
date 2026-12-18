@@ -15,9 +15,10 @@ import { AppError, badRequest } from "../../lib/errors";
 import { broadcast } from "../../lib/realtime";
 import { storage } from "../../lib/storage";
 import { required, v } from "../../lib/validate";
+import { billingOf } from "../../platform/billing";
 import { currentTenant } from "../../tenancy/context";
 import { control, refreshTenants } from "../../tenancy/registry";
-import { tenants } from "../../tenancy/schema";
+import { plans, tenants } from "../../tenancy/schema";
 import { allowSupport, endSupport, SUPPORT_HOURS, supportState } from "../../tenancy/support";
 import { strictTasks } from "../tasks/rules";
 import { configInput, loadConfig, saveConfig } from "./service";
@@ -29,6 +30,26 @@ const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const typeParam = z.object({ type: z.enum(RECORD_TYPES) });
 
 /** The company's own row in the control database. Nothing here can reach another company's. */
+export /** What the company pays for and until when, for its managers. Nothing to change here. */
+async function planFor(id: number) {
+  const [row] = await control.select().from(tenants).where(eq(tenants.id, id));
+  if (!row) return null;
+  const plan = row.planId
+    ? ((await control.select().from(plans).where(eq(plans.id, row.planId)))[0] ?? null)
+    : null;
+  const b = billingOf(row, plan);
+  if (b.state === "none") return null;
+  return {
+    name: b.planName,
+    price: b.price,
+    period: b.period,
+    state: b.state,
+    dueOn: b.dueOn,
+    onTrial: b.onTrial,
+    maxUsers: row.maxUsers,
+  };
+}
+
 export async function updateCompany(set: Partial<typeof tenants.$inferInsert>) {
   await control
     .update(tenants)
@@ -159,6 +180,7 @@ export const customizeRoutes = router()
   .get("/company", managerOnly, async (c) => {
     const t = currentTenant();
     return c.json({
+      plan: await planFor(t.id),
       name: t.name,
       logoUrl: pictureUrl(t.logo),
       iconUrl: pictureUrl(t.icon),

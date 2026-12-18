@@ -1,30 +1,65 @@
-// The super admin site: companies, super admins and the record of what they did.
+// The super admin site: companies, plans and billing, announcements, help requests, super admins, the record
+// of what they did, and one's own account.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, Link2, Plus } from "lucide-react";
+import { Download, Link2, LogOut, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Toaster, toast } from "sonner";
+import { Toaster } from "sonner";
 import { PageHeader } from "@/components/layout/app-shell";
 import { OfflineNotice } from "@/components/layout/offline-notice";
 import { Button } from "@/components/ui/button";
 import { ConfirmHost, confirmAction } from "@/components/ui/confirm";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
-import { Badge, Panel } from "@/components/ui/display";
-import { Field, FormGrid, Input } from "@/components/ui/field";
+import { Badge, Panel, Skeleton } from "@/components/ui/display";
+import { Field, FormGrid, Input, Select } from "@/components/ui/field";
 import { call, errorMessage, setUnauthorizedHandler } from "@/lib/api";
 import { useOptimistic } from "@/lib/query";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
-import { adminMe, adminsQuery, auditQuery, platform } from "./api";
+import { Account } from "./account";
+import { Announcements } from "./announcements";
+import {
+  type AuditFilter,
+  adminMe,
+  adminsQuery,
+  auditFileUrl,
+  auditQuery,
+  helpQuery,
+  PLATFORM,
+  platform,
+  tenantsQuery,
+} from "./api";
+import { BillingPage } from "./billing-page";
+import { detail, ShownOnce, when } from "./bits";
 import { Companies } from "./companies";
+import { CompanyPage } from "./company-page";
+import { HelpList, HelpThread } from "./help";
+import { Overview } from "./overview";
+import { Plans } from "./plans";
 import { Setup, SignIn } from "./sign-in";
 
-const PAGES = { companies: "Companies", admins: "Super admins", activity: "Activity" } as const;
+const PAGES = {
+  overview: "Overview",
+  companies: "Companies",
+  plans: "Plans",
+  billing: "Billing",
+  announcements: "Announcements",
+  help: "Help requests",
+  activity: "Activity",
+  admins: "Super admins",
+  account: "My account",
+} as const;
 type Page = keyof typeof PAGES;
+type At = { setup: string | null; page: Page; id: number | null };
 
-function readHash() {
+/** "#company/12", "#help/3" or a page's name. */
+function readHash(): At {
   const hash = window.location.hash.slice(1);
-  if (hash.startsWith("setup=")) return { setup: hash.slice(6), page: "companies" as Page };
-  return { setup: null, page: (hash in PAGES ? hash : "companies") as Page };
+  if (hash.startsWith("setup=")) return { setup: hash.slice(6), page: "overview", id: null };
+  const [name = "", rest] = hash.split("/");
+  const id = rest && /^\d+$/.test(rest) ? Number(rest) : null;
+  if (name === "company" && id) return { setup: null, page: "companies", id };
+  if (name === "help" && id) return { setup: null, page: "help", id };
+  return { setup: null, page: (name in PAGES ? name : "overview") as Page, id: null };
 }
 
 export function PlatformApp() {
@@ -32,10 +67,15 @@ export function PlatformApp() {
   const [theme] = useTheme();
   const [at, setAt] = useState(readHash);
   const me = useQuery(adminMe);
+  const admin = me.data?.admin;
+  const waiting = useQuery({ ...helpQuery("open"), enabled: !!admin, refetchInterval: 60_000 });
   useEffect(() => {
     document.title = "Super admin";
     setUnauthorizedHandler(() => qc.setQueryData(adminMe.queryKey, { admin: null }));
-    const read = () => setAt(readHash());
+    const read = () => {
+      setAt(readHash());
+      window.scrollTo({ top: 0 });
+    };
     window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
   }, [qc]);
@@ -47,13 +87,12 @@ export function PlatformApp() {
   };
 
   let content: React.ReactNode = null;
-  const admin = me.data?.admin;
   if (at.setup)
     content = (
       <Setup
         token={at.setup}
         onDone={() => {
-          window.location.hash = "companies";
+          window.location.hash = "overview";
         }}
       />
     );
@@ -64,42 +103,66 @@ export function PlatformApp() {
       </p>
     );
   else if (me.data && !admin) content = <SignIn />;
-  else if (admin)
+  else if (admin) {
+    const open = waiting.data?.open ?? 0;
     content = (
       <div className="min-h-dvh">
         <header className="border-b border-line bg-panel">
-          <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-5 gap-y-1 px-4 py-2.5">
-            <span className="text-[15px] font-bold">Super admin</span>
-            <nav className="flex min-w-0 flex-1 flex-wrap gap-1" aria-label="Super admin">
-              {Object.entries(PAGES).map(([key, label]) => (
-                <a
-                  key={key}
-                  href={`#${key}`}
-                  aria-current={at.page === key ? "page" : undefined}
-                  className={cn(
-                    "rounded-control px-3 py-1.5 text-[13.5px] font-semibold no-underline",
-                    at.page === key
-                      ? "bg-accent-soft text-accent"
-                      : "text-soft hover:bg-panel-tint hover:text-ink",
-                  )}
-                >
-                  {label}
-                </a>
-              ))}
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5">
+            <span className="mr-auto text-[15px] font-bold lg:mr-0">Super admin</span>
+            <nav
+              className="order-last -mx-1 flex w-full min-w-0 gap-0.5 overflow-x-auto pb-1 lg:order-none lg:mx-0 lg:w-auto lg:flex-1 lg:flex-wrap lg:pb-0"
+              aria-label="Super admin"
+            >
+              {(Object.entries(PAGES) as Array<[Page, string]>)
+                .filter(([key]) => key !== "account")
+                .map(([key, label]) => (
+                  <a
+                    key={key}
+                    href={`#${key}`}
+                    aria-current={at.page === key ? "page" : undefined}
+                    className={cn(
+                      "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control px-2.5 py-1.5 text-[13.5px] font-semibold no-underline",
+                      at.page === key
+                        ? "bg-accent-soft text-accent"
+                        : "text-soft hover:bg-panel-tint hover:text-ink",
+                    )}
+                  >
+                    {label}
+                    {key === "help" && open > 0 && (
+                      <span className="tabular grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[#e31e24] px-[5px] text-[10.5px] font-bold text-white">
+                        {open}
+                      </span>
+                    )}
+                  </a>
+                ))}
             </nav>
-            <span className="text-[13px] text-soft">{admin.name}</span>
-            <Button variant="ghost" onClick={logout}>
-              Sign out
+            <a
+              href="#account"
+              aria-current={at.page === "account" ? "page" : undefined}
+              className="text-[13px] font-semibold text-soft no-underline hover:text-ink"
+            >
+              {admin.name}
+            </a>
+            <Button variant="ghost" size="sm" onClick={logout}>
+              <LogOut /> Sign out
             </Button>
           </div>
         </header>
         <main className="mx-auto max-w-6xl px-4 py-6">
-          {at.page === "companies" && <Companies />}
-          {at.page === "admins" && <Admins meId={admin.id} />}
+          {at.page === "overview" && <Overview />}
+          {at.page === "companies" && (at.id ? <CompanyPage id={at.id} /> : <Companies />)}
+          {at.page === "plans" && <Plans />}
+          {at.page === "billing" && <BillingPage />}
+          {at.page === "announcements" && <Announcements />}
+          {at.page === "help" && (at.id ? <HelpThread id={at.id} /> : <HelpList />)}
           {at.page === "activity" && <Activity />}
+          {at.page === "admins" && <Admins meId={admin.id} />}
+          {at.page === "account" && <Account />}
         </main>
       </div>
     );
+  }
 
   return (
     <>
@@ -111,24 +174,13 @@ export function PlatformApp() {
   );
 }
 
-const when = (iso: string) =>
-  new Date(iso).toLocaleString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-
 function Admins({ meId }: { meId: number }) {
   const { data, error } = useQuery(adminsQuery);
   const [inviting, setInviting] = useState(false);
   const [link, setLink] = useState<string | null>(null);
-  const keys = [
-    ["platform", "admins"],
-    ["platform", "audit"],
-  ];
   const invite = useOptimistic({
     mutationFn: (json: { name: string; email: string }) => call(platform.admins.$post({ json })),
-    invalidate: keys,
+    invalidate: PLATFORM,
     onSuccess: (r) => {
       setInviting(false);
       setLink(r.link);
@@ -137,7 +189,7 @@ function Admins({ meId }: { meId: number }) {
   const access = useOptimistic({
     mutationFn: ({ id, enabled }: { id: number; enabled: boolean }) =>
       call(platform.admins[":id"].access.$post({ param: { id: String(id) }, json: { enabled } })),
-    invalidate: keys,
+    invalidate: PLATFORM,
     success: (r) => r.message,
   });
   const newLink = async (a: { name: string; email: string }) => {
@@ -206,28 +258,12 @@ function Admins({ meId }: { meId: number }) {
         <InviteDialog busy={invite.isPending} onInvite={invite.mutate} onClose={() => setInviting(false)} />
       )}
       {link && (
-        <Dialog open onOpenChange={(o) => !o && setLink(null)}>
-          <DialogContent
-            title="Setup link"
-            description="Works once, for 24 hours. Send it privately: whoever opens it becomes that super admin."
-          >
-            <p className="select-all break-all rounded-control border border-line bg-panel-tint p-3 font-mono text-[13px]">
-              {link}
-            </p>
-            <DialogFooter>
-              <Button
-                onClick={() =>
-                  navigator.clipboard.writeText(link).then(
-                    () => toast.success("Copied."),
-                    () => toast.error("Select the link and copy it."),
-                  )
-                }
-              >
-                <Copy /> Copy link
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        <ShownOnce
+          title="Setup link"
+          description="Works once, for 24 hours. Send it privately: whoever opens it becomes that super admin."
+          value={link}
+          onClose={() => setLink(null)}
+        />
       )}
     </>
   );
@@ -285,43 +321,124 @@ function InviteDialog({
   );
 }
 
-const LABELS: Record<string, string> = {
-  name: "name",
-  modules: "modules",
-  maxUsers: "user limit",
-  emailDomain: "email domain",
-  notes: "notes",
-};
-function detail(d: Record<string, unknown>) {
-  if (d.after && typeof d.after === "object")
-    return `Changed: ${Object.keys(d.after)
-      .map((k) => LABELS[k] ?? k)
-      .join(", ")}`;
-  if (typeof d.reason === "string") return d.reason;
-  if (typeof d.for === "string") return d.for;
-  return "";
-}
+const NO_FILTER: AuditFilter = { q: "", tenantId: "", adminId: "", from: "", to: "", page: 1 };
 
 function Activity() {
-  const { data, error } = useQuery(auditQuery);
+  const [f, setF] = useState<AuditFilter>(NO_FILTER);
+  const [typed, setTyped] = useState("");
+  const set = (patch: Partial<AuditFilter>) => setF((x) => ({ ...x, page: 1, ...patch }));
+  useEffect(() => {
+    const t = window.setTimeout(() => set({ q: typed }), 350);
+    return () => window.clearTimeout(t);
+  }, [typed]);
+  const { data, error } = useQuery(auditQuery(f));
+  const { data: tenants } = useQuery(tenantsQuery);
+  const { data: admins } = useQuery(adminsQuery);
+  const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   return (
     <>
-      <PageHeader title="Activity" subtitle="The last 200 things super admins did." />
+      <PageHeader
+        title="Activity"
+        subtitle="Everything super admins did, and what the system did by itself."
+        actions={
+          <Button variant="secondary" asChild>
+            <a href={auditFileUrl(f)}>
+              <Download /> Excel
+            </a>
+          </Button>
+        }
+      />
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <Input
+          aria-label="Search activity"
+          placeholder="Search"
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          className="min-w-0 flex-1 basis-48"
+        />
+        <Select
+          aria-label="Company"
+          value={f.tenantId}
+          onChange={(e) => set({ tenantId: e.target.value })}
+          placeholder="Every company"
+          options={(tenants?.tenants ?? []).map((t) => ({ value: String(t.id), label: t.name }))}
+          className="w-48"
+        />
+        <Select
+          aria-label="Super admin"
+          value={f.adminId}
+          onChange={(e) => set({ adminId: e.target.value })}
+          placeholder="Everyone"
+          options={(admins?.admins ?? []).map((a) => ({ value: String(a.id), label: a.name }))}
+          className="w-44"
+        />
+        <Input
+          aria-label="From"
+          type="date"
+          value={f.from}
+          onChange={(e) => set({ from: e.target.value })}
+          className="w-40"
+        />
+        <Input
+          aria-label="To"
+          type="date"
+          value={f.to}
+          onChange={(e) => set({ to: e.target.value })}
+          className="w-40"
+        />
+      </div>
       <Panel className="overflow-hidden">
         {error && <p className="px-4 py-6 text-center text-danger">{errorMessage(error)}</p>}
+        {!data && !error && (
+          <div className="p-4">
+            <Skeleton />
+          </div>
+        )}
+        {data && !data.entries.length && <p className="px-4 py-6 text-center text-soft">Nothing matches.</p>}
         <ul className="divide-y divide-line">
           {data?.entries.map((e) => (
             <li key={e.id} className="flex min-w-0 flex-wrap gap-x-4 gap-y-0.5 px-4 py-2.5 text-[13.5px]">
               <span className="tabular w-44 shrink-0 text-faint">{when(e.createdAt)}</span>
               <span className="min-w-0 flex-1 basis-64 break-words">
                 <b>{e.adminName}</b> · {e.action}
-                {e.tenantName && ` · ${e.tenantName}`}
+                {e.tenantName &&
+                  (e.tenantId ? (
+                    <>
+                      {" · "}
+                      <a href={`#company/${e.tenantId}`}>{e.tenantName}</a>
+                    </>
+                  ) : (
+                    ` · ${e.tenantName}`
+                  ))}
                 {detail(e.details) && <span className="block text-soft">{detail(e.details)}</span>}
               </span>
             </li>
           ))}
         </ul>
       </Panel>
+      {data && pages > 1 && (
+        <div className="mt-3 flex items-center justify-end gap-2 text-[13px]">
+          <span className="tabular text-soft">
+            Page {f.page} of {pages} · {data.total} entries
+          </span>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={f.page <= 1}
+            onClick={() => setF({ ...f, page: f.page - 1 })}
+          >
+            Newer
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={f.page >= pages}
+            onClick={() => setF({ ...f, page: f.page + 1 })}
+          >
+            Older
+          </Button>
+        </div>
+      )}
     </>
   );
 }

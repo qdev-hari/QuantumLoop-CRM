@@ -20,7 +20,7 @@ import {
 } from "@crm/shared/records";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useBlocker, useNavigate } from "@tanstack/react-router";
-import { ArrowDown, ArrowUp, Eye, EyeOff, ImagePlus, Pencil, Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Download, Eye, EyeOff, ImagePlus, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/app-shell";
@@ -35,7 +35,7 @@ import { ApiError, api, call, errorMessage, upload } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { useOptimistic } from "@/lib/query";
 import { setupQuery } from "@/lib/setup";
-import { cn, plural } from "@/lib/utils";
+import { cn, formatDay, plural } from "@/lib/utils";
 import { CaseRules } from "./case-rules";
 import { SupportAccess, TaskRules } from "./company-rules";
 import { ICON_BOX, isPicture, LOGO_BOX, PICTURE_TYPES, picturePng } from "./logo-image";
@@ -1118,6 +1118,64 @@ function PictureSetting({
   );
 }
 
+const PLAN_STATE: Record<
+  string,
+  { label: string; tone: "success" | "warning" | "danger" | "blue" | "neutral" }
+> = {
+  free: { label: "Free", tone: "neutral" },
+  unpaid: { label: "Not paid yet", tone: "danger" },
+  trial: { label: "Free trial", tone: "blue" },
+  paid: { label: "Paid", tone: "success" },
+  due_soon: { label: "Ends soon", tone: "warning" },
+  overdue: { label: "Ended", tone: "danger" },
+};
+
+/** What the company pays for, as the people who run the platform wrote it down. Not changed here. */
+function PlanPanel({
+  plan,
+}: {
+  plan: {
+    name: string | null;
+    price: number;
+    period: string;
+    state: string;
+    dueOn: string | null;
+    onTrial: boolean;
+    maxUsers: number | null;
+  } | null;
+}) {
+  if (!plan)
+    return (
+      <Panel>
+        <PanelHeader title="Your plan" description="No plan is set for this company." />
+      </Panel>
+    );
+  const s = PLAN_STATE[plan.state] ?? PLAN_STATE.paid!;
+  const price = plan.price
+    ? `₹${plan.price.toLocaleString("en-IN")} a ${plan.period === "year" ? "year" : "month"}`
+    : "Free";
+  return (
+    <Panel>
+      <PanelHeader
+        title="Your plan"
+        description="To change it, or to pay, contact the people who run this CRM through Help and support."
+      />
+      <div className="grid gap-1 px-4 pb-4 text-[14px]">
+        <p className="flex flex-wrap items-center gap-2">
+          <b>{plan.name ?? "Your own price"}</b> · {price} <Badge tone={s.tone}>{s.label}</Badge>
+        </p>
+        {plan.dueOn && (
+          <p className="text-soft">
+            {plan.onTrial ? "Trial" : "Paid"} {plan.state === "overdue" ? "ended on" : "until"}{" "}
+            {formatDay(plan.dueOn)}
+          </p>
+        )}
+        {plan.maxUsers && <p className="text-soft">Up to {plan.maxUsers} active users</p>}
+      </div>
+    </Panel>
+  );
+}
+
 function CompanyTab() {
   const { data } = useQuery(companyQuery);
   const [form, setForm] = useState<{ name: string; on: string[] } | null>(null);
@@ -1137,6 +1195,22 @@ function CompanyTab() {
 
   return (
     <>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <PlanPanel plan={data.plan} />
+        <Panel>
+          <PanelHeader
+            title="A copy of all your data"
+            description="Every table in one Excel file, and every uploaded file, in a zip. Passwords are left out. It is written in the activity log."
+          />
+          <div className="px-4 pb-4">
+            <Button variant="secondary" asChild>
+              <a href="/api/company-export">
+                <Download /> Download everything
+              </a>
+            </Button>
+          </div>
+        </Panel>
+      </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <PictureSetting which="logo" url={data.logoUrl} name={data.name} />
         <PictureSetting which="icon" url={data.iconUrl} name={data.name} />

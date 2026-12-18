@@ -1,6 +1,7 @@
 // The one in-process timer (PLAN 7.5). It ticks once a minute; there is no cron and no queue.
 import type { ModuleKey } from "@crm/shared/access";
 import { pruneExpiredSessions } from "./auth/sessions";
+import { billingTick } from "./platform/billing";
 import { purgeDeleted } from "./tenancy/deletion";
 import { forEachTenant } from "./tenancy/registry";
 
@@ -45,6 +46,7 @@ export function startJobs() {
   setInterval(async () => {
     tick += 1;
     if (tick % 60 === 0) await purgeDeleted().catch((err) => console.error("deleting companies failed", err));
+    if (tick % 60 === 30) await billingTick().catch((err) => console.error("billing reminders failed", err));
     for (const job of jobs) if (tick % job.everyMinutes === 0) await runJob(job.name);
   }, 60_000).unref?.();
 }

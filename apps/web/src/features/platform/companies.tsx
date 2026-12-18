@@ -3,7 +3,7 @@ import { COMPANY_TEMPLATES, type CompanyTemplate, TEMPLATE_KEYS } from "@crm/sha
 import { shortDate } from "@crm/shared/time";
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink, Eye, Pause, Pencil, Play, Plus, RotateCcw, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { PageHeader } from "@/components/layout/app-shell";
 import { type Ask, AskDialog } from "@/components/ui/ask";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,8 @@ import { Checkbox, Field, FormGrid, Input, Select, Textarea } from "@/components
 import { ApiError, call, errorMessage } from "@/lib/api";
 import { queryClient, useOptimistic } from "@/lib/query";
 import { formatDateTime } from "@/lib/utils";
-import { type Company, platform, tenantsQuery } from "./api";
+import { BILLING, billingLine, type Company, PLATFORM, plansQuery, platform, tenantsQuery } from "./api";
+import { ShownOnce } from "./bits";
 
 const STATUS: Record<Company["status"], { label: string; tone: Tone }> = {
   active: { label: "Active", tone: "success" },
@@ -23,10 +24,7 @@ const STATUS: Record<Company["status"], { label: string; tone: Tone }> = {
   failed: { label: "Not finished", tone: "danger" },
 };
 const GROUPS = [...new Set(MODULES.map((m) => m.group))];
-const CHANGED = [
-  ["platform", "tenants"],
-  ["platform", "audit"],
-];
+const CHANGED = PLATFORM;
 const megabytes = (bytes: number) => `${Math.max(1, Math.round(bytes / 1_048_576))} MB`;
 const day = (iso: string) => shortDate(iso.slice(0, 10));
 
@@ -38,8 +36,38 @@ function people(t: Company) {
   return `${activeUsers} active ${activeUsers === 1 ? "user" : "users"}`;
 }
 
+type Show = "all" | "active" | "suspended" | "due" | "trial" | "help";
+const SHOWS: Array<{ value: Show; label: string }> = [
+  { value: "all", label: "All" },
+  { value: "active", label: "Active" },
+  { value: "suspended", label: "Paused" },
+  { value: "due", label: "Payment due" },
+  { value: "trial", label: "On trial" },
+  { value: "help", label: "Asking for help" },
+];
+function shows(t: Company, show: Show) {
+  if (show === "active" || show === "suspended") return t.status === show;
+  if (show === "due") return ["due_soon", "overdue", "unpaid"].includes(t.billing.state);
+  if (show === "trial") return t.billing.onTrial;
+  if (show === "help") return t.openHelp > 0;
+  return true;
+}
+
 export function Companies() {
   const { data, error } = useQuery(tenantsQuery);
+  const { data: planData } = useQuery(plansQuery);
+  const [q, setQ] = useState("");
+  const [show, setShow] = useState<Show>("all");
+  const [plan, setPlan] = useState("");
+  const list = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    return (data?.tenants ?? []).filter(
+      (t) =>
+        shows(t, show) &&
+        (!plan || String(t.billing.planId ?? "") === plan) &&
+        (!term || `${t.name} ${t.slug} ${t.adminEmail ?? ""} ${t.notes}`.toLowerCase().includes(term)),
+    );
+  }, [data, q, show, plan]);
   const [editing, setEditing] = useState<Company | "new" | null>(null);
   const [pausing, setPausing] = useState<Company | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -62,6 +90,30 @@ export function Companies() {
           </Button>
         }
       />
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <Input
+          aria-label="Search companies"
+          placeholder="Search by name, address, email or note"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          className="min-w-0 flex-1 basis-64"
+        />
+        <Select
+          aria-label="Which companies"
+          value={show}
+          onChange={(e) => setShow(e.target.value as Show)}
+          options={SHOWS}
+          className="w-44"
+        />
+        <Select
+          aria-label="Plan"
+          value={plan}
+          onChange={(e) => setPlan(e.target.value)}
+          placeholder="Every plan"
+          options={(planData?.plans ?? []).map((p) => ({ value: String(p.id), label: p.name }))}
+          className="w-44"
+        />
+      </div>
       <Panel className="overflow-hidden">
         {error ? (
           <p className="px-4 py-6 text-center text-danger">{errorMessage(error)}</p>
@@ -72,13 +124,27 @@ export function Companies() {
           </div>
         ) : (
           <ul className="divide-y divide-line">
-            {data.tenants.map((t) => (
+            {!list.length && <li className="px-4 py-6 text-center text-soft">No company matches.</li>}
+            {list.map((t) => (
               <li key={t.id} className="flex min-w-0 flex-wrap items-start gap-3 px-4 py-3.5">
                 <div className="min-w-0 flex-1 basis-72">
                   <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="min-w-0 truncate text-[15px] font-bold">{t.name}</span>
+                    <a
+                      href={`#company/${t.id}`}
+                      className="min-w-0 truncate text-[15px] font-bold text-ink hover:underline"
+                    >
+                      {t.name}
+                    </a>
                     <Badge tone={STATUS[t.status].tone}>{STATUS[t.status].label}</Badge>
                     {t.isPrimary && <Badge tone="accent">Runs this platform</Badge>}
+                    {t.billing.state !== "none" && t.billing.state !== "paid" && (
+                      <Badge tone={BILLING[t.billing.state].tone}>{BILLING[t.billing.state].label}</Badge>
+                    )}
+                    {t.openHelp > 0 && (
+                      <Badge tone="warning">
+                        {t.openHelp} help {t.openHelp === 1 ? "request" : "requests"}
+                      </Badge>
+                    )}
                   </div>
                   <a
                     href={t.url}
@@ -100,6 +166,9 @@ export function Companies() {
                       .filter(Boolean)
                       .join(" · ")}
                   </p>
+                  {billingLine(t.billing) && (
+                    <p className="tabular mt-0.5 text-[13px] text-soft">{billingLine(t.billing)}</p>
+                  )}
                   {t.status === "suspended" && (
                     <p className="mt-1 text-[13px] text-warning">Paused: {t.suspendReason}</p>
                   )}
@@ -173,6 +242,9 @@ export function Companies() {
                   <Button variant="secondary" onClick={() => setEditing(t)}>
                     <Pencil /> Edit
                   </Button>
+                  <Button variant="secondary" asChild>
+                    <a href={`#company/${t.id}`}>Open</a>
+                  </Button>
                 </div>
               </li>
             ))}
@@ -187,6 +259,8 @@ export function Companies() {
     </>
   );
 }
+
+export { CompanyDialog, deleteAsk, PauseDialog, STATUS, visitAsk };
 
 const refreshCompanies = () => {
   for (const queryKey of CHANGED) queryClient.invalidateQueries({ queryKey });
@@ -297,23 +371,64 @@ function CompanyDialog({ company, onClose }: { company: Company | null; onClose:
     notes: company?.notes ?? "",
     modules: company?.modules ?? COMPANY_TEMPLATES.blank.modules,
     template: "blank" as CompanyTemplate,
+    planId: "",
+    firstSignIn: "google" as "google" | "password",
   });
+  const { data: planData } = useQuery(plansQuery);
+  const offered = (planData?.plans ?? []).filter((p) => !p.archivedAt);
+  const [made, setMade] = useState<{ name: string; email: string; password: string } | null>(null);
   const [slugTouched, setSlugTouched] = useState(false);
   const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
 
   const save = useOptimistic({
     mutationFn: () => {
-      const { slug, adminName, adminEmail, maxUsers, template, ...rest } = form;
+      const { slug, adminName, adminEmail, maxUsers, template, planId, firstSignIn, ...rest } = form;
       const json = { ...rest, maxUsers: maxUsers ? Number(maxUsers) : null };
       return company
         ? call(platform.tenants[":id"].$patch({ param: { id: String(company.id) }, json }))
-        : call(platform.tenants.$post({ json: { ...json, slug, adminName, adminEmail, template } }));
+        : call(
+            platform.tenants.$post({
+              json: {
+                ...json,
+                slug,
+                adminName,
+                adminEmail,
+                template,
+                firstSignIn,
+                planId: planId ? Number(planId) : null,
+              },
+            }),
+          );
     },
     invalidate: CHANGED,
     success: (r) => r.message,
-    onSuccess: onClose,
+    onSuccess: (r) => {
+      const password = (r as { temporaryPassword?: string | null }).temporaryPassword ?? null;
+      if (password) setMade({ name: form.adminName, email: form.adminEmail, password });
+      else onClose();
+    },
     silent: true,
   });
+  const choosePlan = (id: string) => {
+    const p = offered.find((x) => String(x.id) === id);
+    set({
+      planId: id,
+      ...(p ? { modules: p.modules as ModuleKey[], maxUsers: p.maxUsers ? String(p.maxUsers) : "" } : {}),
+    });
+  };
+  if (made)
+    return (
+      <ShownOnce
+        title={`${form.name} is ready`}
+        description={`Give ${made.name} this temporary password. It is shown only now.`}
+        value={made.password}
+        lines={[
+          `They sign in at ${window.location.protocol}//${form.slug}${window.location.host.replace(/^admin\./, ".")} with ${made.email}.`,
+          "They choose their own password straight away. It stops working after 7 days.",
+        ]}
+        onClose={onClose}
+      />
+    );
   const fields = save.error instanceof ApiError ? (save.error.fields ?? {}) : {};
   const suffix = window.location.host.replace(/^admin\./, ".");
   const chosen = new Set(form.modules);
@@ -373,7 +488,7 @@ function CompanyDialog({ company, onClose }: { company: Company | null; onClose:
             </Field>
             <Field
               label="Address"
-              hint={company ? "The address can't be changed." : "It can't be changed later."}
+              hint={company ? "Change it on the company's page." : "Changing it later signs everyone out."}
               error={fields.slug}
               required={!company}
             >
@@ -405,7 +520,7 @@ function CompanyDialog({ company, onClose }: { company: Company | null; onClose:
                   )}
                 </Field>
                 <Field
-                  label="First manager's Google email"
+                  label="First manager's email"
                   hint="They sign in with this and add everyone else."
                   error={fields.adminEmail}
                   required
@@ -416,6 +531,44 @@ function CompanyDialog({ company, onClose }: { company: Company | null; onClose:
                       type="email"
                       value={form.adminEmail}
                       onChange={(e) => set({ adminEmail: e.target.value })}
+                    />
+                  )}
+                </Field>
+                <Field
+                  label="They sign in with"
+                  hint={
+                    form.firstSignIn === "google"
+                      ? "Their Google account on that email."
+                      : "A temporary password, shown to you once the company is made."
+                  }
+                >
+                  {(p) => (
+                    <Select
+                      {...p}
+                      value={form.firstSignIn}
+                      onChange={(e) => set({ firstSignIn: e.target.value as "google" | "password" })}
+                      options={[
+                        { value: "google", label: "Google" },
+                        { value: "password", label: "A password" },
+                      ]}
+                    />
+                  )}
+                </Field>
+                <Field
+                  label="Plan"
+                  hint={
+                    form.planId
+                      ? "Its modules and user limit are filled in below, with its trial if it has one."
+                      : "Blank: no plan. Billing can be set later."
+                  }
+                >
+                  {(p) => (
+                    <Select
+                      {...p}
+                      value={form.planId}
+                      onChange={(e) => choosePlan(e.target.value)}
+                      placeholder="No plan"
+                      options={offered.map((x) => ({ value: String(x.id), label: x.name }))}
                     />
                   )}
                 </Field>

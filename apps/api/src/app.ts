@@ -17,6 +17,7 @@ import { customizeRoutes } from "./modules/customize/routes";
 import { dashboardRoutes } from "./modules/dashboard/routes";
 import { fieldRoutes } from "./modules/field/routes";
 import { filesRoutes } from "./modules/files/routes";
+import { announcementsRoutes, exportRoutes, helpRoutes } from "./modules/help/routes";
 import { invoicesRoutes, settingsRoutes } from "./modules/invoices/routes";
 import { leadsRoutes } from "./modules/leads/routes";
 import { locationsRoutes } from "./modules/locations/routes";
@@ -81,7 +82,10 @@ const protectedApi = new Hono<AppEnv>()
   .route("/team-work", teamWorkRoutes)
   .route("/renewals", renewalsRoutes)
   .route("/chat", chatRoutes)
-  .route("/live", liveRoutes);
+  .route("/live", liveRoutes)
+  .route("/help", helpRoutes)
+  .route("/announcements", announcementsRoutes)
+  .route("/company-export", exportRoutes);
 
 export const api = new Hono<AppEnv>()
   .use(async (c, next) => {
