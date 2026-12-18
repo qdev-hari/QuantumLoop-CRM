@@ -21,7 +21,7 @@ import { type Ask, AskDialog } from "@/components/ui/ask";
 import { Button } from "@/components/ui/button";
 import { confirmAction } from "@/components/ui/confirm";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
-import { Badge, CompanyInitials, EmptyState, Panel, type Tone } from "@/components/ui/display";
+import { Badge, EmptyState, Panel, type Tone } from "@/components/ui/display";
 import { Checkbox, Field, FormGrid, Input, Select, Textarea } from "@/components/ui/field";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { Segmented } from "@/components/ui/segmented";
@@ -39,7 +39,7 @@ import {
   platform,
   tenantsQuery,
 } from "./api";
-import { HEADS, LoadingRows, SearchBox, ShownOnce } from "./bits";
+import { CompanyPicture, HEADS, LoadingRows, SearchBox, ShownOnce } from "./bits";
 
 const STATUS: Record<Company["status"], { label: string; tone: Tone }> = {
   active: { label: "Active", tone: "success" },
@@ -326,7 +326,7 @@ function CompanyRow({ t, menu }: { t: Company; menu: React.ReactNode }) {
     <>
       <div className={cn("hidden px-4 py-2.5 text-[13.5px]", GRID)}>
         <div className="flex min-w-0 items-center gap-3">
-          <CompanyInitials name={t.name} />
+          <CompanyPicture id={t.id} name={t.name} />
           <div className="min-w-0">
             <div className="flex min-w-0">{link}</div>
             <p className="truncate text-[12.5px] text-soft">{address(t)}</p>
@@ -344,7 +344,7 @@ function CompanyRow({ t, menu }: { t: Company; menu: React.ReactNode }) {
         {actions}
       </div>
       <div className="flex min-w-0 gap-3 px-4 py-3 text-[13.5px] lg:hidden">
-        <CompanyInitials name={t.name} />
+        <CompanyPicture id={t.id} name={t.name} />
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0">{link}</div>
           <p className="truncate text-[13px] text-soft">{address(t)}</p>

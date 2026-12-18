@@ -1,12 +1,15 @@
 // Small pieces the super admin pages share.
+import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, Copy, ScrollText, Search, X } from "lucide-react";
 import { toast } from "sonner";
+import { RailMark } from "@/components/layout/nav-icons";
 import { AnimatedList, ListItem } from "@/components/motion";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
-import { Avatar, Badge, EmptyState, Panel, Skeleton } from "@/components/ui/display";
+import { Avatar, Badge, CompanyInitials, EmptyState, Panel, Skeleton } from "@/components/ui/display";
 import { Input } from "@/components/ui/field";
 import { cn, formatDateTime } from "@/lib/utils";
+import { tenantsQuery } from "./api";
 
 export const copy = (text: string) =>
   navigator.clipboard.writeText(text).then(
@@ -264,3 +267,26 @@ export const More = ({ href, children }: { href: string; children: React.ReactNo
     {children} <ArrowUpRight className="size-4" aria-hidden />
   </a>
 );
+
+/** A company as it shows itself: its icon, else its logo, else its initials. */
+export function CompanyPicture({ id, name, large }: { id: number; name: string; large?: boolean }) {
+  const company = useQuery(tenantsQuery).data?.tenants.find((t) => t.id === id);
+  if (!company?.pictureUrl && !company?.isPrimary) return <CompanyInitials name={name} large={large} />;
+  return (
+    <span
+      className={cn(
+        // White in dark mode too: most logos are drawn for paper.
+        "grid shrink-0 place-items-center overflow-hidden rounded-lg border border-line bg-white p-1",
+        large ? "size-12" : "size-9",
+      )}
+      data-ink="dark"
+      aria-hidden
+    >
+      {company.pictureUrl ? (
+        <img src={company.pictureUrl} alt="" className="size-full object-contain" />
+      ) : (
+        <RailMark className="w-full" />
+      )}
+    </span>
+  );
+}

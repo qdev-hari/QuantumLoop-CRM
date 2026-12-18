@@ -9,6 +9,8 @@ import { createSession, SESSION_COOKIE } from "../auth/sessions";
 import { databaseUrl, db } from "../db/client";
 import { notifications, users } from "../db/schema";
 import { env } from "../env";
+import { storage } from "../lib/storage";
+import { logoKey } from "../modules/customize/routes";
 import { buildServer } from "../server";
 import { runInTenant, setTestTenant, type Tenant } from "../tenancy/context";
 import { dbNameFor } from "../tenancy/provision";
@@ -301,6 +303,22 @@ describe("managers and addresses", () => {
     // The rest of these tests sign in as the first manager, who has chosen a password by now.
     await runInTenant(t, () => db.update(users).set({ mustChangePassword: false }));
   }, 60_000);
+
+  test("a company's own icon shows here, also while it is paused, and only to super admins", async () => {
+    const t = companies.acme!;
+    const view = async () => (await json(`/tenants/${t.id}`)).tenant.pictureUrl as string | null;
+    expect(await view()).toBeNull();
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
+    await runInTenant(t, () => storage.put(logoKey("mark.png"), png));
+    await control.update(tenants).set({ icon: "mark.png" }).where(eq(tenants.id, t.id));
+    const url = (await view())!;
+    await json(`/tenants/${t.id}/suspend`, { reason: "Test" });
+    const shown = await ask(ADMIN, url, { cookie: adminCookie });
+    expect([shown.status, shown.headers.get("content-type")]).toEqual([200, "image/png"]);
+    expect(await status(ask(ADMIN, url))).toBe(401);
+    expect(await status(ask(ADMIN, url.replace("mark", "other"), { cookie: adminCookie }))).toBe(404);
+    await json(`/tenants/${t.id}/resume`, {});
+  });
 
   test("a new address works at once and the old one stops", async () => {
     const t = companies.zenith!;

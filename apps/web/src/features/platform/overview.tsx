@@ -2,11 +2,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { CircleCheck } from "lucide-react";
 import { PageHeader } from "@/components/layout/shell-frame";
-import { Badge, CompanyInitials, EmptyState, Panel, PanelHeader } from "@/components/ui/display";
+import { Badge, EmptyState, Panel, PanelHeader } from "@/components/ui/display";
 import { errorMessage } from "@/lib/api";
 import { plural } from "@/lib/utils";
 import { BILLING, day, megabytes, overviewQuery, rupees } from "./api";
-import { ActivityRows, LoadingRows, More, Stat } from "./bits";
+import { ActivityRows, CompanyPicture, LoadingRows, More, Stat } from "./bits";
 
 export function Overview() {
   const { data, error } = useQuery(overviewQuery);
@@ -59,7 +59,7 @@ export function Overview() {
                     href={`#company/${d.id}`}
                     className="flex min-w-0 items-center gap-3 px-4 py-2.5 text-[13.5px] transition-colors hover:bg-panel-tint"
                   >
-                    <CompanyInitials name={d.name} />
+                    <CompanyPicture id={d.id} name={d.name} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-bold">{d.name}</span>
                       <span className="tabular block text-[12.5px] text-soft">

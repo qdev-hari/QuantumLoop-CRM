@@ -15,7 +15,9 @@ import { db } from "../db/client";
 import { users } from "../db/schema";
 import { AppError, badRequest, conflict, found } from "../lib/errors";
 import { closeAllSockets } from "../lib/realtime";
+import { storage } from "../lib/storage";
 import { idParam, isEmail, optDate, required, str, v } from "../lib/validate";
+import { logoKey } from "../modules/customize/routes";
 import { runInTenant } from "../tenancy/context";
 import { KEEP_DAYS } from "../tenancy/deletion";
 import { clientAddress, sameSiteOnly } from "../tenancy/middleware";
@@ -117,6 +119,8 @@ const view = (t: Row, plan: Plan | null = null) => ({
   name: t.name,
   slug: t.slug,
   domain: t.domain,
+  /** Its own square mark, or else its logo. */
+  pictureUrl: t.icon || t.logo ? `/api/platform/tenants/${t.id}/picture/${t.icon ?? t.logo}` : null,
   status: t.status as "creating" | "active" | "suspended" | "failed",
   isPrimary: t.isPrimary,
   url: tenantOrigin(t),
@@ -419,6 +423,30 @@ const signedIn = new Hono<Env>()
       const token = await runInTenant(toTenant(row), () => issueTicket(c.get("admin").name, reason));
       await audit(c.get("admin"), "Support visit", row, { reason });
       return c.json({ url: `${tenantOrigin(row)}/api/auth/support?ticket=${token}` });
+    },
+  )
+
+  // Through this site, so a paused company's shows too. The name changes with every upload.
+  .get(
+    "/tenants/:id/picture/:file",
+    v("param", z.object({ id: z.coerce.number().int().positive(), file: str(100) })),
+    async (c) => {
+      const { id, file } = c.req.valid("param");
+      const row = await tenantById(id);
+      const name = found(
+        [row.icon, row.logo].find((f) => f && f === file),
+        "Picture not found.",
+      );
+      return runInTenant(toTenant(row), () => {
+        if (!storage.exists(logoKey(name))) throw new AppError(404, "Picture not found.");
+        return new Response(storage.file(logoKey(name)), {
+          headers: {
+            "Content-Type": "image/png",
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, max-age=31536000, immutable",
+          },
+        });
+      });
     },
   )
 

@@ -10,7 +10,7 @@ import { type Ask, AskDialog } from "@/components/ui/ask";
 import { Button } from "@/components/ui/button";
 import { confirmAction } from "@/components/ui/confirm";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
-import { Avatar, Badge, CompanyInitials, Facts, Panel, PanelHeader } from "@/components/ui/display";
+import { Avatar, Badge, Facts, Panel, PanelHeader } from "@/components/ui/display";
 import { Checkbox, Field, FormGrid, Input, Select } from "@/components/ui/field";
 import { ApiError, call, errorMessage } from "@/lib/api";
 import { queryClient, useOptimistic } from "@/lib/query";
@@ -28,7 +28,7 @@ import {
   rupees,
   tenantQuery,
 } from "./api";
-import { ActivityRows, BACK, LoadingRows, More, ShownOnce, Stat } from "./bits";
+import { ActivityRows, BACK, CompanyPicture, LoadingRows, More, ShownOnce, Stat } from "./bits";
 import { CompanyNotes, STATUS, useCompanyActions } from "./companies";
 import { HELP_STATUS } from "./help";
 
@@ -64,7 +64,7 @@ export function CompanyPage({ id }: { id: number }) {
         }
         title={
           <span className="flex min-w-0 items-center gap-3">
-            <CompanyInitials name={t.name} large />
+            <CompanyPicture id={t.id} name={t.name} large />
             <span className="min-w-0 break-words">{t.name}</span>
           </span>
         }

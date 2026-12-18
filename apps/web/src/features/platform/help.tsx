@@ -6,14 +6,14 @@ import { useState } from "react";
 import { PageHeader } from "@/components/layout/shell-frame";
 import { AnimatedList, ListItem } from "@/components/motion";
 import { Button } from "@/components/ui/button";
-import { Badge, CompanyInitials, EmptyState, Panel, type Tone } from "@/components/ui/display";
+import { Badge, EmptyState, Panel, type Tone } from "@/components/ui/display";
 import { Textarea } from "@/components/ui/field";
 import { Segmented } from "@/components/ui/segmented";
 import { call, errorMessage } from "@/lib/api";
 import { useOptimistic } from "@/lib/query";
 import { cn } from "@/lib/utils";
 import { helpOneQuery, helpQuery, PLATFORM, platform } from "./api";
-import { BACK, LoadingRows, when } from "./bits";
+import { BACK, CompanyPicture, LoadingRows, when } from "./bits";
 
 type Status = "open" | "answered" | "closed";
 export const HELP_STATUS: Record<Status, { label: string; tone: Tone }> = {
@@ -60,7 +60,7 @@ export function HelpList() {
                   href={`#help/${r.id}`}
                   className="flex min-w-0 items-center gap-3 px-4 py-3 transition-colors hover:bg-panel-tint"
                 >
-                  <CompanyInitials name={r.tenantName} />
+                  <CompanyPicture id={r.tenantId} name={r.tenantName} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-bold">{r.subject}</span>
                     <span className="block truncate text-[13px] text-soft">

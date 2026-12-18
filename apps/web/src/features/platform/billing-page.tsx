@@ -3,11 +3,11 @@ import { useQuery } from "@tanstack/react-query";
 import { Building2, IndianRupee } from "lucide-react";
 import { PageHeader } from "@/components/layout/shell-frame";
 import { AnimatedList, ListItem } from "@/components/motion";
-import { Badge, CompanyInitials, EmptyState, Panel, PanelHeader } from "@/components/ui/display";
+import { Badge, EmptyState, Panel, PanelHeader } from "@/components/ui/display";
 import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { BILLING, billingLine, day, overviewQuery, paymentsQuery, rupees, tenantsQuery } from "./api";
-import { LoadingRows, Stat } from "./bits";
+import { CompanyPicture, LoadingRows, Stat } from "./bits";
 
 const TH = "px-4 py-2.5 text-left text-[12px] font-bold uppercase tracking-wide text-faint";
 
@@ -51,7 +51,7 @@ export function BillingPage() {
                   href={`#company/${t.id}`}
                   className="flex min-w-0 items-center gap-3 px-4 py-2.5 text-[13.5px] transition-colors hover:bg-panel-tint"
                 >
-                  <CompanyInitials name={t.name} />
+                  <CompanyPicture id={t.id} name={t.name} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-bold">{t.name}</span>
                     <span className="tabular block text-[12.5px] text-soft">
