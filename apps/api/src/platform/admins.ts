@@ -13,6 +13,10 @@ import { platformAdmins, platformAudit, platformLoginAttempts, platformSessions 
 import { matchStep, newSecret } from "./totp";
 
 const { seal, unseal } = sealer("quantumloop-crm/platform-totp");
+/** What step one of moving to a new phone hands to step two, sealed so that only this server can make it. */
+const pending = sealer("quantumloop-crm/platform-totp-move");
+type Pending = { id: number; secret: string; until: number; was: number };
+const PENDING_MINUTES = 10;
 const SETUP_HOURS = 24;
 const SESSION_HOURS = 12;
 export const MIN_PASSWORD = 12;
@@ -187,25 +191,57 @@ export async function changePassword(
   });
 }
 
-/** Step one of moving to a new phone: a new secret, not saved until a code from it is entered. */
+/**
+ * Step one of moving to a new phone: a new secret, not saved until a code from it is entered. The proof
+ * that comes with it is what step two accepts. Only this server can make one, and it makes one only here,
+ * after the password and a code from the present app: a signed-in session alone cannot bring a secret of
+ * its own.
+ */
 export async function startNewAuthenticator(id: number, password: string, code: string) {
   const admin = await adminRow(id);
   await proveItsThem(admin, password, code);
   const secret = newSecret();
   const label = encodeURIComponent(`${ISSUER}:${admin.email}`);
-  return { secret, uri: `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(ISSUER)}` };
+  const proof = await pending.seal(
+    JSON.stringify({
+      id,
+      secret,
+      until: Date.now() + PENDING_MINUTES * 60_000,
+      // Good for one move: once the app has changed, proofs made before it are worth nothing.
+      was: admin.totpConfirmedAt?.getTime() ?? 0,
+    } satisfies Pending),
+  );
+  return {
+    secret,
+    proof,
+    uri: `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(ISSUER)}`,
+  };
 }
 
-export async function confirmNewAuthenticator(id: number, secret: string, code: string) {
-  await adminRow(id);
-  const step = /^[A-Z2-7]{32}$/.test(secret) ? matchStep(secret, code) : null;
+export async function confirmNewAuthenticator(id: number, proof: string, code: string) {
+  const admin = await adminRow(id);
+  let move: Pending | null = null;
+  try {
+    move = JSON.parse((await pending.unseal(proof)) ?? "null");
+  } catch {
+    // not something this server made
+  }
+  if (
+    !move ||
+    move.id !== id ||
+    move.until < Date.now() ||
+    move.was !== (admin.totpConfirmedAt?.getTime() ?? 0) ||
+    !/^[A-Z2-7]{32}$/.test(move.secret)
+  )
+    throw badRequest("Start again: enter your password and a code from your present app.");
+  const step = matchStep(move.secret, code);
   if (step === null)
     throw badRequest("That code is not right. Enter the newest code from the new app.", {
       code: "That code is not right. Enter the newest code from the new app.",
     });
   await control
     .update(platformAdmins)
-    .set({ totpSecret: await seal(secret), totpConfirmedAt: new Date(), totpLastStep: step })
+    .set({ totpSecret: await seal(move.secret), totpConfirmedAt: new Date(), totpLastStep: step })
     .where(eq(platformAdmins.id, id));
 }
 

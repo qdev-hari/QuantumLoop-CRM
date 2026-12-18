@@ -592,13 +592,28 @@ describe("the activity record and my own account", () => {
       password: "an-even-longer-password",
       code: nextCode(),
     });
-    expect(
-      await status(platform("/account/authenticator/confirm", { secret: started.secret, code: "123456" })),
-    ).toBe(400);
-    await json("/account/authenticator/confirm", {
-      secret: started.secret,
-      code: codeAt(started.secret, stepAt(new Date())),
-    });
+    const confirm = (body: Record<string, string>) =>
+      status(platform("/account/authenticator/confirm", body));
+    const now = () => codeAt(started.secret, stepAt(new Date()));
+    expect(await confirm({ proof: started.proof, code: "123456" })).toBe(400);
+    // Being signed in is not enough: a secret of one's own choosing, with a right code for it, is refused.
+    // Only what the password and a code from the present app were given for can be confirmed.
+    const mine = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+    expect(await confirm({ secret: mine, code: codeAt(mine, stepAt(new Date())) })).toBe(400);
+    expect(await confirm({ proof: mine, code: codeAt(mine, stepAt(new Date())) })).toBe(400);
+    expect(await confirm({ proof: `${started.proof.slice(0, -4)}AAAA`, code: now() })).toBe(400);
+    const before = await control
+      .select()
+      .from(platformAdmins)
+      .where(eq(platformAdmins.email, "root@platform.test"));
+    expect(await confirm({ proof: started.proof, code: now() })).toBe(200);
+    const after = await control
+      .select()
+      .from(platformAdmins)
+      .where(eq(platformAdmins.email, "root@platform.test"));
+    expect(after[0]!.totpSecret).not.toBe(before[0]!.totpSecret);
+    // And it is good for that one move only.
+    expect(await confirm({ proof: started.proof, code: now() })).toBe(400);
     const [row] = await control
       .select()
       .from(platformAdmins)

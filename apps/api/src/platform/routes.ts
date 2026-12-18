@@ -920,10 +920,10 @@ const signedIn = new Hono<Env>()
   )
   .post(
     "/account/authenticator/confirm",
-    v("json", z.object({ secret: str(40), code: str(6) })),
+    v("json", z.object({ proof: z.string().max(1000), code: str(6) })),
     async (c) => {
-      const { secret, code } = c.req.valid("json");
-      await confirmNewAuthenticator(c.get("admin").id, secret, code);
+      const { proof, code } = c.req.valid("json");
+      await confirmNewAuthenticator(c.get("admin").id, proof, code);
       await audit(c.get("admin"), "Moved authenticator app");
       return c.json({
         ok: true,

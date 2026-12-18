@@ -235,7 +235,7 @@ function PasswordDialog({ onClose }: { onClose: () => void }) {
 
 function PhoneDialog({ onClose }: { onClose: () => void }) {
   const [f, setF] = useState({ password: "", code: "", newCode: "" });
-  const [started, setStarted] = useState<{ secret: string; uri: string } | null>(null);
+  const [started, setStarted] = useState<{ secret: string; proof: string; uri: string } | null>(null);
   const start = useOptimistic({
     mutationFn: () =>
       call(platform.account.authenticator.$post({ json: { password: f.password, code: f.code } })),
@@ -245,7 +245,7 @@ function PhoneDialog({ onClose }: { onClose: () => void }) {
   const confirm = useOptimistic({
     mutationFn: () =>
       call(
-        platform.account.authenticator.confirm.$post({ json: { secret: started!.secret, code: f.newCode } }),
+        platform.account.authenticator.confirm.$post({ json: { proof: started!.proof, code: f.newCode } }),
       ),
     invalidate: PLATFORM,
     success: (r) => r.message,
