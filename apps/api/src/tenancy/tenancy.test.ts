@@ -9,7 +9,7 @@ import { eq, sql } from "drizzle-orm";
 import postgres from "postgres";
 import { createSession, SESSION_COOKIE } from "../auth/sessions";
 import { databaseUrl, db, withOwnConnections } from "../db/client";
-import { leads, users } from "../db/schema";
+import { activityLogs, leads, users } from "../db/schema";
 import { env } from "../env";
 import { registerJob, runJob } from "../jobs";
 import { addSocket, broadcast, closeAllSockets, connectedUserIds, publish } from "../lib/realtime";
@@ -598,10 +598,16 @@ describe("support access", () => {
     for (const closed of [
       "/api/leads/export",
       "/api/leads/template.xlsx",
+      "/api/company-export",
       "/api/chat/conversations",
       "/api/live/state",
     ])
       expect([closed, (await ask(base, closed, { cookie })).status]).toEqual([closed, 403]);
+    // Refused before anything ran: the company's log does not say its manager took a copy of the data.
+    const taken = await runInTenant(companies.acme!, () =>
+      db.select().from(activityLogs).where(eq(activityLogs.action, "Data Exported")),
+    );
+    expect(taken).toEqual([]);
 
     const said = await (await ask(base, "/api/customize/support", { cookie: boss })).json();
     expect(said.visits[0]).toMatchObject({ who: "Support: Root", why: reason });

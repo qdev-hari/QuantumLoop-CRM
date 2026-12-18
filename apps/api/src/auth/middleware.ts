@@ -9,7 +9,9 @@ import { cookieOptions, loadSession, SESSION_COOKIE } from "./sessions";
 const NO_FILES = "Support access can't download files.";
 /** Their own conversations, calendar and live feed; and downloads, which would be logged as the manager's. */
 const CLOSED_TO_SUPPORT = /^\/api\/(chat|reminders|calendar|live|profiles\/me)(\/|$)/;
-const DOWNLOADS = /\/(export|pdf|file|[^/]+\.(xlsx|csv|pdf))$/;
+// Refused before the route runs: a download writes in the activity log who took it, and on a support
+// visit that would be the manager who let support in. A new route that hands over a file belongs here.
+const DOWNLOADS = /\/(export|company-export|pdf|file|[^/]+\.(xlsx|csv|pdf))$/;
 
 /** A support visit looks and nothing more. */
 function refuseSupport(method: string, path: string) {
