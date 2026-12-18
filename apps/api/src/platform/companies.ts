@@ -8,6 +8,7 @@ import { db, tenantSql } from "../db/client";
 import { activityLogs, roles, sessions, userRoles, users } from "../db/schema";
 import { logActivity } from "../lib/audit";
 import { badRequest, conflict, found } from "../lib/errors";
+import { hashPassword } from "../lib/passwords";
 import { closeAllSockets } from "../lib/realtime";
 import { storage } from "../lib/storage";
 import { isEmail } from "../lib/validate";
@@ -114,7 +115,7 @@ export async function resetManagerPassword(row: Row, userId: number, adminName: 
     if (!manager.email && !manager.employeeCode && !manager.phone)
       throw badRequest("They have no email, employee ID or phone to sign in with.");
     const temporary = temporaryPassword();
-    const passwordHash = await Bun.password.hash(temporary, { algorithm: "argon2id" });
+    const passwordHash = await hashPassword(temporary);
     await db.transaction(async (tx) => {
       await tx
         .update(users)
@@ -148,7 +149,7 @@ export async function addManager(
   }
   return runInTenant(tenant, async () => {
     const temporary = input.password ? temporaryPassword() : null;
-    const passwordHash = temporary ? await Bun.password.hash(temporary, { algorithm: "argon2id" }) : null;
+    const passwordHash = temporary ? await hashPassword(temporary) : null;
     await db.transaction(async (tx) => {
       const [taken] = await tx
         .select({ id: users.id })
@@ -185,7 +186,7 @@ export async function addManager(
 export async function giveFirstManagerPassword(row: Row) {
   return runInTenant(toTenant(row), async () => {
     const temporary = temporaryPassword();
-    const passwordHash = await Bun.password.hash(temporary, { algorithm: "argon2id" });
+    const passwordHash = await hashPassword(temporary);
     await db
       .update(users)
       .set({ passwordHash, passwordSetAt: new Date(), mustChangePassword: true })

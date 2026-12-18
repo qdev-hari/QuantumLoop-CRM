@@ -9,6 +9,7 @@ import { env, googleConfigured } from "../env";
 import { logActivity } from "../lib/audit";
 import type { AppEnv } from "../lib/context";
 import { AppError, badRequest, notFound } from "../lib/errors";
+import { passwordWork, verifyPassword } from "../lib/passwords";
 import { storage } from "../lib/storage";
 import { isEmail, v } from "../lib/validate";
 import { logoKey, pictureUrl } from "../modules/customize/routes";
@@ -263,7 +264,7 @@ export const authRoutes = new Hono<AppEnv>()
         username === env.MANUAL_ADMIN_USERNAME
       ) {
         try {
-          valid = await Bun.password.verify(password, env.MANUAL_ADMIN_PASSWORD_HASH);
+          valid = await verifyPassword(password, env.MANUAL_ADMIN_PASSWORD_HASH);
         } catch {
           valid = false;
         }
@@ -350,32 +351,40 @@ export const authRoutes = new Hono<AppEnv>()
         gte(adminLoginAttempts.attemptedAt, new Date(Date.now() - 15 * 60_000)),
         dsql`${adminLoginAttempts.username} LIKE 'pw:%'`,
       );
-      const user = await findByLogin(login);
+      const found = await findByLogin(login);
       // Counted per person as well, so trying their phone, ID and email in turn gains nothing.
-      const person = user ? `pw:#${user.id}` : key;
-      const [[on], [from]] = await Promise.all([
-        db
-          .select({ n: count() })
-          .from(adminLoginAttempts)
-          .where(and(recent, eq(adminLoginAttempts.username, person))),
-        db
-          .select({ n: count() })
-          .from(adminLoginAttempts)
-          .where(and(recent, eq(adminLoginAttempts.remoteAddr, remoteAddr))),
-      ]);
-      // A whole branch can share one internet address, so that limit is much higher.
-      if (on!.n >= 5 || from!.n >= 60)
-        throw new AppError(429, "Too many wrong passwords. Try again in 15 minutes, or ask for a new one.");
-      decoy ??= Bun.password.hash(crypto.randomUUID(), { algorithm: "argon2id" });
-      const ok = await Bun.password.verify(password, user?.passwordHash ?? (await decoy));
-      if (!ok || !user?.passwordHash) {
+      const person = found ? `pw:#${found.id}` : key;
+      const tooMany = async () => {
+        const [[on], [from]] = await Promise.all([
+          db
+            .select({ n: count() })
+            .from(adminLoginAttempts)
+            .where(and(recent, eq(adminLoginAttempts.username, person))),
+          db
+            .select({ n: count() })
+            .from(adminLoginAttempts)
+            .where(and(recent, eq(adminLoginAttempts.remoteAddr, remoteAddr))),
+        ]);
+        // A whole branch can share one internet address, so that limit is much higher.
+        if (on!.n >= 5 || from!.n >= 60)
+          throw new AppError(429, "Too many wrong passwords. Try again in 15 minutes, or ask for a new one.");
+      };
+      // Before waiting for a turn, so someone already locked out costs nothing more.
+      await tooMany();
+      const user = await passwordWork(async (work) => {
+        // And again in its turn: attempts sent together were all counted before any of them was checked.
+        await tooMany();
+        decoy ??= work.hash(crypto.randomUUID());
+        const ok = await work.verify(password, found?.passwordHash ?? (await decoy));
+        if (ok && found?.passwordHash) return found;
         await db
           .delete(adminLoginAttempts)
           .where(lt(adminLoginAttempts.attemptedAt, new Date(Date.now() - 86_400_000)));
         await db.insert(adminLoginAttempts).values({ username: person, remoteAddr, success: false });
-        if (user) await logActivity(db, null, "Failed Sign-in", "auth", user.id, user.name, "Wrong password");
+        if (found)
+          await logActivity(db, null, "Failed Sign-in", "auth", found.id, found.name, "Wrong password");
         throw new AppError(400, "That ID or password is not right.");
-      }
+      });
       const age = Date.now() - (user.passwordSetAt?.getTime() ?? 0);
       if (user.mustChangePassword && age > TEMPORARY_DAYS * 86_400_000)
         throw new AppError(400, "That temporary password has expired. Ask your manager for a new one.");

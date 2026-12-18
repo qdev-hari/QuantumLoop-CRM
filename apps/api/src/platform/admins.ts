@@ -5,6 +5,7 @@ import { and, count, sql as dsql, eq, gt, gte, isNull, lt, or } from "drizzle-or
 import { hashToken, randomToken } from "../auth/sessions";
 import { env } from "../env";
 import { AppError, badRequest } from "../lib/errors";
+import { hashPassword, passwordWork, verifyPassword } from "../lib/passwords";
 import { sealer } from "../lib/seal";
 import { isEmail } from "../lib/validate";
 import { adminOrigin, control } from "../tenancy/registry";
@@ -94,7 +95,7 @@ export async function finishSetup(token: string, secret: string, password: strin
     throw badRequest("That code is not right. Enter the newest code from your app.", {
       code: "That code is not right. Enter the newest code from your app.",
     });
-  const passwordHash = await Bun.password.hash(password, { algorithm: "argon2id" });
+  const passwordHash = await hashPassword(password);
   const totpSecret = await seal(secret);
   await control.transaction(async (tx) => {
     const used = await tx
@@ -139,7 +140,7 @@ async function adminRow(id: number) {
 
 /** Changing what protects the account needs the password and a fresh code. */
 async function proveItsThem(admin: AdminRow, password: string, code: string) {
-  const ok = !!admin.passwordHash && (await Bun.password.verify(password, admin.passwordHash));
+  const ok = !!admin.passwordHash && (await verifyPassword(password, admin.passwordHash));
   if (!ok) throw badRequest("Your password is not right.", { password: "Your password is not right." });
   if (!(await useCode(admin, code)))
     throw badRequest("That code is not right. Enter the newest one from your app.", {
@@ -175,7 +176,7 @@ export async function changePassword(
     throw badRequest(`Use at least ${MIN_PASSWORD} characters.`, {
       next: `Use at least ${MIN_PASSWORD} characters.`,
     });
-  const passwordHash = await Bun.password.hash(next, { algorithm: "argon2id" });
+  const passwordHash = await hashPassword(next);
   await control.transaction(async (tx) => {
     await tx.update(platformAdmins).set({ passwordHash }).where(eq(platformAdmins.id, id));
     await tx
@@ -238,46 +239,56 @@ let decoy: Promise<string> | null = null;
 
 export async function signIn(rawEmail: string, password: string, code: string, remoteAddr: string) {
   const email = rawEmail.trim().toLowerCase().slice(0, 200);
-  const since = new Date(Date.now() - 15 * 60_000);
-  const [[from], [on]] = await Promise.all([
-    control
-      .select({ n: count() })
-      .from(platformLoginAttempts)
-      .where(
-        and(eq(platformLoginAttempts.remoteAddr, remoteAddr), gte(platformLoginAttempts.attemptedAt, since)),
-      ),
-    control
-      .select({ n: count() })
-      .from(platformLoginAttempts)
-      .where(and(eq(platformLoginAttempts.email, email), gte(platformLoginAttempts.attemptedAt, since))),
-  ]);
-  if (from!.n >= 5 || on!.n >= 20)
-    throw new AppError(429, "Too many failed sign-ins. Try again in 15 minutes.");
-
-  const [admin] = await control
-    .select()
-    .from(platformAdmins)
-    .where(and(dsql`lower(${platformAdmins.email}) = ${email}`, isNull(platformAdmins.disabledAt)));
-  decoy ??= Bun.password.hash(randomToken(), { algorithm: "argon2id" });
-  const ready = admin?.passwordHash && admin.totpSecret && admin.totpConfirmedAt;
-  const passwordOk = await Bun.password.verify(password, ready ? admin.passwordHash! : await decoy);
-  const ok = !!ready && passwordOk && (await useCode(admin, code));
-  if (ok)
-    await control
-      .update(platformAdmins)
-      .set({ lastLoginAt: new Date() })
-      .where(eq(platformAdmins.id, admin.id));
-  if (!ok || !admin) {
+  const tooMany = async () => {
+    const since = new Date(Date.now() - 15 * 60_000);
+    const [[from], [on]] = await Promise.all([
+      control
+        .select({ n: count() })
+        .from(platformLoginAttempts)
+        .where(
+          and(
+            eq(platformLoginAttempts.remoteAddr, remoteAddr),
+            gte(platformLoginAttempts.attemptedAt, since),
+          ),
+        ),
+      control
+        .select({ n: count() })
+        .from(platformLoginAttempts)
+        .where(and(eq(platformLoginAttempts.email, email), gte(platformLoginAttempts.attemptedAt, since))),
+    ]);
+    if (from!.n >= 5 || on!.n >= 20)
+      throw new AppError(429, "Too many failed sign-ins. Try again in 15 minutes.");
+  };
+  // Before waiting for a turn, so someone already locked out costs nothing more.
+  await tooMany();
+  return passwordWork(async (work) => {
+    // And again in its turn: sign-ins sent together were all counted before any of them was checked.
+    await tooMany();
+    const [admin] = await control
+      .select()
+      .from(platformAdmins)
+      .where(and(dsql`lower(${platformAdmins.email}) = ${email}`, isNull(platformAdmins.disabledAt)));
+    decoy ??= work.hash(randomToken());
+    const ready = admin?.passwordHash && admin.totpSecret && admin.totpConfirmedAt;
+    const passwordOk = await work.verify(password, ready ? admin.passwordHash! : await decoy);
+    const ok = !!ready && passwordOk && (await useCode(admin, code));
+    if (ok)
+      await control
+        .update(platformAdmins)
+        .set({ lastLoginAt: new Date() })
+        .where(eq(platformAdmins.id, admin.id));
+    if (!ok || !admin) {
+      await control
+        .delete(platformLoginAttempts)
+        .where(lt(platformLoginAttempts.attemptedAt, new Date(Date.now() - 86_400_000)));
+      await control.insert(platformLoginAttempts).values({ email, remoteAddr });
+      throw new AppError(400, "That email, password or code is not right.");
+    }
     await control
       .delete(platformLoginAttempts)
-      .where(lt(platformLoginAttempts.attemptedAt, new Date(Date.now() - 86_400_000)));
-    await control.insert(platformLoginAttempts).values({ email, remoteAddr });
-    throw new AppError(400, "That email, password or code is not right.");
-  }
-  await control
-    .delete(platformLoginAttempts)
-    .where(or(eq(platformLoginAttempts.email, email), eq(platformLoginAttempts.remoteAddr, remoteAddr)));
-  return asAdmin(admin);
+      .where(or(eq(platformLoginAttempts.email, email), eq(platformLoginAttempts.remoteAddr, remoteAddr)));
+    return asAdmin(admin);
+  });
 }
 
 export async function createAdminSession(adminId: number, userAgent?: string) {

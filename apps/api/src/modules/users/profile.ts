@@ -15,6 +15,7 @@ import { changesIn, logActivity } from "../../lib/audit";
 import { type CurrentUser, router } from "../../lib/context";
 import { AppError, badRequest, forbidden, found, notFound } from "../../lib/errors";
 import { isJpeg, reencodePhoto } from "../../lib/images";
+import { hashPassword, verifyPassword } from "../../lib/passwords";
 import { broadcast, isOnline, onPresenceChange } from "../../lib/realtime";
 import { storage } from "../../lib/storage";
 import { idParam, optDate, str, v } from "../../lib/validate";
@@ -246,7 +247,7 @@ export const profileRoutes = router()
       const user = await userById(me.id);
       if (!user.passwordHash) throw badRequest("You sign in with Google, so there is no password to change.");
       const wrong = (field: string, message: string) => badRequest(message, { [field]: message });
-      if (!(await Bun.password.verify(current, user.passwordHash)))
+      if (!(await verifyPassword(current, user.passwordHash)))
         throw wrong("current", "That is not your current password.");
       if (next.length < MIN_PASSWORD) throw wrong("next", `Use at least ${MIN_PASSWORD} characters.`);
       if (next === current) throw wrong("next", "Choose a different password.");
@@ -255,7 +256,7 @@ export const profileRoutes = router()
         .map((x) => x.toLowerCase());
       if (obvious.includes(next.trim().toLowerCase()))
         throw wrong("next", "Don't use your employee ID, phone or email as the password.");
-      const passwordHash = await Bun.password.hash(next, { algorithm: "argon2id" });
+      const passwordHash = await hashPassword(next);
       await db.transaction(async (tx) => {
         await tx
           .update(users)

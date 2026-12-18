@@ -19,6 +19,7 @@ import {
 import { changesIn, logActivity } from "../../lib/audit";
 import { router } from "../../lib/context";
 import { badRequest, conflict, forbidden, found } from "../../lib/errors";
+import { hashPassword } from "../../lib/passwords";
 import { publishMany } from "../../lib/realtime";
 import { allowedFor, within } from "../../lib/scope";
 import { idParam, isEmail, str, v } from "../../lib/validate";
@@ -145,7 +146,7 @@ export const usersRoutes = router()
       if (!chosen.every((r) => roleWithin(me, { ...r, level: r.level as Role })))
         throw forbidden("You can only give roles no stronger than your own.");
       const temporary = body.password ? temporaryPassword() : null;
-      const passwordHash = temporary && (await Bun.password.hash(temporary, { algorithm: "argon2id" }));
+      const passwordHash = temporary && (await hashPassword(temporary));
       const created = await db.transaction(async (tx) => {
         await assertSeat(tx);
         await assertFreeLogins(tx, { employeeCode, phone }, null);
@@ -288,7 +289,7 @@ export const usersRoutes = router()
     if (!user.email && !user.employeeCode && !user.phone)
       throw badRequest("Add an employee ID, phone or email first, so they have something to sign in with.");
     const temporary = temporaryPassword();
-    const passwordHash = await Bun.password.hash(temporary, { algorithm: "argon2id" });
+    const passwordHash = await hashPassword(temporary);
     await db.transaction(async (tx) => {
       await tx
         .update(users)

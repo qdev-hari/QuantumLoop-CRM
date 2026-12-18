@@ -16,6 +16,7 @@ import {
   workTaskAssignees,
   workTasks,
 } from "../../db/schema";
+import { AT_ONCE, mostAtOnce } from "../../lib/passwords";
 import { client, makeUser, resetDb, type TestUser } from "../../test/helpers";
 
 type Person = TestUser;
@@ -387,6 +388,20 @@ describe("signing in with a password", () => {
     expect((await login("RS-7", temporary)).status).toBe(429);
     // Someone else on the same internet connection is not affected.
     expect((await login("RS-8", "nope")).status).toBe(400);
+  }, 30_000);
+
+  test("tries sent all at once take turns, and are counted as they go", async () => {
+    const temporary = await farah();
+    mostAtOnce();
+    const codes = (await Promise.all(Array.from({ length: 12 }, () => login("RS-7", "nope")))).map(
+      (r) => r.status,
+    );
+    // Each check takes 64 MB, so they never all run together.
+    expect(mostAtOnce()).toBeLessThanOrEqual(AT_ONCE);
+    // Twelve together are not twelve guesses: once five have failed the rest are turned away unchecked.
+    expect(codes.filter((c) => c === 400).length).toBeLessThanOrEqual(5 + AT_ONCE - 1);
+    expect(codes.every((c) => c === 400 || c === 429)).toBe(true);
+    expect((await login("RS-7", temporary)).status).toBe(429);
   }, 30_000);
 
   test("unknown, repeated, deactivated and expired all fail the same quiet way", async () => {
