@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge, EmptyState, Panel } from "@/components/ui/display";
 import { Input } from "@/components/ui/field";
 import { cn, plural } from "@/lib/utils";
-import { money, shortCreated } from "./money";
+import { listDate, money, shortCreated } from "./money";
 import { type InvoiceListSearch, type InvoiceRow, invoicesQuery } from "./queries";
 
 function BalanceBadge({ balance }: { balance: number }) {
@@ -65,7 +65,7 @@ export function InvoicesPage({ search }: { search: InvoiceListSearch }) {
           <Input
             type="search"
             aria-label="Search invoices"
-            placeholder="Search number, bill to or company"
+            placeholder="Search number or company"
             value={term}
             onChange={(e) => setTerm(e.target.value)}
             className="pl-9 pr-9"
@@ -150,26 +150,32 @@ export function InvoicesPage({ search }: { search: InvoiceListSearch }) {
   );
 }
 
-/** Tablet and up. Received and Created appear from laptop width. */
+/**
+ * Tablet and up. Every column is as wide as what it holds and Bill to takes the rest, so nothing is cut
+ * short while there is room. Columns appear as the page widens (it narrows again where the sidebar
+ * comes in at 901px).
+ */
 function InvoiceTable({ items }: { items: InvoiceRow[] }) {
-  const th = "px-4 py-2.5 text-left text-[12px] font-bold uppercase tracking-wide text-faint";
+  const th =
+    "whitespace-nowrap px-4 py-2.5 text-left text-[12px] font-bold uppercase tracking-wide text-faint";
+  const date = "hidden md:table-cell nav:hidden lg:table-cell";
   return (
-    <table className="hidden w-full table-fixed text-[14px] sm:table">
+    <table className="hidden w-full text-[14px] sm:table">
       <thead className="border-b border-line bg-panel-tint">
         <tr>
-          <th className={cn(th, "w-[22%]")}>Invoice</th>
-          <th className={cn(th, "hidden w-[14%] md:table-cell")}>Date</th>
+          <th className={th}>Invoice</th>
+          <th className={cn(th, date)}>Date</th>
           <th className={th}>Bill to</th>
-          <th className={cn(th, "w-[15%] text-right")}>Total</th>
-          <th className={cn(th, "hidden w-[13%] text-right lg:table-cell")}>Received</th>
-          <th className={cn(th, "w-[14%] text-right")}>Balance</th>
-          <th className={cn(th, "hidden w-[11%] xl:table-cell")}>Created</th>
+          <th className={cn(th, "text-right")}>Total</th>
+          <th className={cn(th, "hidden text-right xl:table-cell")}>Received</th>
+          <th className={cn(th, "text-right")}>Balance</th>
+          <th className={cn(th, "hidden 2xl:table-cell")}>Created</th>
         </tr>
       </thead>
       <AnimatedList as="tbody" className="divide-y divide-line">
         {items.map((i) => (
           <ListItem key={i.id} as="tr" className="group relative transition-colors hover:bg-panel-tint">
-            <td className="truncate px-4 py-3 font-bold">
+            <td className="whitespace-nowrap px-4 py-3 font-bold">
               <Link
                 to="/invoices/$id"
                 params={{ id: String(i.id) }}
@@ -179,21 +185,30 @@ function InvoiceTable({ items }: { items: InvoiceRow[] }) {
                 {i.invoiceNo}
               </Link>
             </td>
-            <td className="hidden truncate px-4 py-3 text-soft md:table-cell">{i.invoiceDate}</td>
-            <td className="min-w-0 px-4 py-3">
+            <td
+              className={cn("whitespace-nowrap px-4 py-3 text-soft", date)}
+              title={i.invoiceDate ?? undefined}
+            >
+              {listDate(i.invoiceDate)}
+            </td>
+            <td className="w-full max-w-0 px-4 py-3">
               <div className="truncate">{i.billName}</div>
               {i.companyName && i.companyName !== i.billName && (
                 <div className="truncate text-[12.5px] text-faint">{i.companyName}</div>
               )}
             </td>
-            <td className="tabular px-4 py-3 text-right font-semibold">{money(i.totalAmount)}</td>
-            <td className="tabular hidden px-4 py-3 text-right text-soft lg:table-cell">
+            <td className="tabular whitespace-nowrap px-4 py-3 text-right font-semibold">
+              {money(i.totalAmount)}
+            </td>
+            <td className="tabular hidden whitespace-nowrap px-4 py-3 text-right text-soft xl:table-cell">
               {money(i.receivedAmount)}
             </td>
-            <td className="px-4 py-3 text-right">
+            <td className="whitespace-nowrap px-4 py-3 text-right">
               <BalanceBadge balance={i.balance} />
             </td>
-            <td className="hidden truncate px-4 py-3 text-soft xl:table-cell">{shortCreated(i.createdAt)}</td>
+            <td className="hidden whitespace-nowrap px-4 py-3 text-soft 2xl:table-cell">
+              {shortCreated(i.createdAt)}
+            </td>
           </ListItem>
         ))}
       </AnimatedList>
@@ -225,7 +240,7 @@ function InvoiceCards({ items }: { items: InvoiceRow[] }) {
               </span>
             </div>
             <div className="mt-1 flex min-w-0 flex-wrap gap-x-3 text-[12.5px] text-faint">
-              <span>{i.invoiceDate}</span>
+              <span>{listDate(i.invoiceDate)}</span>
               {i.receivedAmount > 0 && <span>Received {money(i.receivedAmount)}</span>}
             </div>
           </Link>

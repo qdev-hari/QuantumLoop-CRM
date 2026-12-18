@@ -106,3 +106,16 @@ export const shortCreated = (iso: string) =>
     month: "short",
     year: "numeric",
   }).format(new Date(iso));
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * An invoice's date for a list. It is kept as it was typed (and printed that way); the usual
+ * `DD/MM/YYYY h:mm AM` becomes `19 Oct 2026`, and anything else is shown as it is.
+ */
+export function listDate(typed: string | null | undefined) {
+  const m = /^\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b/.exec(typed ?? "");
+  const month = m ? MONTHS[Number(m[2]) - 1] : undefined;
+  if (!m || !month || Number(m[1]) < 1 || Number(m[1]) > 31) return typed ?? "";
+  return `${Number(m[1])} ${month} ${m[3]}`;
+}

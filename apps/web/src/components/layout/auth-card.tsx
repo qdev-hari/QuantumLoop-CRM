@@ -97,7 +97,7 @@ export function AuthCard({
             </div>
             <div className="mb-6">
               {eyebrow && (
-                <p className="mb-2 text-[11px] font-extrabold uppercase leading-[1.5] tracking-[0.11em] text-[#ff686d]">
+                <p className="mb-2 text-[11px] font-extrabold uppercase leading-[1.5] tracking-[0.11em] text-danger">
                   {eyebrow}
                 </p>
               )}

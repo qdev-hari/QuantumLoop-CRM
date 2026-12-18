@@ -193,7 +193,7 @@ function DevLogin({ next }: { next?: string }) {
           name="user"
           inputMode="numeric"
           placeholder="User id"
-          className="h-10 w-28 rounded-control border border-control-line bg-panel px-3"
+          className="h-10 w-28 rounded-control border border-control-line bg-field px-3 placeholder:text-faint"
           aria-label="User id"
         />
         <Button type="submit" variant="secondary" className="h-10">

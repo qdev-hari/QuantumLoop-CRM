@@ -19,7 +19,7 @@ import { durationLabel, parseDuration, shortDate } from "@crm/shared/time";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronDown, ChevronRight, Search, Trash2, X } from "lucide-react";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { confirmAction } from "@/components/ui/confirm";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -252,18 +252,31 @@ function TitleField({ detail }: { detail: TaskDetail }) {
     if (!title) return setValue(detail.task.title);
     if (title !== detail.task.title) save({ title });
   };
+  // A long name wraps onto more lines instead of running off the edge: the box grows to fit it.
+  const box = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || value === undefined) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight + 2}px`;
+  }, [value]);
   return (
-    <input
+    <textarea
+      ref={box}
+      rows={1}
       value={value}
       maxLength={200}
-      onChange={(e) => setValue(e.target.value)}
+      onChange={(e) => setValue(e.target.value.replace(/\s*\n\s*/g, " "))}
       onBlur={commit}
       onKeyDown={(e) => {
-        if (e.key === "Enter") e.currentTarget.blur();
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
         if (e.key === "Escape") setValue(detail.task.title);
       }}
       aria-label="Task name"
-      className="-mx-2 w-[calc(100%+1rem)] min-w-0 rounded-control border border-transparent bg-transparent px-2 py-1 text-[22px] font-bold leading-tight tracking-tight hover:border-line focus:border-focus focus:outline-none sm:text-[24px]"
+      className="-mx-2 block w-[calc(100%+1rem)] min-w-0 resize-none overflow-hidden rounded-control border border-transparent bg-transparent px-2 py-1 text-[22px] font-bold leading-tight tracking-tight hover:bg-field focus:border-focus focus:bg-raised focus:outline-none sm:text-[24px]"
     />
   );
 }
