@@ -1,7 +1,14 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { api, call } from "@/lib/api";
 
-export type LeadFilters = { stage?: string; q?: string; tag?: string; interest?: string; mine?: boolean };
+export type LeadFilters = {
+  stage?: string;
+  q?: string;
+  tag?: string;
+  interest?: string;
+  mine?: boolean;
+  where?: Record<string, string>;
+};
 
 export const PAGE_SIZE = 50;
 
@@ -14,6 +21,7 @@ const fetchLeadPage = (f: LeadFilters, page: number) =>
         ...(f.tag ? { tag: f.tag } : {}),
         ...(f.interest ? { interest: f.interest } : {}),
         ...(f.mine ? { mine: "1" } : {}),
+        ...(f.where && Object.keys(f.where).length ? { where: JSON.stringify(f.where) } : {}),
         page: String(page),
         pageSize: String(PAGE_SIZE),
       },
@@ -69,6 +77,7 @@ export function leadFields(l: Lead) {
     qualificationNotes: s(l.qualificationNotes),
     requirementNotes: s(l.requirementNotes),
     internalNotes: s(l.internalNotes),
+    custom: { ...l.custom } as Record<string, unknown>,
   };
 }
 export type LeadFieldValues = ReturnType<typeof leadFields>;
@@ -95,6 +104,7 @@ export const EMPTY_LEAD_FIELDS: LeadFieldValues = {
   qualificationNotes: "",
   requirementNotes: "",
   internalNotes: "",
+  custom: {},
 };
 
 /** Update one lead's stage inside the kanban cache. */

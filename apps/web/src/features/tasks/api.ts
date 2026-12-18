@@ -1,9 +1,12 @@
 // Task queries and optimistic mutations. One cached list feeds the list, board, calendar and Gantt
 // views (SPEC 12.4); a task's detail is cached under ["task", "<id>"] so live "task:<id>" pushes hit it.
-import { queryOptions, useQueryClient } from "@tanstack/react-query";
+import { type ClosedAs, type CustomValues, closedAs, isFinished } from "@crm/shared/records";
+import { type QueryClient, queryOptions, useQueryClient } from "@tanstack/react-query";
 import type { RunningTimer } from "@/components/layout/timer-chip";
+import { askReason } from "@/components/ui/confirm";
 import { api, call, upload } from "@/lib/api";
 import { useOptimistic } from "@/lib/query";
+import { setupQuery } from "@/lib/setup";
 
 export const fetchTasks = () => call(api.tasks.$get());
 export const fetchTask = (id: number) => call(api.tasks[":id"].$get({ param: { id: String(id) } }));
@@ -41,7 +44,7 @@ export const timeReportQuery = (q: { period: string; assignee?: string; project?
     queryFn: () => fetchTimeReport(q),
   });
 
-type Fields = Partial<TaskItem> & { description?: string };
+type Fields = Partial<TaskItem> & { description?: string; custom?: CustomValues };
 
 /** Cache updaters that change one task wherever it is shown. */
 function patchList(id: number, fields: Fields) {
@@ -62,7 +65,7 @@ const everywhere = (id: number, fields: Fields): Array<[readonly unknown[], (old
   [LIST_KEY, patchList(id, fields)],
   [["task"], patchDetails(id, fields)],
 ];
-const settle = (id: number) => [["tasks"], ["task", String(id)]];
+const settle = (id: number) => [["tasks"], ["task", String(id)], ["cases", "one"]];
 
 export type TaskPatch = {
   title?: string;
@@ -78,39 +81,123 @@ export type TaskPatch = {
   assigneeIds?: number[];
   tags?: string[];
   projectId?: number | null;
+  caseId?: number | null;
+  custom?: Record<string, unknown>;
+  reason?: string;
 };
+
+const cached = (qc: QueryClient, id: number): TaskItem | undefined =>
+  qc.getQueryData<TaskList>(LIST_KEY)?.items.find((t) => t.id === id) ??
+  qc
+    .getQueriesData<TaskDetail>({ queryKey: ["task"] })
+    .flatMap(([, d]) => (d ? [d.task, ...d.subtasks] : []))
+    .find((t) => t.id === id);
+
+/**
+ * The reason a change needs, asked before it is sent: undefined when none is needed, null when the person
+ * changed their mind. The server has the rules (tasks/rules.ts) and checks them again.
+ */
+async function reasonForStatus(task: TaskItem | undefined, status: string, ends: ClosedAs | null) {
+  if (!task || task.status === status) return undefined;
+  if (ends === "stopped")
+    return askReason({
+      title: `Cancel “${task.title}”?`,
+      reason: { label: "Why it is being cancelled" },
+      confirmLabel: "Cancel task",
+      danger: true,
+    });
+  if (ends === "lost")
+    return askReason({
+      title: `“${task.title}” could not be done`,
+      reason: { label: "Why it could not be done" },
+    });
+  if (task.controlled && isFinished(task) && !ends)
+    return askReason({ title: `Reopen “${task.title}”?`, reason: { label: "Why it is being reopened" } });
+  return undefined;
+}
+const reasonToMove = async (task: TaskItem | undefined) =>
+  task?.controlled && (task.startDate || task.dueDate)
+    ? askReason({ title: `Move “${task.title}”?`, reason: { label: "Why the date is changing" } })
+    : undefined;
+
+async function reasonForPatch(task: TaskItem | undefined, patch: TaskPatch) {
+  if (!task?.controlled) return undefined;
+  if (patch.assigneeIds && task.assignees.some((a) => !patch.assigneeIds!.includes(a.id)))
+    return askReason({
+      title: `Give “${task.title}” to someone else?`,
+      reason: { label: "Why it is changing" },
+    });
+  const dates = ["startDate", "dueDate", "startTime", "dueTime"] as const;
+  if (dates.some((k) => k in patch && (patch[k] ?? null) !== task[k])) return reasonToMove(task);
+  return undefined;
+}
 
 /** PATCH a task: only the fields sent change (C12). `optimistic` is what the screen shows at once. */
 export function useUpdateTask() {
-  return useOptimistic({
+  const qc = useQueryClient();
+  const m = useOptimistic({
     mutationFn: (v: { id: number; patch: TaskPatch; optimistic?: Fields }) =>
       call(api.tasks[":id"].$patch({ param: { id: String(v.id) }, json: v.patch })),
     apply: (v) => everywhere(v.id, v.optimistic ?? {}),
     invalidate: (v) => settle(v.id),
   });
+  return {
+    isPending: m.isPending,
+    mutate: async (v: Parameters<typeof m.mutate>[0]) => {
+      const reason = await reasonForPatch(cached(qc, v.id), v.patch);
+      if (reason !== null) m.mutate(reason ? { ...v, patch: { ...v.patch, reason } } : v);
+    },
+  };
 }
 
 export function useSetStatus() {
-  return useOptimistic({
-    mutationFn: (v: { id: number; status: string }) =>
-      call(api.tasks[":id"].status.$post({ param: { id: String(v.id) }, json: { status: v.status } })),
-    apply: (v) => everywhere(v.id, { status: v.status }),
+  const qc = useQueryClient();
+  const endOf = (status: string) => {
+    const setup = qc.getQueryData(setupQuery.queryKey);
+    return setup ? closedAs(setup.task.config, status) : null;
+  };
+  const m = useOptimistic({
+    mutationFn: ({ id, ...json }: { id: number; status: string; reason?: string }) =>
+      call(api.tasks[":id"].status.$post({ param: { id: String(id) }, json })),
+    apply: (v) => everywhere(v.id, { status: v.status, closedAs: endOf(v.status) }),
     invalidate: (v) => settle(v.id),
   });
+  return {
+    isPending: m.isPending,
+    mutate: async (v: { id: number; status: string }) => {
+      const reason = await reasonForStatus(cached(qc, v.id), v.status, endOf(v.status));
+      if (reason !== null) m.mutate(reason ? { ...v, reason } : v);
+    },
+  };
 }
 
 export type DatesPayload = { startAt: string; endAt: string } | { startDate: string; dueDate: string };
 
 export function useSetDates() {
-  return useOptimistic({
+  const qc = useQueryClient();
+  const m = useOptimistic({
     mutationFn: (v: {
       id: number;
       payload: DatesPayload;
+      reason?: string;
       optimistic: Pick<TaskItem, "startDate" | "dueDate" | "startTime" | "dueTime">;
-    }) => call(api.tasks[":id"].dates.$post({ param: { id: String(v.id) }, json: v.payload })),
+    }) =>
+      call(
+        api.tasks[":id"].dates.$post({
+          param: { id: String(v.id) },
+          json: { ...v.payload, reason: v.reason },
+        }),
+      ),
     apply: (v) => everywhere(v.id, v.optimistic),
     invalidate: (v) => settle(v.id),
   });
+  return {
+    isPending: m.isPending,
+    mutate: async (v: Parameters<typeof m.mutate>[0]) => {
+      const reason = await reasonToMove(cached(qc, v.id));
+      if (reason !== null) m.mutate({ ...v, reason });
+    },
+  };
 }
 
 export function useCreateTask() {
@@ -122,13 +209,24 @@ export function useCreateTask() {
       dueDate?: string | null;
       projectId?: number | null;
       parentId?: number | null;
+      caseId?: number | null;
+      priority?: string | null;
+      custom?: Record<string, unknown>;
+      description?: string;
+      assigneeIds?: number[];
     }) => call(api.tasks.$post({ json: v })),
     onSuccess: (r) => {
       qc.setQueryData(LIST_KEY, (old: TaskList | undefined) =>
         old && !old.items.some((t) => t.id === r.task.id) ? { ...old, items: [...old.items, r.task] } : old,
       );
     },
-    invalidate: (v) => [["tasks"], ...(v.parentId ? [["task", String(v.parentId)]] : [])],
+    invalidate: (v) => [
+      ["tasks"],
+      ...(v.parentId ? [["task", String(v.parentId)]] : []),
+      ...(v.caseId ? [["cases"]] : []),
+    ],
+    // The form shows what is missing beside the field.
+    silent: true,
   });
 }
 

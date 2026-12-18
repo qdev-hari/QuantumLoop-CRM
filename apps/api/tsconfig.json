@@ -4,5 +4,5 @@
     "types": ["bun"],
     "lib": ["ES2023", "DOM"]
   },
-  "include": ["src", "scripts", "drizzle.config.ts"]
+  "include": ["src", "scripts", "drizzle.config.ts", "drizzle.control.config.ts"]
 }

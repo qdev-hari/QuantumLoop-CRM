@@ -2,12 +2,14 @@ import { ChevronDown } from "lucide-react";
 import { forwardRef, useId } from "react";
 import { cn } from "@/lib/utils";
 
+// What is typed is as large as the page's own text, and 16px on phones: below that, iPhones zoom the
+// whole page in when a field is tapped. The field in use turns to the page's surface inside its ring.
 const control =
-  "w-full min-w-0 rounded-control border border-control-line bg-panel px-2.5 text-[13px] text-ink placeholder:text-faint transition-[border-color,box-shadow] duration-150 hover:border-soft focus:border-focus focus:outline-none focus:ring-3 focus:ring-focus/20 disabled:cursor-not-allowed disabled:bg-panel-tint disabled:text-soft aria-[invalid=true]:border-danger";
+  "w-full min-w-0 rounded-control border border-control-line bg-field px-3 text-[14px] text-ink placeholder:text-faint transition-[background-color,border-color,box-shadow] duration-150 hover:bg-field-hover focus:border-focus focus:bg-raised focus:outline-none focus:ring-3 focus:ring-focus/25 disabled:cursor-not-allowed disabled:bg-panel-tint disabled:text-soft aria-[invalid=true]:border-danger max-nav:text-[16px]";
 
 export const Input = forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(
   ({ className, ...props }, ref) => (
-    <input ref={ref} className={cn(control, "h-[38px]", className)} {...props} />
+    <input ref={ref} className={cn(control, "h-[38px] max-nav:h-11", className)} {...props} />
   ),
 );
 Input.displayName = "Input";
@@ -33,7 +35,7 @@ type SelectProps = React.SelectHTMLAttributes<HTMLSelectElement> & {
 export const Select = forwardRef<HTMLSelectElement, SelectProps>(
   ({ className, options, placeholder, children, ...props }, ref) => (
     <div className={cn("relative min-w-0", className)}>
-      <select ref={ref} className={cn(control, "h-[38px] appearance-none pr-9 text-[14px]")} {...props}>
+      <select ref={ref} className={cn(control, "h-[38px] appearance-none pr-9 max-nav:h-11")} {...props}>
         {placeholder !== undefined && <option value="">{placeholder}</option>}
         {options?.map((o) =>
           typeof o === "string" ? (

@@ -1,16 +1,18 @@
 // @vitest-environment jsdom
+import { PROJECT_DELIVERABLES, PROJECT_TYPES } from "@crm/shared/enums";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, expect, test } from "vitest";
 import { DeliverablesSelect, ProjectTypeSelect } from "./option-fields";
 
 afterEach(cleanup);
+const list = (names: readonly string[]) => names.map((n) => ({ key: n, label: n }));
 
 function TypeHarness({ initial = "" }: { initial?: string }) {
   const [value, setValue] = useState(initial);
   return (
     <>
-      <ProjectTypeSelect value={value} onChange={setValue} />
+      <ProjectTypeSelect options={list(PROJECT_TYPES)} value={value} onChange={setValue} />
       <output data-testid="value">{value}</output>
     </>
   );
@@ -20,7 +22,7 @@ function DeliverablesHarness() {
   const [value, setValue] = useState<string[]>([]);
   return (
     <>
-      <DeliverablesSelect value={value} onChange={setValue} />
+      <DeliverablesSelect options={list(PROJECT_DELIVERABLES)} value={value} onChange={setValue} />
       <output data-testid="value">{value.join("|")}</output>
     </>
   );

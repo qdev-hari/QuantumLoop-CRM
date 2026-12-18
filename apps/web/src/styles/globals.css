@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
-/* Theme tokens ported from the Flask app's final palette (static/style.css L2820-2885 and
-   static/interface.css): white panels with brand-navy actions in light mode; neutral dark grey
-   with blue accents and red primary actions in dark mode. */
+/* Theme tokens. White panels with brand-navy actions in light mode; neutral dark grey with blue accents
+   and blue primary actions in dark mode (red is kept for what is dangerous). Every text colour reads at
+   4.5:1 or better on every surface: shared/appearance.test.ts checks it. */
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 /* Inside the sidebar while its moving gradient is on (declared after dark, so it wins). */
@@ -12,6 +12,9 @@
 @custom-variant inkd (&:where([data-ink="dark"], [data-ink="dark"] *));
 
 :root {
+  /* A person's own background, text, accent and font replace some of these (lib/appearance.ts). Keep the
+     colours in step with shared/appearance.ts; a test compares them. */
+  --app-font: "Inter Tight", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --brand-blue: #293358;
   --canvas: #f7fafe;
   --panel: #ffffff;
@@ -26,7 +29,7 @@
   --nav-active-ink: #293358;
   --text: #16233a;
   --text-soft: #4a5b78;
-  --text-faint: #7889a3;
+  --text-faint: #5f6f8a;
   --accent: #293358;
   --accent-ink: #ffffff;
   --accent-soft: color-mix(in srgb, #2f5fa8 10%, white);
@@ -42,7 +45,7 @@
   --warning-soft: #fff4e5;
   --focus: #2f5fa8;
   --shadow-pop: 0 10px 30px rgb(22 35 58 / 0.14), 0 2px 6px rgb(22 35 58 / 0.06);
-  --shadow-card: none;
+  --shadow-card: 0 1px 2px rgb(22 35 58 / 0.05), 0 2px 8px rgb(22 35 58 / 0.05);
   --scrim: rgb(14 20 33 / 0.42);
   --sidebar-hover: color-mix(in srgb, #293358 7%, transparent);
   color-scheme: light;
@@ -61,13 +64,13 @@
   --nav-active-ink: #6ea8fe;
   --text: #edeef0;
   --text-soft: #b3b6bd;
-  --text-faint: #858992;
+  --text-faint: #8d919a;
   --accent: #6ea8fe;
   --accent-ink: #0d1626;
   --accent-soft: rgb(110 168 254 / 0.13);
   --link: #6ea8fe;
-  --primary: #d8383e;
-  --primary-hover: #be2c32;
+  --primary: #3b6fe0;
+  --primary-hover: #325fc4;
   --primary-ink: #ffffff;
   --danger: #ff686d;
   --danger-soft: rgb(255 104 109 / 0.13);
@@ -83,10 +86,12 @@
   color-scheme: dark;
 }
 
-/* The sidebar over the chosen background (Theme menu), in both themes: the rail shows it as it is
-   and the module panel lays 50% white over it. Each area then takes white ("light") or navy
-   ("dark") content, whichever reads on that background (lib/backgrounds.ts). Only the sidebar's
-   own colours change; menus and tooltips it opens are unaffected. */
+/* The sidebar over a chosen background (Appearance page). In light mode the rail shows it as it is
+   and the menu lays 50% white over it (7% where the background is deep); each part then takes white
+   ("light") or navy ("dark") content, whichever reads on that background (lib/backgrounds.ts). In
+   dark mode both parts sit under a dark veil and take white content, so the sidebar is never
+   brighter than the page beside it. Only the sidebar's own colours change; menus and tooltips it
+   opens are unaffected. */
 [data-sidebar="gradient"] {
   --rail: transparent;
   --panel: rgb(255 255 255 / 0.5);
@@ -118,9 +123,50 @@
   text-shadow: none;
 }
 
+/* A deep background carries the menu straight on it, a touch lighter than the rail. */
+[data-sidebar="gradient"][data-deep] {
+  --panel: rgb(255 255 255 / 0.07);
+}
+/* A moving gradient drifts, so no one colour of content suits it everywhere: in light mode a veil
+   under the rail and a heavier one under the menu keep both readable wherever the colours go. */
+:root:not([data-theme="dark"]) [data-sidebar="gradient"][data-moving]:not([data-deep]) [data-ink="dark"] {
+  --rail: rgb(255 255 255 / 0.4);
+  --panel: rgb(255 255 255 / 0.64);
+}
+:root:not([data-theme="dark"]) [data-sidebar="gradient"][data-moving]:not([data-deep]) [data-ink="light"] {
+  --rail: rgb(6 14 30 / 0.3);
+  --panel: rgb(6 10 28 / 0.42);
+}
+[data-sidebar="gradient"][data-moving] [data-ink="light"] svg {
+  filter: drop-shadow(0 1px 1.5px rgb(4 20 40 / 0.45));
+}
+[data-theme="dark"] [data-sidebar="gradient"] [data-ink] {
+  --rail: rgb(0 0 0 / 0.3);
+  --panel: rgb(19 20 22 / 0.78);
+}
+/* A moving or a pale background needs a heavier veil before white icons read on it. */
+[data-theme="dark"] [data-sidebar="gradient"][data-moving] [data-ink] {
+  --rail: rgb(0 0 0 / 0.5);
+}
+[data-theme="dark"] [data-sidebar="gradient"][data-pale] [data-ink] {
+  --rail: rgb(0 0 0 / 0.62);
+}
+
 @theme inline {
-  --font-sans: "Inter Tight", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: var(--app-font);
   --color-canvas: var(--canvas);
+  /* No hairlines: the app's thin lines are drawn with these, so they take up their space but are not
+     seen. Cards stand apart by colour and shadow, fields by their fill. Lines that mean something
+     (focus, an error, what is selected, charts) have colours of their own. */
+  --border-color-line: transparent;
+  --border-color-line-strong: transparent;
+  --border-color-control-line: transparent;
+  --border-color-soft: transparent;
+  --border-color-nav-active-line: transparent;
+  --ring-color-line: transparent;
+  --ring-color-line-strong: transparent;
+  --color-field: var(--field);
+  --color-field-hover: var(--field-hover);
   --color-panel: var(--panel);
   --color-panel-tint: var(--panel-tint);
   --color-raised: var(--panel-raised);
@@ -151,10 +197,9 @@
   --color-nav-active: var(--nav-active-bg);
   --color-nav-active-line: var(--nav-active-line);
   --color-nav-active-ink: var(--nav-active-ink);
-  /* The Flask app's radii and weights (static/interface.css): 6px panels, 4px controls,
-     body 525, headings and buttons 630, emphasis 735. */
-  --radius-panel: 6px;
-  --radius-control: 4px;
+  /* Soft corners: 10px panels, 7px controls. Weights: body 525, headings and buttons 630, emphasis 735. */
+  --radius-panel: 10px;
+  --radius-control: 7px;
   --font-weight-medium: 560;
   --font-weight-semibold: 630;
   --font-weight-bold: 735;
@@ -169,7 +214,10 @@
 
 @layer base {
   :root {
-    /* Borders of inputs and outline buttons (static/interface.css --control-line). */
+    /* The fill of inputs and secondary buttons. Translucent, so it shows on any surface. */
+    --field: color-mix(in srgb, var(--text) 7%, transparent);
+    --field-hover: color-mix(in srgb, var(--text) 11%, transparent);
+    /* Outlines of small drawn controls (static/interface.css --control-line). */
     --control-line: color-mix(in srgb, var(--text-soft) 64%, var(--panel));
   }
   html {
@@ -333,4 +381,13 @@
 /* Safe-area padding for the phone tab bar */
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* For things that are dragged. The browser's own open hand is white with a hairline edge and cannot be
+   seen on a white card; this is dark with a white edge, so it shows on anything. */
+@utility cursor-drag {
+  cursor:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M14 2l4 5h-3v6h6v-3l5 4-5 4v-3h-6v6h3l-4 5-4-5h3v-6H7v3l-5-4 5-4v3h6V7h-3z' fill='%2316233a' stroke='%23fff' stroke-width='3' stroke-linejoin='round' paint-order='stroke'/%3E%3C/svg%3E")
+    14 14,
+    move;
 }

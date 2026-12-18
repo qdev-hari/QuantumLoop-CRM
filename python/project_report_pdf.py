@@ -158,7 +158,7 @@ class ProgressBar(Flowable):
         self.canv.setFillColor(colors.HexColor("#E7EAF0"))
         self.canv.roundRect(0, 0, self.width, self.height, self.height / 2, stroke=0, fill=1)
         if self.fraction:
-            self.canv.setFillColor(_colour("Complete"))
+            self.canv.setFillColor(colors.HexColor("#2E9964"))
             self.canv.roundRect(0, 0, max(self.width * self.fraction, self.height), self.height, self.height / 2, stroke=0, fill=1)
 
 
@@ -177,7 +177,7 @@ class Legend(Flowable):
             c.setFillColor(_colour(status))
             c.roundRect(x, 1, 8, 5.5, 1.2, stroke=0, fill=1)
             c.setFillColor(SOFT)
-            c.drawString(x + 11, 1.4, status)
+            c.drawString(x + 11, 1.4, _latin(status))
             x += 11 + stringWidth(status, REG, 7.5) + 12
         c.setStrokeColor(OVERDUE)
         c.setFillColor(colors.white)
@@ -187,25 +187,32 @@ class Legend(Flowable):
         c.drawString(x + 11, 1.4, "Red outline: past its due date")
 
 
-def build_project_report_pdf(company, project, tasks, today=None, logo_path=None):
+def build_project_report_pdf(company, project, tasks, today=None, logo_path=None, statuses=None):
     """Return a BytesIO holding the report.
 
     company: {'name', 'website'}; project: {'name', 'client', 'type', 'status', 'start', 'target', 'manager', 'description'};
-    tasks: [{'title', 'status', 'start', 'due', 'level' (0 task, 1 subtask), 'assignees' [names], 'completed'}] in display order.
+    tasks: [{'title', 'status', 'start', 'due', 'level' (0 task, 1 subtask), 'assignees' [names], 'done', 'closed', 'active'}] in display order;
+    statuses: [{'label', 'colour'}] in the company's order.
     """
     today = today or date.today()
+    if statuses:
+        # The company's own statuses, in its order. One report is drawn at a time.
+        STATUS_COLOURS.clear()
+        STATUS_COLOURS.update({status["label"]: status["colour"] for status in statuses})
     rows = []
     for task in tasks:
         start, due = _day(task.get("start")), _day(task.get("due"))
         if start and due and due < start:
             start, due = due, start
-        done = task["status"] == "Complete"
+        done = task.get("done", task["status"] == "Complete")
+        closed = task.get("closed", done)
         rows.append({**task, "title": _latin(task["title"]), "start": start, "due": due, "done": done,
-                     "overdue": bool(due and due < today and not done)})
+                     "overdue": bool(due and due < today and not closed)})
     total = len(rows)
     done = sum(row["done"] for row in rows)
     overdue = sum(row["overdue"] for row in rows)
-    active = sum(row["status"] in ("In Progress", "At Risk", "Update Required") for row in rows)
+    active = sum(row.get("active", row["status"] in ("In Progress", "At Risk", "Update Required")) for row in rows)
+    stopped = sum(row.get("closed", False) and not row["done"] for row in rows)
     percent = round(100 * done / total) if total else 0
 
     h1 = ParagraphStyle("h1", fontName=BOLD, fontSize=20, leading=24, textColor=INK)
@@ -223,7 +230,11 @@ def build_project_report_pdf(company, project, tasks, today=None, logo_path=None
     mark = Paragraph(f"<b>{text(company.get('name'))}</b>", body)
     if logo_path and os.path.isfile(logo_path):
         try:
-            mark = Image(logo_path, width=42 * mm, height=42 * mm * 329 / 2048, hAlign="LEFT")
+            from reportlab.lib.utils import ImageReader
+
+            wide, high = ImageReader(logo_path).getSize()
+            scale = min(42 * mm / wide, 18 * mm / high)
+            mark = Image(logo_path, width=wide * scale, height=high * scale, hAlign="LEFT")
         except Exception:
             pass
     header = Table([[mark, Paragraph(f"Project report<br/>Prepared {_nice(today)}", right)]], colWidths=[WIDTH * .6, WIDTH * .4])
@@ -242,7 +253,7 @@ def build_project_report_pdf(company, project, tasks, today=None, logo_path=None
 
     # Headline numbers.
     tiles = [(f"{percent}%", "Complete"), (str(total), "Tasks in total"), (str(done), "Finished"),
-             (str(active), "In progress"), (str(total - done - active), "Not started or on hold"), (str(overdue), "Past due date")]
+             (str(active), "In progress"), (str(total - done - active - stopped), "Not started"), (str(overdue), "Past due date")]
     tile_alert = ParagraphStyle("tile_alert", parent=tile_value, textColor=OVERDUE)
     grid = Table([[[Paragraph(value, tile_alert if label == "Past due date" and overdue else tile_value), Paragraph(label, tile_label)]
                    for value, label in tiles]],
@@ -258,7 +269,7 @@ def build_project_report_pdf(company, project, tasks, today=None, logo_path=None
     counts = [(status, count) for status, count in counts if count]
     if counts:
         story.append(Paragraph("Tasks by status", h2))
-        table = Table([[Paragraph(f'<font color="{STATUS_COLOURS[status]}">&#9632;</font> {status}', cell), str(count),
+        table = Table([[Paragraph(f'<font color="{STATUS_COLOURS[status]}">&#9632;</font> {text(status)}', cell), str(count),
                         f"{round(100 * count / total)}%"] for status, count in counts], colWidths=[60 * mm, 18 * mm, 18 * mm], hAlign="LEFT")
         table.setStyle(TableStyle([("FONT", (1, 0), (-1, -1), REG, 8.5), ("TEXTCOLOR", (1, 0), (-1, -1), INK),
                                    ("ALIGN", (1, 0), (-1, -1), "RIGHT"), ("LINEBELOW", (0, 0), (-1, -2), .4, LINE),

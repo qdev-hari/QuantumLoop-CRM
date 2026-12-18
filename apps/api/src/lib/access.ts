@@ -1,7 +1,17 @@
-import { isModuleKey, type ModuleKey, presetFor } from "@crm/shared/access";
+import {
+  type Grants,
+  grantsOf,
+  isModuleKey,
+  type ModuleKey,
+  presetFor,
+  type RoleAccess,
+} from "@crm/shared/access";
 import type { Role } from "@crm/shared/enums";
+import { currentTenant } from "../tenancy/context";
 
-/** What someone can open, from the roles they hold: the union of the roles' modules. */
+export type HeldRole = RoleAccess & { name: string };
+
+/** What someone can open: the union of their roles' modules, within what their company has. */
 export function accessOf(
   legacy: Role,
   held: Array<{ name: string; modules: string[] }>,
@@ -9,5 +19,13 @@ export function accessOf(
   // Nobody has given this person roles yet: they hold the preset matching their original role.
   const source = held.length ? held : [presetFor(legacy)];
   const modules = new Set<string>(source.flatMap((r) => r.modules));
-  return { modules: [...modules].filter(isModuleKey), roleNames: source.map((r) => r.name) };
+  const company = currentTenant().modules;
+  return {
+    modules: [...modules].filter(isModuleKey).filter((m) => company.includes(m)),
+    roleNames: source.map((r) => r.name),
+  };
 }
+
+/** How far their roles reach (packages/shared/src/access.ts). */
+export const heldGrants = (legacy: Role, held: RoleAccess[]): Grants =>
+  grantsOf(held.length ? held : [presetFor(legacy)], currentTenant().modules);

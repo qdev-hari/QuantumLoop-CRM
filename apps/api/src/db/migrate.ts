@@ -4,23 +4,28 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
 
-/** Find the migrations folder: next to the executable in a release, or in src/db during development. */
-export function migrationsDir() {
+/** A migrations folder: next to the executable in a release, or in src/db during development. */
+function findDir(name: string, override?: string) {
   const candidates = [
-    process.env.MIGRATIONS_DIR,
-    join(dirname(process.execPath), "migrations"),
-    resolve(import.meta.dir, "migrations"),
-    resolve(process.cwd(), "src/db/migrations"),
+    override,
+    join(dirname(process.execPath), name),
+    resolve(import.meta.dir, name),
+    resolve(process.cwd(), "src/db", name),
   ].filter(Boolean) as string[];
   const dir = candidates.find((d) => existsSync(join(d, "meta", "_journal.json")));
-  if (!dir) throw new Error(`No migrations folder found. Looked in:\n  ${candidates.join("\n  ")}`);
+  if (!dir) throw new Error(`No ${name} folder found. Looked in:\n  ${candidates.join("\n  ")}`);
   return dir;
 }
 
-export async function runMigrations(url: string) {
+/** Migrations for a company's database. */
+export const migrationsDir = () => findDir("migrations", process.env.MIGRATIONS_DIR);
+/** Migrations for the control database (tenancy/schema.ts). */
+export const controlMigrationsDir = () => findDir("control-migrations", process.env.CONTROL_MIGRATIONS_DIR);
+
+export async function runMigrations(url: string, folder = migrationsDir()) {
   const sql = postgres(url, { max: 1, onnotice: () => {} });
   try {
-    await migrate(drizzle(sql), { migrationsFolder: migrationsDir() });
+    await migrate(drizzle(sql), { migrationsFolder: folder });
   } finally {
     await sql.end();
   }

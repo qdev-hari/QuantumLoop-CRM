@@ -5,12 +5,14 @@
 //   const res = await t.as(mgr).get("/api/leads");
 //   expect(res.status).toBe(200);
 //   const body = await res.json();
+import { grantsOf, presetFor } from "@crm/shared/access";
 import type { Role } from "@crm/shared/enums";
 import { sql as dsql } from "drizzle-orm";
 import { createSession, SESSION_COOKIE } from "../auth/sessions";
 import { db } from "../db/client";
 import { users } from "../db/schema";
-import { ensurePresetRoles } from "../modules/roles/routes";
+import type { Viewer } from "../lib/context";
+import { ensurePresetRoles } from "../modules/roles/service";
 import { buildServer } from "../server";
 
 const server = buildServer();
@@ -24,7 +26,8 @@ export async function resetDb() {
   await ensurePresetRoles();
 }
 
-export type TestUser = { id: number; name: string; role: Role; email: string; cookie: string };
+/** grants and branchIds are those of the plain role, for calling services directly. */
+export type TestUser = Viewer & { name: string; email: string; cookie: string };
 
 let counter = 0;
 
@@ -36,7 +39,15 @@ export async function makeUser(role: Role, name?: string): Promise<TestUser> {
     .values({ username: email, name: name ?? `${role} ${counter}`, role, email })
     .returning();
   const { token } = await createSession(db, row!.id);
-  return { id: row!.id, name: row!.name, role, email, cookie: `${SESSION_COOKIE}=${token}` };
+  return {
+    id: row!.id,
+    name: row!.name,
+    role,
+    email,
+    cookie: `${SESSION_COOKIE}=${token}`,
+    grants: grantsOf([presetFor(role)]),
+    branchIds: [],
+  };
 }
 
 type Body = Record<string, unknown> | unknown[] | FormData | undefined;
@@ -76,3 +87,9 @@ export async function setupTest() {
   await resetDb();
   return { user: makeUser, as: client, anon: client() };
 }
+
+/** How a record in one of the standard statuses has ended, for rows tests write straight to the database. */
+export const endedAs = (status: string | null | undefined) =>
+  (({ Complete: "won", Completed: "won", Unsuccessful: "lost", Cancelled: "stopped" }) as const)[
+    status as "Complete"
+  ] ?? null;

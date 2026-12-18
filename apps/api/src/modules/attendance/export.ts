@@ -1,5 +1,7 @@
 // The monthly register as an Excel workbook, for payroll.
 import { CODE_LEGEND, DAY_STATUS, dayCode, hoursLabel } from "@crm/shared/attendance";
+import type { Ids } from "../../lib/scope";
+import { currentTenant } from "../../tenancy/context";
 import { register } from "./service";
 
 const FILLS: Partial<Record<string, string>> = {
@@ -14,11 +16,11 @@ const FILLS: Partial<Record<string, string>> = {
   weekly_off: "FFF0F0F0",
 };
 
-export async function registerWorkbook(month: string) {
-  const data = await register(month);
+export async function registerWorkbook(month: string, only: Ids = null) {
+  const data = await register(month, new Date(), only);
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
-  wb.creator = "QuantumLoop CRM";
+  wb.creator = currentTenant().name;
   const ws = wb.addWorksheet(`Attendance ${month}`, { views: [{ state: "frozen", xSplit: 1, ySplit: 1 }] });
 
   const totals = ["Present", "WFH", "Leave", "Absent", "Holidays", "Worked on holidays", "Hours"];

@@ -102,3 +102,23 @@ describe("stage changes", () => {
     expect(list.items).toHaveLength(1);
   });
 });
+
+describe("counts per person and per record", () => {
+  test("each count belongs to the right row, not to whatever shares its id", async () => {
+    const manager = await makeUser("manager");
+    const idle = await makeUser("telecaller", "Idle");
+    const busy = await makeUser("telecaller", "Busy");
+    // Three leads and calls, so their ids run past the ids of the people.
+    for (let i = 0; i < 3; i++) {
+      const { id } = await addLead(busy, { companyName: `C${i}`, contactName: `P${i}`, phone: `${i}` });
+      await client(busy).json("POST", `/api/leads/${id}/calls`, { outcome: "Answered", note: "" });
+    }
+    const { manager: m } = await client(manager).json("GET", "/api/dashboard/sales");
+    const of = (id: number) => m.team.find((t: { id: number }) => t.id === id);
+    expect(of(busy.id)).toMatchObject({ callsToday: 3, leadsOwned: 3 });
+    expect(of(idle.id)).toMatchObject({ callsToday: 0, leadsOwned: 0, counts: [0, 0, 0] });
+    expect(m.month.total).toBe(3);
+    const { items } = await client(manager).json("GET", "/api/companies");
+    for (const c of items) expect([c.name, c.leadCount, c.contactCount]).toEqual([c.name, 1, 1]);
+  });
+});

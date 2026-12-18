@@ -3,12 +3,23 @@
 // task view, or as a page when /tasks/<id> is opened directly.
 
 import { normalizeTags, REPEAT_LABELS } from "@crm/api/src/modules/tasks/logic";
-import { TASK_PRIORITIES, TASK_STATUSES } from "@crm/shared/enums";
+import {
+  cleanValue,
+  type FieldDef,
+  findField,
+  isBlank,
+  isFinished,
+  isShown,
+  movesFrom,
+  offered,
+  stageFor,
+  stageLabel,
+} from "@crm/shared/records";
 import { durationLabel, parseDuration, shortDate } from "@crm/shared/time";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronDown, ChevronRight, Search, Trash2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { confirmAction } from "@/components/ui/confirm";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -23,7 +34,10 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/menu";
+import { FieldInput } from "@/features/customize/record-fields";
 import { ApiError, api, call } from "@/lib/api";
+import { useMe } from "@/lib/auth";
+import { useMover, useNames, useSetup } from "@/lib/setup";
 import { cn } from "@/lib/utils";
 import {
   directoryQuery,
@@ -36,6 +50,7 @@ import {
   useUpdateTask,
 } from "./api";
 import { AvatarStack, DueLabel, ProjectChip, StatusBadge, StatusIcon, TaskLink } from "./bits";
+import { CasePicker } from "./case-picker";
 import { QuickAdd } from "./layout";
 import {
   ActivityFeed,
@@ -66,6 +81,7 @@ export function TaskDialog({ id, onClose }: { id: number; onClose: () => void })
 export function TaskPage({ id }: { id: number }) {
   const { data } = useQuery(taskQuery(id));
   const navigate = useNavigate();
+  const names = useNames("task");
   return (
     <div className="mx-auto max-w-[1280px]">
       {/* The visible title is an editable field; give screen readers a page heading too. */}
@@ -75,7 +91,7 @@ export function TaskPage({ id }: { id: number }) {
         aria-label="Breadcrumb"
       >
         <Link to="/tasks" className="hover:text-ink">
-          Tasks
+          {names.Many}
         </Link>
         {data && (
           <>
@@ -99,6 +115,7 @@ export function TaskPage({ id }: { id: number }) {
 }
 
 function Crumbs({ detail }: { detail: TaskDetail }) {
+  const names = useNames("task");
   return (
     <span className="flex min-w-0 items-center gap-1.5 text-[14px] font-semibold text-soft">
       {detail.parent ? (
@@ -107,10 +124,10 @@ function Crumbs({ detail }: { detail: TaskDetail }) {
             {detail.parent.title}
           </TaskLink>
           <ChevronRight className="size-3.5 shrink-0" aria-hidden />
-          <span>Subtask</span>
+          <span>Sub-{names.one}</span>
         </>
       ) : (
-        <span>Task</span>
+        <span>{names.One}</span>
       )}
     </span>
   );
@@ -170,6 +187,7 @@ export function TaskPanel({ id, onDeleted }: { id: number; onDeleted: (parentId:
         }}
       >
         <TitleField detail={data} />
+        <Notes detail={data} />
         <Fields detail={data} />
         <DescriptionField detail={data} onPaste={upload.send} />
         {!data.parent && <Subtasks detail={data} />}
@@ -197,6 +215,26 @@ export function TaskPanel({ id, onDeleted }: { id: number; onDeleted: (parentId:
   );
 }
 
+/** Why it stopped or moved, and what the person looking can't change. */
+function Notes({ detail: { task: t, rules } }: { detail: TaskDetail }) {
+  const config = useSetup("task");
+  const lines = [
+    t.closeReason && `${stageLabel(config, t.status)}: ${t.closeReason}`,
+    t.movedFrom && `Moved from ${shortDate(t.movedFrom)}${t.moveReason ? `: ${t.moveReason}` : ""}`,
+    rules.controlled && !rules.manage && "Only a manager can change its dates, priority and people.",
+  ].filter(Boolean);
+  if (!lines.length) return null;
+  return (
+    <div className="grid gap-1 rounded-control bg-panel-tint px-3 py-2 text-[13px] text-soft">
+      {lines.map((l) => (
+        <p key={String(l)} className="break-words">
+          {l}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 // ---- fields ----
 
 function useSave(detail: TaskDetail) {
@@ -214,18 +252,31 @@ function TitleField({ detail }: { detail: TaskDetail }) {
     if (!title) return setValue(detail.task.title);
     if (title !== detail.task.title) save({ title });
   };
+  // A long name wraps onto more lines instead of running off the edge: the box grows to fit it.
+  const box = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || value === undefined) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight + 2}px`;
+  }, [value]);
   return (
-    <input
+    <textarea
+      ref={box}
+      rows={1}
       value={value}
       maxLength={200}
-      onChange={(e) => setValue(e.target.value)}
+      onChange={(e) => setValue(e.target.value.replace(/\s*\n\s*/g, " "))}
       onBlur={commit}
       onKeyDown={(e) => {
-        if (e.key === "Enter") e.currentTarget.blur();
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
         if (e.key === "Escape") setValue(detail.task.title);
       }}
       aria-label="Task name"
-      className="-mx-2 w-[calc(100%+1rem)] min-w-0 rounded-control border border-transparent bg-transparent px-2 py-1 text-[22px] font-bold leading-tight tracking-tight hover:border-line focus:border-focus focus:outline-none sm:text-[24px]"
+      className="-mx-2 block w-[calc(100%+1rem)] min-w-0 resize-none overflow-hidden rounded-control border border-transparent bg-transparent px-2 py-1 text-[22px] font-bold leading-tight tracking-tight hover:bg-field focus:border-focus focus:bg-raised focus:outline-none sm:text-[24px]"
     />
   );
 }
@@ -235,7 +286,7 @@ function Row({ label, children, wide }: { label: string; children: React.ReactNo
     <div
       className={cn(
         "grid min-w-0 grid-cols-[96px_minmax(0,1fr)] items-center gap-3",
-        wide && "sm:col-span-2",
+        wide && "col-span-full",
       )}
     >
       <span className="text-[12.5px] font-semibold text-faint">{label}</span>
@@ -256,6 +307,9 @@ function Fields({ detail }: { detail: TaskDetail }) {
     () => setEstimate(t.estimateMinutes ? durationLabel(t.estimateMinutes * 60) : ""),
     [t.estimateMinutes],
   );
+  const locked = detail.rules.controlled && !detail.rules.manage;
+  const me = useMe();
+  const names = useNames("case");
   const estimateBad = !!estimate.trim() && parseDuration(estimate) === null;
 
   const dateField = (key: "startDate" | "dueDate", value: string) => {
@@ -264,111 +318,74 @@ function Fields({ detail }: { detail: TaskDetail }) {
     save({ [key]: v }, { [key]: v, ...(v ? {} : { [timeKey]: null }) });
   };
 
-  return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-3 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
-      <Row label="Status">
-        <Menu>
-          <MenuTrigger asChild>
-            <button
-              type="button"
-              className="inline-flex items-center gap-1 rounded-full hover:opacity-85"
-              aria-label={`Status: ${t.status}. Change status`}
-            >
-              <StatusBadge status={t.status} />
-              <ChevronDown className="size-3.5 text-faint" aria-hidden />
-            </button>
-          </MenuTrigger>
-          <MenuContent align="start">
-            {TASK_STATUSES.map((s) => (
-              <MenuItem
-                key={s}
-                onSelect={() => setStatus.mutate({ id: t.id, status: s })}
-                className={cn(s === t.status && "font-bold")}
-              >
-                <StatusIcon status={s} /> {s}
-              </MenuItem>
-            ))}
-          </MenuContent>
-        </Menu>
-      </Row>
-      <Row label="Assignees">
-        <AssigneePicker detail={detail} />
-      </Row>
-      <Row label="Priority">
+  const config = useSetup("task");
+  const mover = useMover("task");
+  const projectNames = useNames("project");
+  const label = (key: string) => findField(config, key)?.label ?? key;
+  // Drawn in the order and sections the company chose, its own fields among them.
+  const rows: Record<string, React.ReactNode> = {
+    priority: (
+      <Row label={label("priority")}>
         <Select
-          aria-label="Priority"
+          aria-label={label("priority")}
+          disabled={locked}
           value={t.priority ?? ""}
           onChange={(e) => save({ priority: e.target.value || null })}
           options={[
-            { value: "", label: "No priority" },
-            ...TASK_PRIORITIES.map((p) => ({ value: p, label: p })),
+            { value: "", label: "—" },
+            ...offered(findField(config, "priority")?.options ?? [], t.priority),
           ]}
         />
       </Row>
-      <Row label="Project">
-        {detail.parent ? (
-          t.project ? (
-            <ProjectChip project={t.project} />
-          ) : (
-            <span className="text-[13px] text-faint">No project</span>
-          )
-        ) : (
-          <Select
-            aria-label="Project"
-            value={t.project ? String(t.project.id) : ""}
-            onChange={(e) => {
-              const pid = e.target.value ? Number(e.target.value) : null;
-              const project = projectOptions.find((p) => p.id === pid) ?? null;
-              save({ projectId: pid }, { projectId: pid, project });
-            }}
-            options={[
-              { value: "", label: "No project" },
-              ...projectOptions.map((p) => ({ value: String(p.id), label: p.name })),
-            ]}
-          />
-        )}
-      </Row>
-      <Row label="Start">
-        <div className="flex gap-2">
+    ),
+    startDate: (
+      <Row label={label("startDate")}>
+        <div className="flex flex-wrap gap-2">
           <Input
             type="date"
             aria-label="Start date"
+            disabled={locked}
             value={t.startDate ?? ""}
             onChange={(e) => dateField("startDate", e.target.value)}
-            className="min-w-0 flex-1"
+            className="min-w-0 flex-1 basis-34"
           />
           <Input
             type="time"
             step={900}
             aria-label="Start time, optional"
             value={t.startTime ?? ""}
-            disabled={!t.startDate}
+            disabled={locked || !t.startDate}
             onChange={(e) => save({ startTime: e.target.value || null })}
-            className="w-28"
+            className="min-w-28 flex-1 basis-28"
           />
         </div>
       </Row>
-      <Row label="Due">
-        <div className="flex gap-2">
+    ),
+    dueDate: (
+      <Row label={label("dueDate")}>
+        <div className="flex flex-wrap gap-2">
           <Input
             type="date"
             aria-label="Due date"
+            disabled={locked}
             value={t.dueDate ?? ""}
             onChange={(e) => dateField("dueDate", e.target.value)}
-            className="min-w-0 flex-1"
+            className="min-w-0 flex-1 basis-34"
           />
           <Input
             type="time"
             step={900}
             aria-label="Due time, optional"
             value={t.dueTime ?? ""}
-            disabled={!t.dueDate}
+            disabled={locked || !t.dueDate}
             onChange={(e) => save({ dueTime: e.target.value || null })}
-            className="w-28"
+            className="min-w-28 flex-1 basis-28"
           />
         </div>
       </Row>
-      <Row label="Repeats">
+    ),
+    repeat: (
+      <Row label={label("repeat")}>
         <Select
           aria-label="Repeats"
           value={t.repeat ?? ""}
@@ -376,7 +393,9 @@ function Fields({ detail }: { detail: TaskDetail }) {
           options={Object.entries(REPEAT_LABELS).map(([value, label]) => ({ value, label }))}
         />
       </Row>
-      <Row label="Estimate">
+    ),
+    estimate: (
+      <Row label={label("estimate")}>
         <Input
           value={estimate}
           placeholder="e.g. 2h 30m"
@@ -394,12 +413,176 @@ function Fields({ detail }: { detail: TaskDetail }) {
         />
         {estimateBad && <p className="mt-1 text-[12px] font-semibold text-danger">Enter it like 2h 30m.</p>}
       </Row>
+    ),
+    tags: (
+      <Row label={label("tags")} wide>
+        <TagsEditor detail={detail} />
+      </Row>
+    ),
+  };
+
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-3 sm:grid-cols-[repeat(2,minmax(0,1fr))] lg:grid-cols-[minmax(0,1fr)] 2xl:grid-cols-[repeat(2,minmax(0,1fr))]">
+      <Row label="Status">
+        <Menu>
+          <MenuTrigger asChild>
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 rounded-full hover:opacity-85"
+              aria-label={`Status: ${stageLabel(config, t.status)}. Change status`}
+            >
+              <StatusBadge status={t.status} />
+              <ChevronDown className="size-3.5 text-faint" aria-hidden />
+            </button>
+          </MenuTrigger>
+          <MenuContent align="start">
+            {movesFrom(config, t.status, {
+              ...mover,
+              oversees: mover.oversees || (detail.rules.controlled && detail.rules.manage),
+            }).map(({ key: s, label: name, kind }) => (
+              <MenuItem
+                key={s}
+                disabled={locked && (kind === "stopped" || isFinished(t))}
+                onSelect={() => setStatus.mutate({ id: t.id, status: s })}
+                className={cn(s === t.status && "font-bold")}
+              >
+                <StatusIcon status={s} /> {name}
+              </MenuItem>
+            ))}
+          </MenuContent>
+        </Menu>
+      </Row>
+      <Row label="Assignees">
+        <AssigneePicker detail={detail} />
+      </Row>
+      {(t.caseId || (me.modules.includes("cases") && !detail.parent)) && (
+        <Row label={names.One} wide>
+          <div className="flex min-w-0 items-center gap-2">
+            {!detail.parent && !locked && (
+              <div className="min-w-0 flex-1">
+                <CasePicker
+                  value={
+                    t.caseId
+                      ? {
+                          id: t.caseId,
+                          number: t.caseNumber ?? "",
+                          borrowerName: detail.about?.borrowerName ?? null,
+                        }
+                      : null
+                  }
+                  onChange={(c) =>
+                    save(
+                      { caseId: c?.id ?? null, ...(c && t.project ? { projectId: null } : {}) },
+                      {
+                        caseId: c?.id ?? null,
+                        caseNumber: c?.number ?? null,
+                        ...(c ? { projectId: null, project: null } : {}),
+                      },
+                    )
+                  }
+                />
+              </div>
+            )}
+            {detail.about ? (
+              <Link
+                to="/cases/$id"
+                params={{ id: String(detail.about.id) }}
+                className="shrink-0 text-[13px] font-semibold text-link hover:underline"
+              >
+                {locked || detail.parent ? `${t.caseNumber} · ${detail.about.borrowerName}` : "Open"}
+              </Link>
+            ) : (
+              t.caseId && <span className="text-[13px]">{t.caseNumber}</span>
+            )}
+          </div>
+        </Row>
+      )}
+      {!t.caseId && (
+        <Row label={projectNames.One}>
+          {detail.parent ? (
+            t.project ? (
+              <ProjectChip project={t.project} />
+            ) : (
+              <span className="text-[13px] text-faint">No {projectNames.one}</span>
+            )
+          ) : (
+            <Select
+              aria-label={projectNames.One}
+              value={t.project ? String(t.project.id) : ""}
+              onChange={(e) => {
+                const pid = e.target.value ? Number(e.target.value) : null;
+                const project = projectOptions.find((p) => p.id === pid) ?? null;
+                save({ projectId: pid }, { projectId: pid, project });
+              }}
+              options={[
+                { value: "", label: `No ${projectNames.one}` },
+                ...projectOptions.map((p) => ({ value: String(p.id), label: p.name })),
+              ]}
+            />
+          )}
+        </Row>
+      )}
+      {config.sections.map((s, i) => {
+        const shown = config.fields.filter(
+          (x) => x.section === s.key && !x.hidden && x.key !== "description",
+        );
+        if (!shown.length) return null;
+        return (
+          <Fragment key={s.key}>
+            {i > 0 && (
+              <h3 className="col-span-full pt-1 text-[12px] font-bold uppercase tracking-wide text-faint">
+                {s.label}
+              </h3>
+            )}
+            {shown.map((x) => (
+              <Fragment key={x.key}>{rows[x.key] ?? <OwnField field={x} detail={detail} />}</Fragment>
+            ))}
+          </Fragment>
+        );
+      })}
       <Row label="Track time" wide>
         <TimerControl detail={detail} />
       </Row>
-      <Row label="Tags" wide>
-        <TagsEditor detail={detail} />
-      </Row>
+    </div>
+  );
+}
+
+/** One of the company's own fields. It saves itself: choices at once, typing when the box is left. */
+function OwnField({ field: x, detail }: { field: FieldDef; detail: TaskDetail }) {
+  const save = useSave(detail);
+  const saved = detail.task.custom[x.key] ?? null;
+  const [value, setValue] = useState<unknown>(saved);
+  const [error, setError] = useState<string | null>(null);
+  const key = JSON.stringify(saved);
+  useEffect(() => setValue(saved), [key]);
+  const commit = (next: unknown) => {
+    const r = cleanValue(x, next, saved);
+    if ("problem" in r) return setError(r.problem);
+    if (x.required && isBlank(r.value) && !isBlank(saved) && !detail.parent)
+      return setError(`${x.label} is required.`);
+    setError(null);
+    if (JSON.stringify(r.value) !== key)
+      save({ custom: { [x.key]: r.value } }, { custom: { ...detail.task.custom, [x.key]: r.value } });
+  };
+  const typed = !["choice", "multi_choice", "yes_no", "person", "file", "date"].includes(x.type);
+  return (
+    <div
+      className={cn("min-w-0", (x.type === "long_text" || x.type === "multi_choice") && "col-span-full")}
+      onBlur={typed ? () => commit(value) : undefined}
+      onKeyDown={(e) => {
+        if (typed && x.type !== "long_text" && e.key === "Enter") commit(value);
+      }}
+    >
+      <FieldInput
+        record="task"
+        field={x}
+        value={value}
+        error={error}
+        onChange={(v) => {
+          setValue(v);
+          if (!typed) commit(v);
+        }}
+      />
     </div>
   );
 }
@@ -409,20 +592,30 @@ function AssigneePicker({ detail }: { detail: TaskDetail }) {
   const save = useSave(detail);
   const { data } = useQuery(directoryQuery);
   const [q, setQ] = useState("");
-  const chosen = new Set(t.assignees.map((a) => a.id));
-  const toggle = (u: { id: number; name: string }) => {
-    const next = chosen.has(u.id)
-      ? t.assignees.filter((a) => a.id !== u.id)
-      : [...t.assignees, { id: u.id, name: u.name }];
-    next.sort((a, b) => a.name.localeCompare(b.name));
-    save({ assigneeIds: next.map((a) => a.id) }, { assignees: next });
+  // Kept until the list closes, so giving it to someone else is one change and not two.
+  const [draft, setDraft] = useState<Array<{ id: number; name: string }> | null>(null);
+  const now = draft ?? t.assignees;
+  const chosen = new Set(now.map((a) => a.id));
+  const toggle = (u: { id: number; name: string }) =>
+    setDraft(
+      (chosen.has(u.id) ? now.filter((a) => a.id !== u.id) : [...now, { id: u.id, name: u.name }]).sort(
+        (a, b) => a.name.localeCompare(b.name),
+      ),
+    );
+  const close = () => {
+    const ids = (list: Array<{ id: number }>) => list.map((a) => a.id).join();
+    if (draft && ids(draft) !== ids(t.assignees))
+      save({ assigneeIds: draft.map((a) => a.id) }, { assignees: draft });
+    setDraft(null);
+    setQ("");
   };
   const people = (data?.users ?? []).filter((u) => !q || u.name.toLowerCase().includes(q.toLowerCase()));
   return (
-    <Popover>
+    <Popover onOpenChange={(o) => !o && close()}>
       <PopoverTrigger asChild>
         <button
           type="button"
+          disabled={detail.rules.controlled && !detail.rules.manage}
           className="flex min-h-10 w-full min-w-0 items-center gap-2 rounded-control border border-line-strong bg-panel px-2.5 text-left hover:border-soft"
           aria-label={
             t.assignees.length
@@ -430,12 +623,10 @@ function AssigneePicker({ detail }: { detail: TaskDetail }) {
               : "Unassigned. Assign someone"
           }
         >
-          {t.assignees.length ? (
+          {now.length ? (
             <>
-              <AvatarStack people={t.assignees} limit={4} />
-              <span className="min-w-0 truncate text-[13px]">
-                {t.assignees.map((a) => a.name).join(", ")}
-              </span>
+              <AvatarStack people={now} limit={4} />
+              <span className="min-w-0 truncate text-[13px]">{now.map((a) => a.name).join(", ")}</span>
             </>
           ) : (
             <span className="text-[13px] text-faint">Unassigned</span>
@@ -523,9 +714,12 @@ function DescriptionField({ detail, onPaste }: { detail: TaskDetail; onPaste: (f
   const save = useSave(detail);
   const [value, setValue] = useState(detail.task.description);
   useEffect(() => setValue(detail.task.description), [detail.task.description]);
+  const config = useSetup("task");
+  const field = findField(config, "description")!;
+  if (!isShown(config, "description")) return null;
   return (
-    <section aria-label="Description">
-      <SectionTitle>Description</SectionTitle>
+    <section aria-label={field.label}>
+      <SectionTitle>{field.label}</SectionTitle>
       <Textarea
         value={value}
         rows={5}
@@ -541,16 +735,17 @@ function DescriptionField({ detail, onPaste }: { detail: TaskDetail; onPaste: (f
             onPaste(e.clipboardData.files);
           }
         }}
-        placeholder="Add a description. Drop or paste images and files to attach them."
-        aria-label="Description"
+        placeholder={field.hint}
+        aria-label={field.label}
       />
     </section>
   );
 }
 
 function Subtasks({ detail }: { detail: TaskDetail }) {
+  const config = useSetup("task");
   const setStatus = useSetStatus();
-  const done = detail.subtasks.filter((s) => s.status === "Complete").length;
+  const done = detail.subtasks.filter(isFinished).length;
   return (
     <section aria-label="Subtasks">
       <SectionTitle count={detail.subtasks.length ? `${done} of ${detail.subtasks.length} done` : 0}>
@@ -558,7 +753,7 @@ function Subtasks({ detail }: { detail: TaskDetail }) {
       </SectionTitle>
       <div className="grid gap-0.5">
         {detail.subtasks.map((s) => {
-          const complete = s.status === "Complete";
+          const complete = isFinished(s);
           return (
             <div
               key={s.id}
@@ -568,7 +763,9 @@ function Subtasks({ detail }: { detail: TaskDetail }) {
                 type="button"
                 className="grid size-8 shrink-0 place-items-center rounded-full active:scale-90"
                 aria-label={`${complete ? "Reopen" : "Mark complete"}: ${s.title}`}
-                onClick={() => setStatus.mutate({ id: s.id, status: complete ? "To Do" : "Complete" })}
+                onClick={() =>
+                  setStatus.mutate({ id: s.id, status: stageFor(config, complete ? "open" : "won") })
+                }
               >
                 <StatusIcon status={s.status} />
               </button>

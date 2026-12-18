@@ -7,11 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { errorMessage, upload } from "@/lib/api";
+import { useLeadNames } from "@/lib/setup";
 
 type ImportResult = { imported: number; skipped: number[]; message: string };
 
 /** Upload a .csv or .xlsx of leads (SPEC 5.4). */
 export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
+  const names = useLeadNames();
   const qc = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -50,8 +52,8 @@ export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
       }}
     >
       <DialogContent
-        title="Import leads"
-        description="One lead per row. Required columns: name, phone, company_name. Other template columns are optional."
+        title={`Import ${names.many}`}
+        description="One per row. Required columns: name, phone, company_name. Other template columns are optional."
       >
         <form
           className="grid gap-4"

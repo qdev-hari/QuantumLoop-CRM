@@ -171,6 +171,8 @@ export const TASK_STATUSES = [
   "Update Required",
   "On Hold",
   "Complete",
+  "Unsuccessful",
+  "Cancelled",
 ] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 export const TASK_PRIORITIES = ["Urgent", "High", "Normal", "Low"] as const;
@@ -219,6 +221,60 @@ export function matchOption<T extends readonly string[]>(list: T, value: unknown
   if (!v) return "";
   return list.find((o) => o.toLowerCase() === v) ?? "";
 }
+
+/** The first two digits of a GSTIN say which state it was registered in. */
+const GST_STATE_CODES: Record<string, (typeof INVOICE_STATES)[number]> = {
+  "01": "Jammu and Kashmir",
+  "02": "Himachal Pradesh",
+  "03": "Punjab",
+  "04": "Chandigarh",
+  "05": "Uttarakhand",
+  "06": "Haryana",
+  "07": "Delhi",
+  "08": "Rajasthan",
+  "09": "Uttar Pradesh",
+  "10": "Bihar",
+  "11": "Sikkim",
+  "12": "Arunachal Pradesh",
+  "13": "Nagaland",
+  "14": "Manipur",
+  "15": "Mizoram",
+  "16": "Tripura",
+  "17": "Meghalaya",
+  "18": "Assam",
+  "19": "West Bengal",
+  "20": "Jharkhand",
+  "21": "Odisha",
+  "22": "Chhattisgarh",
+  "23": "Madhya Pradesh",
+  "24": "Gujarat",
+  "25": "Dadra and Nagar Haveli and Daman and Diu",
+  "26": "Dadra and Nagar Haveli and Daman and Diu",
+  "27": "Maharashtra",
+  "28": "Andhra Pradesh", // registrations from before the state was divided
+  "29": "Karnataka",
+  "30": "Goa",
+  "31": "Lakshadweep",
+  "32": "Kerala",
+  "33": "Tamil Nadu",
+  "34": "Puducherry",
+  "35": "Andaman and Nicobar Islands",
+  "36": "Telangana",
+  "37": "Andhra Pradesh",
+  "38": "Ladakh",
+};
+/** The state a GSTIN belongs to, or "" when it is empty or its first two digits are no state's. */
+export const stateOfGstin = (gstin: string | null | undefined): string =>
+  GST_STATE_CODES[(gstin ?? "").trim().slice(0, 2)] ?? "";
+
+/**
+ * Does a sale cross a state line? Then it carries IGST; within the seller's own state it carries
+ * CGST + SGST. With no shipping state, or a seller whose own state is not known, it is taken as within.
+ */
+export const isInterState = (shipState: string, homeState: string) =>
+  shipState.trim() !== "" &&
+  homeState.trim() !== "" &&
+  shipState.trim().toLowerCase() !== homeState.trim().toLowerCase();
 
 /** The listed spelling of a state; `keep` lets a record hold an old value typed before the list existed. */
 export function matchState(value: unknown, keep = ""): string {

@@ -5,7 +5,8 @@ import { companiesListQuery } from "@/features/companies/queries";
 
 export const Route = createFileRoute("/_app/contacts/")({
   validateSearch: z.object({
-    status: z.enum(["Prospect", "Customer", "Inactive"]).optional().catch(undefined),
+    status: z.string().max(120).optional().catch(undefined),
+    where: z.record(z.string(), z.string()).optional().catch(undefined),
     q: z.coerce.string().optional(),
   }),
   loaderDeps: ({ search }) => search,

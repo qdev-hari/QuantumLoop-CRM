@@ -38,6 +38,12 @@ export const holidaysQuery = (year: number) =>
     queryFn: () => call(api.attendance.holidays.$get({ query: { year: String(year) } })),
   });
 
+export const punchesQuery = (userId: number, day: string) =>
+  queryOptions({
+    queryKey: ["attendance", "punches", userId, day],
+    queryFn: () => call(api.attendance.punches.$get({ query: { day, userId: String(userId) } })),
+  });
+
 export const settingsQuery = queryOptions({
   queryKey: ["attendance", "settings"],
   queryFn: () => call(api.attendance.settings.$get()),

@@ -11,14 +11,20 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AdminLoginRouteImport } from './routes/admin-login'
+import { Route as ChoosePasswordRouteImport } from './routes/choose-password'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppActivityLogsRouteImport } from './routes/_app/activity-logs'
+import { Route as AppAppearanceRouteImport } from './routes/_app/appearance'
+import { Route as AppBranchesRouteImport } from './routes/_app/branches'
 import { Route as AppChatRouteRouteImport } from './routes/_app/chat/route'
+import { Route as AppCustomizeRouteImport } from './routes/_app/customize'
+import { Route as AppHelpRouteImport } from './routes/_app/help'
 import { Route as AppMyTasksRouteImport } from './routes/_app/my-tasks'
 import { Route as AppPlannerRouteImport } from './routes/_app/planner'
 import { Route as AppRemindersRouteImport } from './routes/_app/reminders'
+import { Route as AppReportsRouteImport } from './routes/_app/reports'
 import { Route as AppRolesRouteImport } from './routes/_app/roles'
 import { Route as AppSearchRouteImport } from './routes/_app/search'
 import { Route as AppTasksRouteRouteImport } from './routes/_app/tasks/route'
@@ -26,6 +32,9 @@ import { Route as AppTeamWorkRouteImport } from './routes/_app/team-work'
 import { Route as AppUsersRouteImport } from './routes/_app/users'
 import { Route as AppAttendanceIndexRouteImport } from './routes/_app/attendance/index'
 import { Route as AppAttendanceTeamRouteImport } from './routes/_app/attendance/team'
+import { Route as AppCasesIndexRouteImport } from './routes/_app/cases/index'
+import { Route as AppCasesIdRouteImport } from './routes/_app/cases/$id'
+import { Route as AppCasesAddRouteImport } from './routes/_app/cases/add'
 import { Route as AppChatIndexRouteImport } from './routes/_app/chat/index'
 import { Route as AppChatPeerIdRouteImport } from './routes/_app/chat/$peerId'
 import { Route as AppContactsIndexRouteImport } from './routes/_app/contacts/index'
@@ -51,6 +60,7 @@ import { Route as AppTasksBoardRouteImport } from './routes/_app/tasks/board'
 import { Route as AppTasksCalendarRouteImport } from './routes/_app/tasks/calendar'
 import { Route as AppTasksGanttRouteImport } from './routes/_app/tasks/gantt'
 import { Route as AppTasksTimeRouteImport } from './routes/_app/tasks/time'
+import { Route as AppCasesVisitsIdRouteImport } from './routes/_app/cases/visits/$id'
 import { Route as AppChatGroupGroupIdRouteImport } from './routes/_app/chat/group/$groupId'
 import { Route as AppContactsCompaniesIdRouteImport } from './routes/_app/contacts/companies/$id'
 import { Route as AppInvoicesIdIndexRouteImport } from './routes/_app/invoices/$id/index'
@@ -65,6 +75,11 @@ const AppRoute = AppRouteImport.update({
 const AdminLoginRoute = AdminLoginRouteImport.update({
   id: '/admin-login',
   path: '/admin-login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChoosePasswordRoute = ChoosePasswordRouteImport.update({
+  id: '/choose-password',
+  path: '/choose-password',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -87,9 +102,29 @@ const AppActivityLogsRoute = AppActivityLogsRouteImport.update({
   path: '/activity-logs',
   getParentRoute: () => AppRoute,
 } as any)
+const AppAppearanceRoute = AppAppearanceRouteImport.update({
+  id: '/appearance',
+  path: '/appearance',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppBranchesRoute = AppBranchesRouteImport.update({
+  id: '/branches',
+  path: '/branches',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppChatRouteRoute = AppChatRouteRouteImport.update({
   id: '/chat',
   path: '/chat',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCustomizeRoute = AppCustomizeRouteImport.update({
+  id: '/customize',
+  path: '/customize',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppHelpRoute = AppHelpRouteImport.update({
+  id: '/help',
+  path: '/help',
   getParentRoute: () => AppRoute,
 } as any)
 const AppMyTasksRoute = AppMyTasksRouteImport.update({
@@ -105,6 +140,11 @@ const AppPlannerRoute = AppPlannerRouteImport.update({
 const AppRemindersRoute = AppRemindersRouteImport.update({
   id: '/reminders',
   path: '/reminders',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppReportsRoute = AppReportsRouteImport.update({
+  id: '/reports',
+  path: '/reports',
   getParentRoute: () => AppRoute,
 } as any)
 const AppRolesRoute = AppRolesRouteImport.update({
@@ -140,6 +180,21 @@ const AppAttendanceIndexRoute = AppAttendanceIndexRouteImport.update({
 const AppAttendanceTeamRoute = AppAttendanceTeamRouteImport.update({
   id: '/attendance/team',
   path: '/attendance/team',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCasesIndexRoute = AppCasesIndexRouteImport.update({
+  id: '/cases/',
+  path: '/cases/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCasesIdRoute = AppCasesIdRouteImport.update({
+  id: '/cases/$id',
+  path: '/cases/$id',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCasesAddRoute = AppCasesAddRouteImport.update({
+  id: '/cases/add',
+  path: '/cases/add',
   getParentRoute: () => AppRoute,
 } as any)
 const AppChatIndexRoute = AppChatIndexRouteImport.update({
@@ -267,6 +322,11 @@ const AppTasksTimeRoute = AppTasksTimeRouteImport.update({
   path: '/time',
   getParentRoute: () => AppTasksRouteRoute,
 } as any)
+const AppCasesVisitsIdRoute = AppCasesVisitsIdRouteImport.update({
+  id: '/cases/visits/$id',
+  path: '/cases/visits/$id',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppChatGroupGroupIdRoute = AppChatGroupGroupIdRouteImport.update({
   id: '/group/$groupId',
   path: '/group/$groupId',
@@ -301,19 +361,27 @@ const AppProjectsIdEditRoute = AppProjectsIdEditRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/admin-login': typeof AdminLoginRoute
+  '/choose-password': typeof ChoosePasswordRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/chat': typeof AppChatRouteRouteWithChildren
   '/tasks': typeof AppTasksRouteRouteWithChildren
   '/activity-logs': typeof AppActivityLogsRoute
+  '/appearance': typeof AppAppearanceRoute
+  '/branches': typeof AppBranchesRoute
+  '/customize': typeof AppCustomizeRoute
+  '/help': typeof AppHelpRoute
   '/my-tasks': typeof AppMyTasksRoute
   '/planner': typeof AppPlannerRoute
   '/reminders': typeof AppRemindersRoute
+  '/reports': typeof AppReportsRoute
   '/roles': typeof AppRolesRoute
   '/search': typeof AppSearchRoute
   '/team-work': typeof AppTeamWorkRoute
   '/users': typeof AppUsersRoute
   '/attendance/team': typeof AppAttendanceTeamRoute
+  '/cases/$id': typeof AppCasesIdRoute
+  '/cases/add': typeof AppCasesAddRoute
   '/chat/$peerId': typeof AppChatPeerIdRoute
   '/field-visits/$id': typeof AppFieldVisitsIdRoute
   '/field-visits/new': typeof AppFieldVisitsNewRoute
@@ -331,6 +399,7 @@ export interface FileRoutesByFullPath {
   '/tasks/gantt': typeof AppTasksGanttRoute
   '/tasks/time': typeof AppTasksTimeRoute
   '/attendance/': typeof AppAttendanceIndexRoute
+  '/cases/': typeof AppCasesIndexRoute
   '/chat/': typeof AppChatIndexRoute
   '/contacts/': typeof AppContactsIndexRoute
   '/field-visits/': typeof AppFieldVisitsIndexRoute
@@ -340,6 +409,7 @@ export interface FileRoutesByFullPath {
   '/projects/': typeof AppProjectsIndexRoute
   '/renewals/': typeof AppRenewalsIndexRoute
   '/tasks/': typeof AppTasksIndexRoute
+  '/cases/visits/$id': typeof AppCasesVisitsIdRoute
   '/chat/group/$groupId': typeof AppChatGroupGroupIdRoute
   '/contacts/companies/$id': typeof AppContactsCompaniesIdRoute
   '/invoices/$id/edit': typeof AppInvoicesIdEditRoute
@@ -349,18 +419,26 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/admin-login': typeof AdminLoginRoute
+  '/choose-password': typeof ChoosePasswordRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/activity-logs': typeof AppActivityLogsRoute
+  '/appearance': typeof AppAppearanceRoute
+  '/branches': typeof AppBranchesRoute
+  '/customize': typeof AppCustomizeRoute
+  '/help': typeof AppHelpRoute
   '/my-tasks': typeof AppMyTasksRoute
   '/planner': typeof AppPlannerRoute
   '/reminders': typeof AppRemindersRoute
+  '/reports': typeof AppReportsRoute
   '/roles': typeof AppRolesRoute
   '/search': typeof AppSearchRoute
   '/team-work': typeof AppTeamWorkRoute
   '/users': typeof AppUsersRoute
   '/': typeof AppIndexRoute
   '/attendance/team': typeof AppAttendanceTeamRoute
+  '/cases/$id': typeof AppCasesIdRoute
+  '/cases/add': typeof AppCasesAddRoute
   '/chat/$peerId': typeof AppChatPeerIdRoute
   '/field-visits/$id': typeof AppFieldVisitsIdRoute
   '/field-visits/new': typeof AppFieldVisitsNewRoute
@@ -378,6 +456,7 @@ export interface FileRoutesByTo {
   '/tasks/gantt': typeof AppTasksGanttRoute
   '/tasks/time': typeof AppTasksTimeRoute
   '/attendance': typeof AppAttendanceIndexRoute
+  '/cases': typeof AppCasesIndexRoute
   '/chat': typeof AppChatIndexRoute
   '/contacts': typeof AppContactsIndexRoute
   '/field-visits': typeof AppFieldVisitsIndexRoute
@@ -387,6 +466,7 @@ export interface FileRoutesByTo {
   '/projects': typeof AppProjectsIndexRoute
   '/renewals': typeof AppRenewalsIndexRoute
   '/tasks': typeof AppTasksIndexRoute
+  '/cases/visits/$id': typeof AppCasesVisitsIdRoute
   '/chat/group/$groupId': typeof AppChatGroupGroupIdRoute
   '/contacts/companies/$id': typeof AppContactsCompaniesIdRoute
   '/invoices/$id/edit': typeof AppInvoicesIdEditRoute
@@ -398,20 +478,28 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
   '/admin-login': typeof AdminLoginRoute
+  '/choose-password': typeof ChoosePasswordRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/_app/chat': typeof AppChatRouteRouteWithChildren
   '/_app/tasks': typeof AppTasksRouteRouteWithChildren
   '/_app/activity-logs': typeof AppActivityLogsRoute
+  '/_app/appearance': typeof AppAppearanceRoute
+  '/_app/branches': typeof AppBranchesRoute
+  '/_app/customize': typeof AppCustomizeRoute
+  '/_app/help': typeof AppHelpRoute
   '/_app/my-tasks': typeof AppMyTasksRoute
   '/_app/planner': typeof AppPlannerRoute
   '/_app/reminders': typeof AppRemindersRoute
+  '/_app/reports': typeof AppReportsRoute
   '/_app/roles': typeof AppRolesRoute
   '/_app/search': typeof AppSearchRoute
   '/_app/team-work': typeof AppTeamWorkRoute
   '/_app/users': typeof AppUsersRoute
   '/_app/': typeof AppIndexRoute
   '/_app/attendance/team': typeof AppAttendanceTeamRoute
+  '/_app/cases/$id': typeof AppCasesIdRoute
+  '/_app/cases/add': typeof AppCasesAddRoute
   '/_app/chat/$peerId': typeof AppChatPeerIdRoute
   '/_app/field-visits/$id': typeof AppFieldVisitsIdRoute
   '/_app/field-visits/new': typeof AppFieldVisitsNewRoute
@@ -429,6 +517,7 @@ export interface FileRoutesById {
   '/_app/tasks/gantt': typeof AppTasksGanttRoute
   '/_app/tasks/time': typeof AppTasksTimeRoute
   '/_app/attendance/': typeof AppAttendanceIndexRoute
+  '/_app/cases/': typeof AppCasesIndexRoute
   '/_app/chat/': typeof AppChatIndexRoute
   '/_app/contacts/': typeof AppContactsIndexRoute
   '/_app/field-visits/': typeof AppFieldVisitsIndexRoute
@@ -438,6 +527,7 @@ export interface FileRoutesById {
   '/_app/projects/': typeof AppProjectsIndexRoute
   '/_app/renewals/': typeof AppRenewalsIndexRoute
   '/_app/tasks/': typeof AppTasksIndexRoute
+  '/_app/cases/visits/$id': typeof AppCasesVisitsIdRoute
   '/_app/chat/group/$groupId': typeof AppChatGroupGroupIdRoute
   '/_app/contacts/companies/$id': typeof AppContactsCompaniesIdRoute
   '/_app/invoices/$id/edit': typeof AppInvoicesIdEditRoute
@@ -450,19 +540,27 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/admin-login'
+    | '/choose-password'
     | '/login'
     | '/setup'
     | '/chat'
     | '/tasks'
     | '/activity-logs'
+    | '/appearance'
+    | '/branches'
+    | '/customize'
+    | '/help'
     | '/my-tasks'
     | '/planner'
     | '/reminders'
+    | '/reports'
     | '/roles'
     | '/search'
     | '/team-work'
     | '/users'
     | '/attendance/team'
+    | '/cases/$id'
+    | '/cases/add'
     | '/chat/$peerId'
     | '/field-visits/$id'
     | '/field-visits/new'
@@ -480,6 +578,7 @@ export interface FileRouteTypes {
     | '/tasks/gantt'
     | '/tasks/time'
     | '/attendance/'
+    | '/cases/'
     | '/chat/'
     | '/contacts/'
     | '/field-visits/'
@@ -489,6 +588,7 @@ export interface FileRouteTypes {
     | '/projects/'
     | '/renewals/'
     | '/tasks/'
+    | '/cases/visits/$id'
     | '/chat/group/$groupId'
     | '/contacts/companies/$id'
     | '/invoices/$id/edit'
@@ -498,18 +598,26 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/admin-login'
+    | '/choose-password'
     | '/login'
     | '/setup'
     | '/activity-logs'
+    | '/appearance'
+    | '/branches'
+    | '/customize'
+    | '/help'
     | '/my-tasks'
     | '/planner'
     | '/reminders'
+    | '/reports'
     | '/roles'
     | '/search'
     | '/team-work'
     | '/users'
     | '/'
     | '/attendance/team'
+    | '/cases/$id'
+    | '/cases/add'
     | '/chat/$peerId'
     | '/field-visits/$id'
     | '/field-visits/new'
@@ -527,6 +635,7 @@ export interface FileRouteTypes {
     | '/tasks/gantt'
     | '/tasks/time'
     | '/attendance'
+    | '/cases'
     | '/chat'
     | '/contacts'
     | '/field-visits'
@@ -536,6 +645,7 @@ export interface FileRouteTypes {
     | '/projects'
     | '/renewals'
     | '/tasks'
+    | '/cases/visits/$id'
     | '/chat/group/$groupId'
     | '/contacts/companies/$id'
     | '/invoices/$id/edit'
@@ -546,20 +656,28 @@ export interface FileRouteTypes {
     | '__root__'
     | '/_app'
     | '/admin-login'
+    | '/choose-password'
     | '/login'
     | '/setup'
     | '/_app/chat'
     | '/_app/tasks'
     | '/_app/activity-logs'
+    | '/_app/appearance'
+    | '/_app/branches'
+    | '/_app/customize'
+    | '/_app/help'
     | '/_app/my-tasks'
     | '/_app/planner'
     | '/_app/reminders'
+    | '/_app/reports'
     | '/_app/roles'
     | '/_app/search'
     | '/_app/team-work'
     | '/_app/users'
     | '/_app/'
     | '/_app/attendance/team'
+    | '/_app/cases/$id'
+    | '/_app/cases/add'
     | '/_app/chat/$peerId'
     | '/_app/field-visits/$id'
     | '/_app/field-visits/new'
@@ -577,6 +695,7 @@ export interface FileRouteTypes {
     | '/_app/tasks/gantt'
     | '/_app/tasks/time'
     | '/_app/attendance/'
+    | '/_app/cases/'
     | '/_app/chat/'
     | '/_app/contacts/'
     | '/_app/field-visits/'
@@ -586,6 +705,7 @@ export interface FileRouteTypes {
     | '/_app/projects/'
     | '/_app/renewals/'
     | '/_app/tasks/'
+    | '/_app/cases/visits/$id'
     | '/_app/chat/group/$groupId'
     | '/_app/contacts/companies/$id'
     | '/_app/invoices/$id/edit'
@@ -597,6 +717,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   AdminLoginRoute: typeof AdminLoginRoute
+  ChoosePasswordRoute: typeof ChoosePasswordRoute
   LoginRoute: typeof LoginRoute
   SetupRoute: typeof SetupRoute
 }
@@ -615,6 +736,13 @@ declare module '@tanstack/react-router' {
       path: '/admin-login'
       fullPath: '/admin-login'
       preLoaderRoute: typeof AdminLoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/choose-password': {
+      id: '/choose-password'
+      path: '/choose-password'
+      fullPath: '/choose-password'
+      preLoaderRoute: typeof ChoosePasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -645,11 +773,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppActivityLogsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/appearance': {
+      id: '/_app/appearance'
+      path: '/appearance'
+      fullPath: '/appearance'
+      preLoaderRoute: typeof AppAppearanceRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/branches': {
+      id: '/_app/branches'
+      path: '/branches'
+      fullPath: '/branches'
+      preLoaderRoute: typeof AppBranchesRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/chat': {
       id: '/_app/chat'
       path: '/chat'
       fullPath: '/chat'
       preLoaderRoute: typeof AppChatRouteRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/customize': {
+      id: '/_app/customize'
+      path: '/customize'
+      fullPath: '/customize'
+      preLoaderRoute: typeof AppCustomizeRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/help': {
+      id: '/_app/help'
+      path: '/help'
+      fullPath: '/help'
+      preLoaderRoute: typeof AppHelpRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/my-tasks': {
@@ -671,6 +827,13 @@ declare module '@tanstack/react-router' {
       path: '/reminders'
       fullPath: '/reminders'
       preLoaderRoute: typeof AppRemindersRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/reports': {
+      id: '/_app/reports'
+      path: '/reports'
+      fullPath: '/reports'
+      preLoaderRoute: typeof AppReportsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/roles': {
@@ -720,6 +883,27 @@ declare module '@tanstack/react-router' {
       path: '/attendance/team'
       fullPath: '/attendance/team'
       preLoaderRoute: typeof AppAttendanceTeamRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/cases/': {
+      id: '/_app/cases/'
+      path: '/cases'
+      fullPath: '/cases/'
+      preLoaderRoute: typeof AppCasesIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/cases/$id': {
+      id: '/_app/cases/$id'
+      path: '/cases/$id'
+      fullPath: '/cases/$id'
+      preLoaderRoute: typeof AppCasesIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/cases/add': {
+      id: '/_app/cases/add'
+      path: '/cases/add'
+      fullPath: '/cases/add'
+      preLoaderRoute: typeof AppCasesAddRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/chat/': {
@@ -897,6 +1081,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppTasksTimeRouteImport
       parentRoute: typeof AppTasksRouteRoute
     }
+    '/_app/cases/visits/$id': {
+      id: '/_app/cases/visits/$id'
+      path: '/cases/visits/$id'
+      fullPath: '/cases/visits/$id'
+      preLoaderRoute: typeof AppCasesVisitsIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/chat/group/$groupId': {
       id: '/_app/chat/group/$groupId'
       path: '/group/$groupId'
@@ -984,15 +1175,22 @@ interface AppRouteChildren {
   AppChatRouteRoute: typeof AppChatRouteRouteWithChildren
   AppTasksRouteRoute: typeof AppTasksRouteRouteWithChildren
   AppActivityLogsRoute: typeof AppActivityLogsRoute
+  AppAppearanceRoute: typeof AppAppearanceRoute
+  AppBranchesRoute: typeof AppBranchesRoute
+  AppCustomizeRoute: typeof AppCustomizeRoute
+  AppHelpRoute: typeof AppHelpRoute
   AppMyTasksRoute: typeof AppMyTasksRoute
   AppPlannerRoute: typeof AppPlannerRoute
   AppRemindersRoute: typeof AppRemindersRoute
+  AppReportsRoute: typeof AppReportsRoute
   AppRolesRoute: typeof AppRolesRoute
   AppSearchRoute: typeof AppSearchRoute
   AppTeamWorkRoute: typeof AppTeamWorkRoute
   AppUsersRoute: typeof AppUsersRoute
   AppIndexRoute: typeof AppIndexRoute
   AppAttendanceTeamRoute: typeof AppAttendanceTeamRoute
+  AppCasesIdRoute: typeof AppCasesIdRoute
+  AppCasesAddRoute: typeof AppCasesAddRoute
   AppFieldVisitsIdRoute: typeof AppFieldVisitsIdRoute
   AppFieldVisitsNewRoute: typeof AppFieldVisitsNewRoute
   AppInvoicesNewRoute: typeof AppInvoicesNewRoute
@@ -1004,6 +1202,7 @@ interface AppRouteChildren {
   AppRenewalsIdRoute: typeof AppRenewalsIdRoute
   AppSettingsCompanyRoute: typeof AppSettingsCompanyRoute
   AppAttendanceIndexRoute: typeof AppAttendanceIndexRoute
+  AppCasesIndexRoute: typeof AppCasesIndexRoute
   AppContactsIndexRoute: typeof AppContactsIndexRoute
   AppFieldVisitsIndexRoute: typeof AppFieldVisitsIndexRoute
   AppInvoicesIndexRoute: typeof AppInvoicesIndexRoute
@@ -1011,6 +1210,7 @@ interface AppRouteChildren {
   AppProfileIndexRoute: typeof AppProfileIndexRoute
   AppProjectsIndexRoute: typeof AppProjectsIndexRoute
   AppRenewalsIndexRoute: typeof AppRenewalsIndexRoute
+  AppCasesVisitsIdRoute: typeof AppCasesVisitsIdRoute
   AppContactsCompaniesIdRoute: typeof AppContactsCompaniesIdRoute
   AppInvoicesIdEditRoute: typeof AppInvoicesIdEditRoute
   AppProjectsIdEditRoute: typeof AppProjectsIdEditRoute
@@ -1022,15 +1222,22 @@ const AppRouteChildren: AppRouteChildren = {
   AppChatRouteRoute: AppChatRouteRouteWithChildren,
   AppTasksRouteRoute: AppTasksRouteRouteWithChildren,
   AppActivityLogsRoute: AppActivityLogsRoute,
+  AppAppearanceRoute: AppAppearanceRoute,
+  AppBranchesRoute: AppBranchesRoute,
+  AppCustomizeRoute: AppCustomizeRoute,
+  AppHelpRoute: AppHelpRoute,
   AppMyTasksRoute: AppMyTasksRoute,
   AppPlannerRoute: AppPlannerRoute,
   AppRemindersRoute: AppRemindersRoute,
+  AppReportsRoute: AppReportsRoute,
   AppRolesRoute: AppRolesRoute,
   AppSearchRoute: AppSearchRoute,
   AppTeamWorkRoute: AppTeamWorkRoute,
   AppUsersRoute: AppUsersRoute,
   AppIndexRoute: AppIndexRoute,
   AppAttendanceTeamRoute: AppAttendanceTeamRoute,
+  AppCasesIdRoute: AppCasesIdRoute,
+  AppCasesAddRoute: AppCasesAddRoute,
   AppFieldVisitsIdRoute: AppFieldVisitsIdRoute,
   AppFieldVisitsNewRoute: AppFieldVisitsNewRoute,
   AppInvoicesNewRoute: AppInvoicesNewRoute,
@@ -1042,6 +1249,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppRenewalsIdRoute: AppRenewalsIdRoute,
   AppSettingsCompanyRoute: AppSettingsCompanyRoute,
   AppAttendanceIndexRoute: AppAttendanceIndexRoute,
+  AppCasesIndexRoute: AppCasesIndexRoute,
   AppContactsIndexRoute: AppContactsIndexRoute,
   AppFieldVisitsIndexRoute: AppFieldVisitsIndexRoute,
   AppInvoicesIndexRoute: AppInvoicesIndexRoute,
@@ -1049,6 +1257,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppProfileIndexRoute: AppProfileIndexRoute,
   AppProjectsIndexRoute: AppProjectsIndexRoute,
   AppRenewalsIndexRoute: AppRenewalsIndexRoute,
+  AppCasesVisitsIdRoute: AppCasesVisitsIdRoute,
   AppContactsCompaniesIdRoute: AppContactsCompaniesIdRoute,
   AppInvoicesIdEditRoute: AppInvoicesIdEditRoute,
   AppProjectsIdEditRoute: AppProjectsIdEditRoute,
@@ -1061,6 +1270,7 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   AdminLoginRoute: AdminLoginRoute,
+  ChoosePasswordRoute: ChoosePasswordRoute,
   LoginRoute: LoginRoute,
   SetupRoute: SetupRoute,
 }

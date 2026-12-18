@@ -71,3 +71,21 @@ export function RailMark({ className }: { className?: string }) {
     </svg>
   );
 }
+
+/** The QuantumLoop name, at the top of the menu. */
+export function QuantumLogo() {
+  return (
+    <>
+      <img
+        src="/logo.svg"
+        alt="Quantum"
+        className="h-auto w-[104px] max-w-[65%] dark:hidden inkl:hidden inkd:block"
+      />
+      <img
+        src="/logo-light.svg"
+        alt="Quantum"
+        className="hidden h-auto w-[104px] max-w-[65%] dark:block inkl:block inkd:hidden"
+      />
+    </>
+  );
+}

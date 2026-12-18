@@ -2,7 +2,7 @@ import { todayIst } from "@crm/shared/time";
 import { useNavigate } from "@tanstack/react-router";
 import { PageHeader } from "@/components/layout/app-shell";
 import { Segmented } from "@/components/ui/segmented";
-import { useMe } from "@/lib/auth";
+import { oversees, useMe } from "@/lib/auth";
 import { NowBoard } from "./board";
 import { DayView } from "./day";
 import { DigestView, ProjectHoursView } from "./manager";
@@ -13,7 +13,7 @@ export type TeamWorkSearch = { tab?: TeamWorkTab; user?: number; date?: string }
 export function TeamWorkPage({ search }: { search: TeamWorkSearch }) {
   const me = useMe();
   const navigate = useNavigate();
-  const manager = me.role === "manager";
+  const manager = oversees(me, "team_work");
   const tab = search.tab ?? "now";
   const date = search.date ?? todayIst();
   const go = (next: TeamWorkSearch) => navigate({ to: "/team-work", search: next, replace: true });

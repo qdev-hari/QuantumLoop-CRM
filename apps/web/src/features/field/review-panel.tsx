@@ -37,7 +37,7 @@ export function ReviewPanel({ detail }: { detail: VisitDetail }) {
   });
 
   return (
-    <Panel className="border-accent/30">
+    <Panel className="border-transparent">
       <PanelHeader
         title="Manager review"
         description="Check the report and photos, then accept the visit or send it back with a comment."

@@ -1,5 +1,6 @@
 // Bulk load of the renewals register from a spreadsheet: read every row, say what is wrong with
 // each, and only write when asked to (the screen shows the check first).
+
 import {
   RENEWAL_CYCLE_MONTHS,
   RENEWAL_CYCLES,
@@ -14,6 +15,7 @@ import { logActivity } from "../../lib/audit";
 import type { CurrentUser } from "../../lib/context";
 import { badRequest } from "../../lib/errors";
 import { transaction } from "../../lib/tx";
+import { newCompanyStatus } from "../customize/service";
 
 export const IMPORT_MAX_ROWS = 2000;
 export const IMPORT_COLUMNS = [
@@ -234,7 +236,13 @@ export async function importRenewals(
         const now = new Date();
         const [row] = await tx
           .insert(companies)
-          .values({ name: v.client, accountOwnerId: me.id, createdAt: now, updatedAt: now })
+          .values({
+            name: v.client,
+            status: await newCompanyStatus(tx),
+            accountOwnerId: me.id,
+            createdAt: now,
+            updatedAt: now,
+          })
           .returning({ id: companies.id });
         companyId = row!.id;
         created.set(norm(v.client), companyId);

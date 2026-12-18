@@ -1,5 +1,6 @@
-import { useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, Link, redirect } from "@tanstack/react-router";
+import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { z } from "zod";
 import {
   AuthCard,
@@ -10,6 +11,9 @@ import {
   ShieldCheckIcon,
 } from "@/components/layout/auth-card";
 import { Button } from "@/components/ui/button";
+import { Field, Input } from "@/components/ui/field";
+import { api, call, errorMessage } from "@/lib/api";
+import { applyAppearance } from "@/lib/appearance";
 import { meQuery } from "@/lib/auth";
 
 function GoogleMark() {
@@ -48,21 +52,37 @@ export const Route = createFileRoute("/login")({
 function Login() {
   const { data } = useSuspenseQuery(meQuery);
   const { next, error } = Route.useSearch();
+  const companyLook = data.company.look;
+  useEffect(() => {
+    if (companyLook) applyAppearance(companyLook);
+  }, [companyLook]);
   const href = `/api/auth/google${next ? `?next=${encodeURIComponent(next)}` : ""}`;
   return (
     <AuthCard
       eyebrow="Secure CRM access"
       title="Welcome back"
-      subtitle="Sign in with the Google account approved by your QuantumLoop manager."
+      subtitle={
+        data.passwordEnabled
+          ? `Sign in to ${data.company.name}.`
+          : `Sign in with the Google account approved by your ${data.company.name} manager.`
+      }
+      brand={data.company.logo ? undefined : data.company.name}
+      logoUrl={data.company.logoUrl}
     >
       {error && <AuthError>{error}</AuthError>}
+      {data.passwordEnabled && (
+        <>
+          <PasswordLogin next={next} />
+          {data.googleEnabled && <AuthDivider>Or</AuthDivider>}
+        </>
+      )}
       {data.googleEnabled ? (
         <>
           <a
             href={href}
-            className="group grid min-h-16 w-full grid-cols-[38px_minmax(0,1fr)_auto] items-center gap-3 rounded-control border border-control-line bg-white px-4 py-3 text-[#17191f] no-underline transition-[border-color,transform] duration-150 hover:border-[color-mix(in_srgb,var(--accent)_80%,var(--panel))] active:scale-[0.99] max-[520px]:min-h-[60px] max-[520px]:grid-cols-[36px_minmax(0,1fr)_auto]"
+            className="group grid min-h-16 w-full grid-cols-[38px_minmax(0,1fr)_auto] items-center gap-3 rounded-control border border-control-line bg-white shadow-[0_1px_2px_rgb(22_35_58/0.1),0_2px_10px_rgb(22_35_58/0.1)] px-4 py-3 text-[#17191f] no-underline transition-[border-color,transform] duration-150 hover:border-[color-mix(in_srgb,var(--accent)_80%,var(--panel))] active:scale-[0.99] max-[520px]:min-h-[60px] max-[520px]:grid-cols-[36px_minmax(0,1fr)_auto]"
           >
-            <span className="grid size-[38px] place-items-center rounded-control border border-[#e3e5e9] bg-white max-[520px]:size-9">
+            <span className="grid size-[38px] place-items-center rounded-control border border-transparent bg-white max-[520px]:size-9">
               <GoogleMark />
             </span>
             <span className="flex min-w-0 flex-col gap-0.5 text-left">
@@ -82,8 +102,8 @@ function Login() {
             You’ll stay signed in on this device until you log out.
           </AuthNote>
         </>
-      ) : (
-        <p className="rounded-control border border-warning/30 bg-warning-soft px-3.5 py-3 text-[13px] font-semibold leading-[1.45] text-warning">
+      ) : data.passwordEnabled ? null : (
+        <p className="rounded-control border border-transparent bg-warning-soft px-3.5 py-3 text-[13px] font-semibold leading-[1.45] text-warning">
           Google login is waiting for the client ID and client secret to be configured.
         </p>
       )}
@@ -106,6 +126,62 @@ function Login() {
   );
 }
 
+/** For people who were given a password instead of using Google. */
+function PasswordLogin({ next }: { next?: string }) {
+  const [login, setLogin] = useState("");
+  const [password, setPassword] = useState("");
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const signIn = useMutation({
+    mutationFn: () => call(api.auth["password-login"].$post({ json: { login, password } })),
+    meta: { silent: true },
+    onSuccess: async () => {
+      await qc.refetchQueries({ queryKey: ["me"] });
+      navigate({ to: next?.startsWith("/") && !next.startsWith("//") ? next : "/" });
+    },
+    onError: () => setPassword(""),
+  });
+  return (
+    <form
+      className="grid gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        signIn.mutate();
+      }}
+    >
+      {signIn.isError && <AuthError>{errorMessage(signIn.error)}</AuthError>}
+      <Field label="Employee ID, phone or email" required>
+        {(p) => (
+          <Input
+            {...p}
+            value={login}
+            onChange={(e) => setLogin(e.target.value)}
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            required
+          />
+        )}
+      </Field>
+      <Field label="Password" hint="Forgotten it? Ask your manager for a new one." required>
+        {(p) => (
+          <Input
+            {...p}
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+            required
+          />
+        )}
+      </Field>
+      <Button type="submit" size="lg" className="h-11 w-full" loading={signIn.isPending}>
+        Sign in
+      </Button>
+    </form>
+  );
+}
+
 /** Development only: pick a user to sign in as. The server refuses this unless DEV_LOGIN is set. */
 function DevLogin({ next }: { next?: string }) {
   return (
@@ -117,7 +193,7 @@ function DevLogin({ next }: { next?: string }) {
           name="user"
           inputMode="numeric"
           placeholder="User id"
-          className="h-10 w-28 rounded-control border border-control-line bg-panel px-3"
+          className="h-10 w-28 rounded-control border border-control-line bg-field px-3 placeholder:text-faint"
           aria-label="User id"
         />
         <Button type="submit" variant="secondary" className="h-10">

@@ -5,11 +5,12 @@ import { istToDate, todayIst } from "@crm/shared/time";
 import { and, eq } from "drizzle-orm";
 import { db, type Tx } from "../../db/client";
 import { fieldWorkSessions } from "../../db/schema";
+import { perTenant } from "../../tenancy/context";
 
 /** The module's clock. Tests replace `clock.now` to exercise the 18:30 rules. */
 export const clock = { now: () => new Date() };
 
-let lastRun = 0;
+const last = perTenant(() => ({ run: 0 }));
 
 /** The 18:30 IST instant that closes a work day. */
 export function autoEndAt(workDate: string) {
@@ -17,9 +18,9 @@ export function autoEndAt(workDate: string) {
 }
 
 export async function reconcileFieldSessions(force = false, now: Date = clock.now()) {
-  // Cheap guard: at most once every 20 seconds per process.
-  if (!force && Date.now() - lastRun < 20_000) return;
-  lastRun = Date.now();
+  // Cheap guard: at most once every 20 seconds per company.
+  if (!force && Date.now() - last().run < 20_000) return;
+  last().run = Date.now();
   const active = await db
     .select({ id: fieldWorkSessions.id, workDate: fieldWorkSessions.workDate })
     .from(fieldWorkSessions)

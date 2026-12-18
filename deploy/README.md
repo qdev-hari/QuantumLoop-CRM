@@ -53,6 +53,38 @@ tar -czf crm-release.tar.gz -C release/<stamp> .
 ssh root@185.199.53.46 'crm-deploy' < crm-release.tar.gz
 ```
 
+## Companies (multi-tenant)
+
+One server runs many companies. Each has its own database, its own folder under `DATA_DIR/tenants/<id>`
+and its own address. The company the server already ran for is the first one: it keeps `DATABASE_URL`,
+`DATA_DIR` and `APP_URL` exactly as they were. A small control database (`<database>_control`) holds the
+list of companies and the super admins.
+
+**Before the first multi-tenant release reaches a server** (once):
+
+1. Back up, and rehearse on a copy of the live database first.
+2. Let the app create databases: `sudo -u postgres psql -c 'ALTER ROLE crm CREATEDB;'`
+3. Install the new `deploy/postgresql-small-vps.conf` (100 connections) and restart Postgres.
+4. DNS: a wildcard record `*.<PLATFORM_DOMAIN>` to the server. Certificate: one that covers it.
+5. Nginx: the new `deploy/nginx-site.conf`.
+6. `/etc/quantumloop-crm-v2.env`: add `PLATFORM_DOMAIN`, and raise `REALTIME_MAX_SOCKETS`.
+7. Deploy. `crm migrate` creates the control database, lists the existing company as the first, and
+   updates every company's database. If one company's update fails the release is not switched on.
+8. Create the first super admin. It prints a one-time link; open it to choose a password and add an
+   authenticator app:
+
+   ```bash
+   cd /opt/quantumloop-crm-v2/current
+   set -a; . /etc/quantumloop-crm-v2.env; set +a
+   sudo -E -u crm ./crm create-admin you@example.com "Your Name"
+   ```
+
+   Run it again with the same email if that person loses their phone or password.
+
+Google sign-in needs no change: every company shares the first company's two redirect addresses, and the
+app passes each visit on to the right company. `GOOGLE_ALLOWED_DOMAIN`, `GOOGLE_BOOTSTRAP_EMAILS` and the
+recovery login apply to the first company only.
+
 ## Build a release (on the development machine)
 
 ```bash

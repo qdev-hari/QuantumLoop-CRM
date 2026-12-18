@@ -338,6 +338,7 @@ export function daySpan(task: Pick<Dated, "startDate" | "dueDate">): [string, st
 export type GanttTask = Dated & {
   id: number;
   status: string;
+  closedAs: string | null;
   project: { id: number; name: string } | null;
   subtasks: GanttTask[];
 };
@@ -445,7 +446,7 @@ export function ganttLayout<T extends GanttTask>(
   },
 ): GanttLayout<T> {
   const { scale, today } = opts;
-  const shown = (t: GanttTask) => opts.showClosed || t.status !== "Complete";
+  const shown = (t: GanttTask) => opts.showClosed || t.closedAs === null;
   const unitWidth = GANTT_UNIT_WIDTH[scale];
 
   if (scale === "day") {

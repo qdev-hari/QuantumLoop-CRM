@@ -2,6 +2,7 @@
 // subtasks sit on their due day; drag one to another day, or onto Unscheduled to clear its due date.
 
 import { FULL_MONTHS, WEEKDAYS, wallMs } from "@crm/api/src/modules/tasks/logic";
+import { isFinished, stageLabel } from "@crm/shared/records";
 import { addDays, daysBetween, daysInMonth } from "@crm/shared/time";
 import {
   DndContext,
@@ -20,9 +21,10 @@ import { useNavigate } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { useSetup } from "@/lib/setup";
 import { cn } from "@/lib/utils";
 import { useSetDates } from "./api";
-import { DueLabel, STATUS_TONE, StatusIcon, searchText, TaskLink } from "./bits";
+import { DueLabel, StatusIcon, searchText, statusTone, TaskLink } from "./bits";
 import { type Nested, useTasksView } from "./layout";
 
 const weekday = (iso: string) => new Date(wallMs(iso)).getUTCDay(); // 0 = Sunday
@@ -55,10 +57,10 @@ export function CalendarView({ month: monthParam }: { month?: string }) {
   const gridEnd = addDays(lastDay, 6 - weekday(lastDay));
   const days = Array.from({ length: daysBetween(gridStart, gridEnd) + 1 }, (_, i) => addDays(gridStart, i));
   const match = (t: Nested) => !term || searchText(t).includes(term);
-  const visible = all.filter((t) => (showClosed || t.status !== "Complete") && match(t));
+  const visible = all.filter((t) => (showClosed || !isFinished(t)) && match(t));
   const byDay = new Map<string, Nested[]>();
   for (const t of visible) if (t.dueDate) byDay.set(t.dueDate, [...(byDay.get(t.dueDate) ?? []), t]);
-  const open = all.filter((t) => t.status !== "Complete" && match(t));
+  const open = all.filter((t) => !isFinished(t) && match(t));
   const overdue = open
     .filter((t) => t.dueDate && t.dueDate < today)
     .sort((a, b) => (a.dueDate! < b.dueDate! ? -1 : 1));
@@ -280,15 +282,16 @@ function Chip({ task, compact, slot }: { task: Nested; compact?: boolean; slot: 
 }
 
 function ChipBody({ task, compact, className }: { task: Nested; compact?: boolean; className?: string }) {
-  const done = task.status === "Complete";
+  const done = isFinished(task);
+  const config = useSetup("task");
   return (
     <TaskLink
       id={task.id}
-      title={`${task.title} · ${task.status}`}
+      title={`${task.title} · ${stageLabel(config, task.status)}`}
       className={cn(
         "flex min-w-0 items-center gap-1.5 rounded-md border border-line bg-panel px-1.5 py-1 text-[12.5px] font-semibold hover:border-line-strong",
         done && "text-soft line-through",
-        STATUS_TONE[task.status],
+        statusTone(config, task.status),
         className,
       )}
     >

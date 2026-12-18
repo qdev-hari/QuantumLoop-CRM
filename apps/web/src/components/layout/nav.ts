@@ -1,5 +1,13 @@
-import { type ModuleKey, presetFor } from "@crm/shared/access";
+import {
+  type Grants,
+  grantsOf,
+  type ModuleKey,
+  type PermissionKey,
+  presetFor,
+  seesOthers,
+} from "@crm/shared/access";
 import type { Role } from "@crm/shared/enums";
+import { reportsFor } from "@crm/shared/reports";
 import type { Glyph } from "./nav-icons";
 
 export type NavItem = {
@@ -8,10 +16,16 @@ export type NavItem = {
   glyph: Glyph;
   /** Shown when the person's roles include this module. */
   module?: ModuleKey;
-  /** Shown only at the Manager level (users and roles administration). */
+  /** Shown only at the Manager level. */
   managerOnly?: boolean;
+  /** Shown to people with this permission. */
+  permission?: PermissionKey;
+  /** Shown to people whose roles show them others in the item's module. */
+  others?: boolean;
+  /** Shown to people with at least one report. */
+  reports?: boolean;
   /** Live badge key from LiveCounts */
-  badge?: "chat" | "tasks" | "leads" | "renewals" | "remindersDue" | "attendance";
+  badge?: "chat" | "tasks" | "leads" | "renewals" | "remindersDue" | "attendance" | "cases";
   /** Extra path prefixes that mark this item active */
   match?: string[];
   exact?: boolean;
@@ -23,7 +37,7 @@ export type NavSection = {
   glyph: Glyph;
   items: NavItem[];
   /** Badge on the rail button, as in Flask: workspace shows chat + tasks, sales shows leads. */
-  railBadge?: "all" | "leads";
+  railBadge?: "all" | "leads" | "cases";
 };
 
 // Same categories, order, labels and icons as templates/_navigation.html.
@@ -60,8 +74,9 @@ export const NAV: NavSection[] = [
         glyph: "users",
         badge: "attendance",
         module: "attendance",
-        managerOnly: true,
+        others: true,
       },
+      { to: "/reports", label: "Reports", glyph: "logs", reports: true },
     ],
   },
   {
@@ -84,6 +99,13 @@ export const NAV: NavSection[] = [
     ],
   },
   {
+    key: "recovery",
+    label: "Recovery",
+    glyph: "pin",
+    railBadge: "cases",
+    items: [{ to: "/cases", label: "Cases", glyph: "list", badge: "cases", module: "cases" }],
+  },
+  {
     key: "billing",
     label: "Billing",
     glyph: "billing",
@@ -100,22 +122,43 @@ export const NAV: NavSection[] = [
     items: [
       // Everyone has a profile, so this section shows for everyone with at least this item.
       { to: "/profile", label: "My profile", glyph: "users" },
-      { to: "/users", label: "Users", glyph: "users", managerOnly: true },
+      { to: "/appearance", label: "Appearance", glyph: "theme" },
+      { to: "/users", label: "Users", glyph: "users", permission: "people.manage" },
+      { to: "/branches", label: "Branches", glyph: "pin", managerOnly: true },
       { to: "/roles", label: "Roles", glyph: "admin", managerOnly: true },
+      { to: "/customize", label: "Customise", glyph: "settings", managerOnly: true },
+      { to: "/help", label: "Help and support", glyph: "chat", managerOnly: true },
       { to: "/activity-logs", label: "Activity Logs", glyph: "logs", module: "activity_logs" },
     ],
   },
 ];
 
 /** Who is looking: their level and the modules their roles switch on. */
-export type Viewer = { role: Role; modules: readonly ModuleKey[] };
+export type Viewer = { role: Role; modules: readonly ModuleKey[]; grants: Grants };
 
 /** The menu for a person. Given just one of the original roles, that role's preset is used. */
-export function navFor(who: Viewer | Role): NavSection[] {
-  const viewer: Viewer = typeof who === "string" ? { role: who, modules: presetFor(who).modules } : who;
+export function navFor(
+  who: Viewer | Role,
+  /** What the company calls its records, by module. */
+  names?: Partial<Record<ModuleKey, { Many: string }>>,
+): NavSection[] {
+  const viewer: Viewer =
+    typeof who === "string"
+      ? { role: who, modules: presetFor(who).modules, grants: grantsOf([presetFor(who)]) }
+      : who;
   const allowed = (i: NavItem) =>
-    (!i.managerOnly || viewer.role === "manager") && (!i.module || viewer.modules.includes(i.module));
-  return NAV.map((s) => ({ ...s, items: s.items.filter(allowed) })).filter((s) => s.items.length);
+    (!i.managerOnly || viewer.role === "manager") &&
+    (!i.permission || Boolean(viewer.grants.can[i.permission])) &&
+    (!i.reports || reportsFor(viewer.grants).length > 0) &&
+    (!i.others || !i.module || seesOthers(viewer.grants, i.module)) &&
+    (!i.module || viewer.modules.includes(i.module));
+  // Records go by the names the company gave them.
+  const named = (i: NavItem) => {
+    const own = i.module && names?.[i.module];
+    if (!own) return i;
+    return { ...i, label: i.module === "leads" ? i.label.replace("Leads", own.Many) : own.Many };
+  };
+  return NAV.map((s) => ({ ...s, items: s.items.filter(allowed).map(named) })).filter((s) => s.items.length);
 }
 
 export function isActive(item: NavItem, pathname: string) {

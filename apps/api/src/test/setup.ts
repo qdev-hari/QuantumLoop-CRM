@@ -17,6 +17,7 @@ process.env.SESSION_SECRET ??= "test-secret-test-secret-test-secret-123";
 process.env.APP_URL = "http://localhost:5173";
 process.env.SESSION_COOKIE_SECURE = "false";
 process.env.DEV_LOGIN = "false";
+process.env.DEV_ADMIN_CODE = "";
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "crm-test-data-"));
 
 const admin = new URL(url.toString());
@@ -26,5 +27,13 @@ const exists = await sql`SELECT 1 FROM pg_database WHERE datname = ${dbName}`;
 if (!exists.length) await sql.unsafe(`CREATE DATABASE "${dbName}"`);
 await sql.end();
 
-const { runMigrations } = await import("../db/migrate");
-await runMigrations(url.toString());
+const { prepareControl, migrateAll } = await import("../tenancy/provision");
+const { setTestTenant } = await import("../tenancy/context");
+const failed = await migrateAll(() => {});
+if (failed.length) throw new Error(`Migrations failed for ${failed.join(", ")}`);
+const { control } = await import("../tenancy/registry");
+const { tenants } = await import("../tenancy/schema");
+const { eq } = await import("drizzle-orm");
+await control.update(tenants).set({ modulesOff: [] }).where(eq(tenants.isPrimary, true));
+// Tests that query the database directly do it as the first company, at http://localhost.
+setTestTenant((await prepareControl()).find((t) => t.isPrimary)!);

@@ -1,4 +1,16 @@
-import { INTEREST_LEVELS, LOST_REASONS, SERVICES, STAGES } from "@crm/shared/enums";
+import {
+  cleanValue,
+  findField,
+  findStage,
+  hasOptions,
+  isClosed,
+  isShown,
+  moveProblem,
+  optionLabel,
+  type RecordConfig,
+  showValue,
+  stageLabel,
+} from "@crm/shared/records";
 import { isIsoDate, todayIst } from "@crm/shared/time";
 import { and, asc, desc, eq, inArray, isNull, ne, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -23,6 +35,7 @@ import { pushCounts } from "../../lib/realtime";
 import { countInt, ilike } from "../../lib/sqlx";
 import { afterCommit, transaction } from "../../lib/tx";
 import { idParam, optId, str, v } from "../../lib/validate";
+import { leadConfig, newCompanyStatus } from "../customize/service";
 import { markRead, notify } from "../notifications/service";
 import { visibleLeads } from "./policy";
 import {
@@ -31,6 +44,8 @@ import {
   deleteLeadRow,
   getVisibleLead,
   importLeads,
+  lostReasonFor,
+  mover,
   parseSheet,
   updateLead,
 } from "./service";
@@ -49,7 +64,7 @@ const leadFieldsSchema = {
   websiteQuality: str(100),
   googlePresence: str(100),
   socialPresence: str(100),
-  servicesRequired: z.array(z.string()).max(SERVICES.length).default([]),
+  servicesRequired: z.array(z.string()).max(300).default([]),
   otherServiceDescription: str(2000),
   decisionMaker: str(100),
   interestLevel: str(100),
@@ -60,6 +75,7 @@ const leadFieldsSchema = {
   qualificationNotes: str(10_000),
   requirementNotes: str(10_000),
   internalNotes: str(10_000),
+  custom: z.record(z.string().max(120), z.unknown()).optional(),
 };
 
 const listQuery = z.object({
@@ -68,6 +84,8 @@ const listQuery = z.object({
   tag: z.string().optional(),
   interest: z.string().optional(),
   mine: z.string().optional(),
+  // Other dropdowns shown in the list, as JSON: {"fieldKey":"option"}.
+  where: z.string().max(2000).optional(),
   view: z.enum(["list", "kanban"]).default("list"),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(200).default(50),
@@ -93,11 +111,51 @@ const listColumns = {
   createdAt: leads.createdAt,
 };
 
+/** Fields the company chose to show in the list, read from their columns or from `custom`. */
+function extraColumns(config: RecordConfig) {
+  const columns: Record<string, SQL> = {};
+  for (const f of config.fields)
+    if (f.inList && !f.hidden)
+      columns[f.key] = f.builtIn
+        ? sql`to_jsonb(${leads[f.key as "industry"]})`
+        : sql`${leads.custom} -> ${f.key}::text`;
+  const parts = Object.entries(columns).map(([k, value]) => sql`${k}::text, ${value}`);
+  return parts.length
+    ? sql<Record<string, unknown>>`jsonb_build_object(${sql.join(parts, sql`, `)})`
+    : sql<Record<string, unknown>>`'{}'::jsonb`;
+}
+
+/** Filters on those fields. Anything that is not one of this company's listed dropdowns is ignored. */
+function extraFilters(config: RecordConfig, text: string | undefined): SQL[] {
+  if (!text) return [];
+  let asked: unknown;
+  try {
+    asked = JSON.parse(text);
+  } catch {
+    throw badRequest("Those filters could not be read.");
+  }
+  if (!asked || typeof asked !== "object") return [];
+  const out: SQL[] = [];
+  for (const [key, value] of Object.entries(asked)) {
+    const f = findField(config, key);
+    if (!f || f.hidden || !f.inList || typeof value !== "string") continue;
+    if (f.type === "yes_no" && !f.builtIn)
+      out.push(sql`(${leads.custom} ->> ${key}::text) = ${value === "yes" ? "true" : "false"}`);
+    else if (hasOptions(f.type) && f.builtIn) {
+      const column = leads[f.key as "industry"];
+      out.push(f.type === "multi_choice" ? sql`${value} = ANY(${column})` : eq(column, value));
+    } else if (f.type === "choice") out.push(sql`(${leads.custom} ->> ${key}::text) = ${value}`);
+    else if (f.type === "multi_choice") out.push(sql`(${leads.custom} -> ${key}::text) ? ${value}`);
+  }
+  return out;
+}
+
 export const leadsRoutes = router()
   .get("/", v("query", listQuery), async (c) => {
     const user = c.get("user");
     const q = c.req.valid("query");
-    const scope: SQL[] = [visibleLeads(user)];
+    const config = await leadConfig();
+    const scope: SQL[] = [visibleLeads(user), ...extraFilters(config, q.where)];
     if (q.mine === "1") scope.push(eq(leads.followupManagerId, user.id));
     if (q.interest?.trim()) scope.push(eq(leads.interestLevel, q.interest.trim()));
     const term = q.q?.trim();
@@ -109,7 +167,7 @@ export const leadsRoutes = router()
 
     const base = () =>
       db
-        .select(listColumns)
+        .select({ ...listColumns, extra: extraColumns(config) })
         .from(leads)
         .leftJoin(owner, eq(owner.id, leads.ownerId))
         .leftJoin(companies, eq(companies.id, leads.companyId))
@@ -136,7 +194,7 @@ export const leadsRoutes = router()
       .leftJoin(companies, eq(companies.id, leads.companyId))
       .where(and(...scope))
       .groupBy(leads.stage);
-    const stageCounts = Object.fromEntries(STAGES.map((s) => [s, 0])) as Record<string, number>;
+    const stageCounts = Object.fromEntries(config.stages.map((s) => [s.key, 0])) as Record<string, number>;
     for (const r of counts) if (r.stage in stageCounts) stageCounts[r.stage] = r.n;
     const handedToMe = (
       await db
@@ -205,8 +263,9 @@ export const leadsRoutes = router()
   .get("/import-template", async (c) => {
     const ExcelJS = (await import("exceljs")).default;
     const wb = new ExcelJS.Workbook();
+    const config = await leadConfig();
     const ws = wb.addWorksheet("Leads Template");
-    const headers = [
+    const all = [
       "name",
       "phone",
       "company_name",
@@ -227,7 +286,7 @@ export const leadsRoutes = router()
       "internal_notes",
       "qualification_notes",
     ];
-    const example = [
+    const samples = [
       "Ravi Kumar",
       "9876543210",
       "Acme Traders",
@@ -248,7 +307,38 @@ export const leadsRoutes = router()
       "Called twice, interested",
       "Budget confirmed",
     ];
-    const widths = [18, 14, 20, 24, 14, 18, 14, 16, 16, 12, 10, 12, 14, 14, 16, 20, 22, 22, 22];
+    const own = config.fields.filter((f) => !f.builtIn && !f.hidden && f.type !== "file");
+    const fieldOf = (header: string) =>
+      findField(
+        config,
+        header.replace(/_(\w)/g, (_, ch: string) => ch.toUpperCase()),
+      );
+    const keep = all.map((h) => !fieldOf(h)?.hidden);
+    const headers = [...all.filter((_, i) => keep[i]), ...own.map((f) => f.label)];
+    const headerOf = (f: RecordConfig["fields"][number]) =>
+      f.builtIn ? f.key.replace(/[A-Z]/g, (ch) => `_${ch.toLowerCase()}`) : f.label;
+    const options = (f: RecordConfig["fields"][number]) =>
+      f.options.filter((o) => !o.off).map((o) => o.label);
+    const example = [
+      ...samples
+        .map((value, i) => {
+          // A dropdown's example is one of the company's own options.
+          const f = fieldOf(all[i]!);
+          return f && hasOptions(f.type) && "problem" in cleanValue(f, value) ? (options(f)[0] ?? "") : value;
+        })
+        .filter((_, i) => keep[i]),
+      ...own.map((f) =>
+        hasOptions(f.type)
+          ? (options(f)[0] ?? "")
+          : f.type === "date"
+            ? "2026-08-20"
+            : f.type === "yes_no"
+              ? "Yes"
+              : f.type === "number" || f.type === "money"
+                ? "100"
+                : "",
+      ),
+    ];
     ws.addRow(headers).eachCell((cell) => {
       cell.font = { name: "Arial", bold: true, color: { argb: "FFFFFFFF" } };
       cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF252D52" } };
@@ -258,16 +348,19 @@ export const leadsRoutes = router()
     });
     ws.addRow([]);
     const notes = [
-      "name, phone, and company_name are required for every row. All other columns are optional.",
-      `interest_level must be one of: ${INTEREST_LEVELS.join(", ")}`,
-      "priority must be one of: High, Medium, Low",
-      "budget_range must be one of: Under 25k, 25k-50k, 50k-1L, 1L-2L, 2L-5L, 5L+",
+      "name, phone, and company_name are required for every row.",
+      ...config.fields
+        .filter((f) => f.required && !["phone"].includes(f.key))
+        .map((f) => `${headerOf(f)} is required too.`),
+      ...config.fields
+        .filter((f) => !f.hidden && hasOptions(f.type) && headers.includes(headerOf(f)))
+        .map((f) => `${headerOf(f)} must be one of: ${options(f).join(", ")}`),
       "A company_name that already exists will be reused; otherwise a new company is created.",
       "Delete the example row (row 2) before importing your real leads.",
     ];
     for (const n of notes) ws.addRow([n]).getCell(1).font = { name: "Arial", size: 10, italic: true };
-    widths.forEach((w, i) => {
-      ws.getColumn(i + 1).width = w;
+    headers.forEach((h, i) => {
+      ws.getColumn(i + 1).width = Math.max(14, h.length + 4);
     });
     const buf = await wb.xlsx.writeBuffer();
     return c.body(buf as ArrayBuffer, 200, {
@@ -279,47 +372,51 @@ export const leadsRoutes = router()
   .get("/export", async (c) => {
     const user = c.get("user");
     const rows = await db
-      .select({ ...listColumns, source: leads.source })
+      .select({ ...listColumns, source: leads.source, custom: leads.custom })
       .from(leads)
       .leftJoin(owner, eq(owner.id, leads.ownerId))
       .leftJoin(companies, eq(companies.id, leads.companyId))
       .leftJoin(followManager, eq(followManager.id, leads.followupManagerId))
       .where(visibleLeads(user))
       .orderBy(desc(leads.createdAt));
-    const head = [
-      "company",
-      "contact_name",
-      "phone",
-      "email",
-      "source",
-      "stage",
-      "interest_level",
-      "priority",
-      "budget_range",
-      "tags",
-      "follow_up_date",
-      "created_at",
-    ];
+    await logActivity(db, user, "Report Exported", "lead", null, `${rows.length} leads`);
+    const config = await leadConfig();
+    const people = new Map(
+      (await db.select({ id: users.id, name: users.name }).from(users)).map((u) => [u.id, u.name]),
+    );
+    const own = config.fields.filter((f) => !f.builtIn && !f.hidden && f.type !== "file");
+    // Built-in columns keep their names, so spreadsheets made from this file keep working.
+    const text = (key: string, value: string | null) => {
+      const f = findField(config, key);
+      return f ? showValue(f, value) : value;
+    };
     const { istStamp } = await import("@crm/shared/time");
-    const lines = [head.join(",")].concat(
-      rows.map((l) =>
-        [
-          l.companyName,
-          l.name,
-          l.phone,
-          l.email,
-          l.source,
-          l.stage,
-          l.interestLevel,
-          l.priority,
-          l.budgetRange,
-          l.tags,
-          l.followUpDate,
-          istStamp(l.createdAt),
-        ]
-          .map(csvCell)
-          .join(","),
-      ),
+    type Row = (typeof rows)[number];
+    const columns: Array<[head: string, read: (l: Row) => unknown, field?: string]> = [
+      ["company", (l) => l.companyName],
+      ["contact_name", (l) => l.name],
+      ["phone", (l) => l.phone],
+      ["email", (l) => l.email, "email"],
+      ["source", (l) => l.source, "source"],
+      ["stage", (l) => stageLabel(config, l.stage)],
+      ["interest_level", (l) => text("interestLevel", l.interestLevel), "interestLevel"],
+      ["priority", (l) => text("priority", l.priority), "priority"],
+      ["budget_range", (l) => text("budgetRange", l.budgetRange), "budgetRange"],
+      ["tags", (l) => l.tags, "tags"],
+      ["follow_up_date", (l) => l.followUpDate],
+      ["created_at", (l) => istStamp(l.createdAt)],
+      ...own.map((f): [string, (l: Row) => unknown] => [
+        f.label,
+        // Plain numbers, so a spreadsheet can add them up.
+        (l) =>
+          f.type === "number" || f.type === "money"
+            ? l.custom[f.key]
+            : showValue(f, l.custom[f.key], (id) => people.get(id)),
+      ]),
+    ];
+    const used = columns.filter(([, , field]) => !field || isShown(config, field));
+    const lines = [used.map(([h]) => csvCell(h)).join(",")].concat(
+      rows.map((l) => used.map(([, read]) => csvCell(read(l))).join(",")),
     );
     return c.body(`${lines.join("\r\n")}\r\n`, 200, {
       "Content-Type": "text/csv; charset=utf-8",
@@ -340,6 +437,7 @@ export const leadsRoutes = router()
     )[0];
     if (!row) throw notFound("Lead not found, or it's not visible to your account.");
     const lead = row.lead;
+    const config = await leadConfig();
 
     const [contact, company, companyContacts, calls, timeline, shares] = await Promise.all([
       lead.contactId
@@ -459,8 +557,12 @@ export const leadsRoutes = router()
         askManager: user.role !== "manager",
         closeFollowup:
           !!lead.followupManagerId && (user.role === "manager" || lead.followupRequestedBy === user.id),
-        createProject: user.role === "manager" && lead.stage === "Won",
-        visit: user.role === "manager" || user.role === "field_sales",
+        createProject:
+          user.modules.includes("projects") &&
+          user.role === "manager" &&
+          findStage(config, lead.stage)?.kind === "won",
+        visit:
+          user.modules.includes("field_visits") && (user.role === "manager" || user.role === "field_sales"),
       },
     });
   })
@@ -486,25 +588,33 @@ export const leadsRoutes = router()
     c.json(await deleteLeadRow(c.get("user"), c.req.valid("param").id)),
   )
 
-  .post("/:id/stage", v("param", idParam), v("json", z.object({ stage: z.string() })), async (c) => {
-    const user = c.get("user");
-    const { id } = c.req.valid("param");
-    const { stage } = c.req.valid("json");
-    if (!(STAGES as readonly string[]).includes(stage)) throw badRequest("Invalid stage.");
-    if (stage === "Lost") throw badRequest("Open this lead to set a Lost reason before moving it to Lost.");
-    return c.json(
-      await transaction(async (tx) => {
-        const lead = await getVisibleLead(tx, user, id);
-        // v2: no write and no log when the stage is unchanged (SPEC C8).
-        if (lead.stage === stage) return { ok: true, changed: false };
-        await tx.update(leads).set({ stage, updatedAt: new Date() }).where(eq(leads.id, id));
-        const detail = `${lead.stage} → ${stage}`;
-        await logLeadEvent(tx, user, id, "Stage Changed", detail);
-        await logActivity(tx, user, "Stage Changed", "lead", id, lead.name, detail);
-        return { ok: true, changed: true };
-      }),
-    );
-  })
+  .post(
+    "/:id/stage",
+    v("param", idParam),
+    v("json", z.object({ stage: z.string().max(120), lostReason: str(120) })),
+    async (c) => {
+      const user = c.get("user");
+      const { id } = c.req.valid("param");
+      const { stage, lostReason: reason } = c.req.valid("json");
+      return c.json(
+        await transaction(async (tx) => {
+          const config = await leadConfig(tx);
+          const lead = await getVisibleLead(tx, user, id);
+          const problem = moveProblem(config, lead.stage, stage, mover(user));
+          if (problem) throw badRequest(problem);
+          // v2: no write and no log when the stage is unchanged (SPEC C8).
+          if (lead.stage === stage) return { ok: true, changed: false };
+          const lostReason = lostReasonFor(config, stage, reason, lead.lostReason);
+          await tx.update(leads).set({ stage, lostReason, updatedAt: new Date() }).where(eq(leads.id, id));
+          const why = lostReason ? ` (${optionLabel(config.lists.lostReasons, lostReason)})` : "";
+          const detail = `${stageLabel(config, lead.stage)} → ${stageLabel(config, stage)}${why}`;
+          await logLeadEvent(tx, user, id, "Stage Changed", detail);
+          await logActivity(tx, user, "Stage Changed", "lead", id, lead.name, detail);
+          return { ok: true, changed: true };
+        }),
+      );
+    },
+  )
 
   .post(
     "/:id/link-company",
@@ -531,7 +641,7 @@ export const leadsRoutes = router()
                 .insert(companies)
                 .values({
                   name: body.companyName,
-                  status: "Prospect",
+                  status: await newCompanyStatus(tx),
                   accountOwnerId: user.id,
                   createdAt: now,
                   updatedAt: now,
@@ -648,7 +758,8 @@ export const leadsRoutes = router()
           if (!isIsoDate(when)) throw badRequest("Enter a valid follow-up date.");
           if (when < todayIst()) throw badRequest("Choose a follow-up date of today or later.");
           const note = body.note.split(/\s+/).filter(Boolean).join(" ").slice(0, 500);
-          const stage = lead.stage === "Won" || lead.stage === "Lost" ? lead.stage : "Follow Up";
+          const config = await leadConfig(tx);
+          const stage = isClosed(config, lead.stage) ? lead.stage : (config.followUpStage ?? lead.stage);
           const now = new Date();
           await tx
             .update(leads)
@@ -678,7 +789,7 @@ export const leadsRoutes = router()
           });
           if (stage !== lead.stage) {
             // v2: the stage change is logged (SPEC C8).
-            const detail = `${lead.stage} → ${stage}`;
+            const detail = `${stageLabel(config, lead.stage)} → ${stageLabel(config, stage)}`;
             await logLeadEvent(tx, user, id, "Stage Changed", detail);
             await logActivity(tx, user, "Stage Changed", "lead", id, lead.name, detail);
           }
@@ -792,5 +903,3 @@ export const leadsRoutes = router()
       );
     },
   );
-
-export const LEAD_OPTIONS = { LOST_REASONS };

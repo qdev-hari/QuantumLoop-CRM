@@ -38,14 +38,14 @@ describe("IST conversion", () => {
 describe("labels ported from Flask", () => {
   const now = new Date("2026-11-26T06:00:00Z"); // 11:30 IST
   test("dueView (app.py _due_view)", () => {
-    expect(dueView("2026-11-26", "New", now)).toEqual({ label: "Today", overdue: false, today: true });
-    expect(dueView("2026-11-27", "New", now)?.label).toBe("Tomorrow");
-    expect(dueView("2026-11-25", "New", now)).toEqual({ label: "Yesterday", overdue: true, today: false });
-    expect(dueView("2026-11-21", "New", now)?.label).toBe("5 days ago");
-    expect(dueView("2026-11-10", "New", now)?.label).toBe("10 Nov");
-    expect(dueView("2025-11-10", "New", now)?.label).toBe("10 Nov 2025");
-    expect(dueView("2026-11-20", "Won", now)?.overdue).toBe(false);
-    expect(dueView("", "New", now)).toBeNull();
+    expect(dueView("2026-11-26", false, now)).toEqual({ label: "Today", overdue: false, today: true });
+    expect(dueView("2026-11-27", false, now)?.label).toBe("Tomorrow");
+    expect(dueView("2026-11-25", false, now)).toEqual({ label: "Yesterday", overdue: true, today: false });
+    expect(dueView("2026-11-21", false, now)?.label).toBe("5 days ago");
+    expect(dueView("2026-11-10", false, now)?.label).toBe("10 Nov");
+    expect(dueView("2025-11-10", false, now)?.label).toBe("10 Nov 2025");
+    expect(dueView("2026-11-20", true, now)?.overdue).toBe(false);
+    expect(dueView("", false, now)).toBeNull();
   });
   test("timeAgo", () => {
     expect(timeAgo(new Date(now.getTime() - 30_000), now)).toBe("just now");

@@ -1,97 +1,20 @@
-// Arrival check-in (SPEC 8.3). Watches the position with high accuracy for up to 20 s, keeping the
-// most accurate fix and stopping early at 20 m or better. If location is denied, unavailable or
+// Arrival check-in (SPEC 8.3), with the best position lib/location.ts can get. If location is denied, unavailable or
 // unsupported, the executive may continue without GPS after confirming.
 import { Link } from "@tanstack/react-router";
 import { Crosshair, LocateFixed, MapPinOff, RefreshCw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
 import { Reveal } from "@/components/motion";
 import { Button } from "@/components/ui/button";
 import { confirmAction } from "@/components/ui/confirm";
 import { Badge, Panel, PanelHeader } from "@/components/ui/display";
 import { api, call } from "@/lib/api";
+import { useLocationFix } from "@/lib/location";
 import { useOptimistic } from "@/lib/query";
 import type { VisitDetail } from "./api";
 import { locationQuality, MapPreview } from "./status";
 
-const WATCH_MS = 20_000;
-const GOOD_ENOUGH_M = 20;
-
-type Fix = { lat: number; lng: number; accuracy: number };
-type Failure = { status: "denied" | "unavailable" | "unsupported"; message: string };
-
 export function CheckInPanel({ detail }: { detail: VisitDetail }) {
   const { visit, activeSession } = detail;
-  const [locating, setLocating] = useState(false);
-  const [fix, setFix] = useState<Fix | null>(null);
-  const [readings, setReadings] = useState(0);
-  const [failure, setFailure] = useState<Failure | null>(null);
-  const [timedOut, setTimedOut] = useState(false);
-  const watchRef = useRef<number | null>(null);
-  const timerRef = useRef<number | null>(null);
-  const bestRef = useRef(Number.POSITIVE_INFINITY);
-
-  const stopWatch = () => {
-    if (watchRef.current !== null) navigator.geolocation?.clearWatch(watchRef.current);
-    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    watchRef.current = null;
-    timerRef.current = null;
-    setLocating(false);
-  };
-
-  useEffect(() => () => stopWatch(), []);
-
-  const fail = (f: Failure) => {
-    stopWatch();
-    setFailure(f);
-  };
-
-  const locate = () => {
-    stopWatch();
-    bestRef.current = Number.POSITIVE_INFINITY;
-    setFix(null);
-    setReadings(0);
-    setFailure(null);
-    setTimedOut(false);
-    if (!("geolocation" in navigator)) {
-      fail({ status: "unsupported", message: "This browser does not provide device location." });
-      return;
-    }
-    setLocating(true);
-    watchRef.current = navigator.geolocation.watchPosition(
-      (pos) => {
-        setReadings((n) => n + 1);
-        const { latitude, longitude, accuracy } = pos.coords;
-        if (!Number.isFinite(accuracy) || accuracy >= bestRef.current) return;
-        bestRef.current = accuracy;
-        setFix({ lat: latitude, lng: longitude, accuracy });
-        if (accuracy <= GOOD_ENOUGH_M) stopWatch();
-      },
-      (err) => {
-        const denied = err.code === err.PERMISSION_DENIED;
-        fail(
-          denied
-            ? {
-                status: "denied",
-                message: "Location permission was denied. Enable it in browser settings and try again.",
-              }
-            : {
-                status: "unavailable",
-                message: "GPS could not get a position. Move near a window or outdoors and try again.",
-              },
-        );
-      },
-      { enableHighAccuracy: true, timeout: WATCH_MS, maximumAge: 0 },
-    );
-    timerRef.current = window.setTimeout(() => {
-      stopWatch();
-      if (bestRef.current === Number.POSITIVE_INFINITY)
-        fail({
-          status: "unavailable",
-          message: "No GPS reading was received. Move near a window or outdoors and try again.",
-        });
-      else setTimedOut(true);
-    }, WATCH_MS);
-  };
+  const { locating, fix, readings, failure, timedOut, locate, stop: stopWatch } = useLocationFix();
 
   const checkIn = useOptimistic({
     mutationFn: (body: {
@@ -141,7 +64,7 @@ export function CheckInPanel({ detail }: { detail: VisitDetail }) {
   const noSession = !activeSession;
 
   return (
-    <Panel className="border-accent/30">
+    <Panel className="border-transparent">
       <PanelHeader
         title="Arrival check-in"
         description="Get a GPS fix, confirm the point on the map, then check in."

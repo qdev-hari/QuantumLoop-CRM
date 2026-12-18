@@ -1,4 +1,4 @@
-import type { ModuleKey } from "@crm/shared/access";
+import type { Grants, ModuleKey } from "@crm/shared/access";
 import type { Role } from "@crm/shared/enums";
 import { Hono } from "hono";
 
@@ -11,7 +11,19 @@ export type CurrentUser = {
   /** Modules their roles switch on. */
   modules: ModuleKey[];
   roleNames: string[];
+  /** Whose records each module shows them, and what they may do for whom. */
+  grants: Grants;
+  /** Their own branch first, then others they look after. Empty when the company has no branches. */
+  branchIds: number[];
+  mustChangePassword: boolean;
+  /** Set on a support visit: the super admin looking in through this person's account, view only. */
+  support: string | null;
+  /** When such a visit ends. */
+  supportUntil: string | null;
 };
+
+/** Enough about a person to decide what they see. */
+export type Viewer = Pick<CurrentUser, "id" | "role" | "grants" | "branchIds">;
 
 export type AppEnv = {
   Variables: {

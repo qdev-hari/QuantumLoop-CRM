@@ -1,3 +1,4 @@
+import { grantsOf } from "@crm/shared/access";
 import { isActive, NAV, navFor } from "@/components/layout/nav";
 import { cn, formatDay, plural, tagTone, toneOf } from "./utils";
 
@@ -5,22 +6,59 @@ describe("navigation", () => {
   const item = (to: string) => NAV.flatMap((s) => s.items).find((i) => i.to === to)!;
 
   test("roles see the Flask sections", () => {
-    expect(navFor("manager").map((s) => s.key)).toEqual(["workspace", "sales", "billing", "admin"]);
+    expect(navFor("manager").map((s) => s.key)).toEqual([
+      "workspace",
+      "sales",
+      "recovery",
+      "billing",
+      "admin",
+    ]);
     expect(navFor("telecaller").map((s) => s.key)).toEqual(["workspace", "sales", "admin"]);
     // Everyone gets My profile; only managers get the rest of Administration.
     expect(
       navFor("telecaller")
         .at(-1)
         ?.items.map((i) => i.to),
-    ).toEqual(["/profile"]);
+    ).toEqual(["/profile", "/appearance"]);
     expect(
       navFor("manager")
         .at(-1)
         ?.items.map((i) => i.to),
-    ).toEqual(["/profile", "/users", "/roles", "/activity-logs"]);
+    ).toEqual([
+      "/profile",
+      "/appearance",
+      "/users",
+      "/branches",
+      "/roles",
+      "/customize",
+      "/help",
+      "/activity-logs",
+    ]);
     const fieldSales = navFor("field_sales").flatMap((s) => s.items.map((i) => i.to));
     expect(fieldSales).toContain("/field-visits");
     expect(navFor("telecaller").flatMap((s) => s.items.map((i) => i.to))).not.toContain("/field-visits");
+  });
+
+  test("a branch manager gets the pages for their people, not the company's settings", () => {
+    const role = {
+      level: "telecaller" as const,
+      modules: ["attendance"],
+      reach: "branch",
+      permissions: ["people.manage"],
+    };
+    const menu = (r: typeof role) =>
+      navFor({ role: "telecaller", modules: ["attendance"], grants: grantsOf([r]) }).flatMap((s) =>
+        s.items.map((i) => i.to),
+      );
+    expect(menu(role)).toEqual([
+      "/attendance",
+      "/attendance/team",
+      "/reports",
+      "/profile",
+      "/appearance",
+      "/users",
+    ]);
+    expect(menu({ ...role, reach: "own" })).toEqual(["/attendance", "/profile", "/appearance"]);
   });
 
   test("active item matching", () => {

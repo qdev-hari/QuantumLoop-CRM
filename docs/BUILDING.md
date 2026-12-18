@@ -4,6 +4,181 @@ Read this before writing code. The product spec is `../../docs/rewrite/SPEC.md` 
 strings, decisions) and `../../docs/rewrite/PLAN.md` (stack, rules). The Flask app (`../../app.py`,
 `../../templates/`, `../../static/`) is the behaviour reference: read the module's code before porting.
 
+## Companies (read this first)
+
+One server runs many companies, each with its own database. The address of a request decides which
+(`apps/api/src/tenancy/middleware.ts`), and everything below that runs inside `runInTenant()`.
+
+- `db` is always the current company's database. There is no company id in any table and none is needed.
+- **Never keep per-user or per-record state in a plain module-level `Map` or variable.** Ids repeat
+  between companies. Use `perTenant(() => new Map())` from `tenancy/context.ts`.
+- `registerJob({ run })` runs once for every active company. Give it a `module` if it belongs to one. Each
+  company's turn has connections of its own that are closed when it ends (`withOwnConnections` in
+  `db/client.ts`), so going round every company never holds a connection open for each. Use the same for
+  anything else that visits many companies; work that outlives its turn falls back to the ordinary pool.
+- Hash and check passwords only through `lib/passwords.ts`. Each one takes 64 MB and the service has 300 MB,
+  so they run two at a time; a sign-in counts its failed attempts again inside `passwordWork`.
+- Callbacks that start outside a request (a socket event) must be put back with `runInTenant`.
+- Files go through `storage`, which adds the company's folder. Links to the app use `tenantOrigin()`.
+- Nothing may say "QuantumLoop" or use its details for other companies: use `currentTenant().name`. That
+  includes where it is: the state a company sells from, for GST, is the one its own GSTIN names
+  (`homeState` in `modules/invoices/service.ts`).
+- A company's own domain is never under `PLATFORM_DOMAIN` (`moveCompany` refuses it), and may start with
+  anything, "admin." included: the web app asks the server whether an address is the super admin site.
+- Anything taken from this server's settings (`env`) that grants access belongs to the first company only.
+- Tables for companies and super admins live in the control database: `tenancy/schema.ts`, then
+  `bun run db:generate:control` in `apps/api`.
+- `tenancy/tenancy.test.ts` runs two companies with the same ids side by side. Add to it when you add
+  something that is shared between requests.
+
+Locally: `http://localhost:5173` is the first company, `http://<name>.localhost:5173` the others and
+`http://admin.localhost:5173` the super admin site (`bun run create-admin you@example.com "Your Name"` in
+`apps/api` prints the first setup link).
+
+## Who sees whom
+
+A role has modules, a **reach** (own, team, branch, region, everyone) and **permissions**
+(`packages/shared/src/access.ts`). What a person's roles add up to is `user.grants`, kept per module:
+seeing everyone's attendance never widens their view of leads.
+
+- `user.role === "manager"` and `managerOnly` mean the Manager level: the whole company. Someone whose role
+  only reaches a branch is **not** a manager there, so a new manager-only feature is closed to them until you
+  open it on purpose.
+- To open one: `overseesIn(module)` or `requirePermission(key)` on the route, **and** limit the result with
+  `seenIn(user, module)` / `allowedFor(user, permission)` from `lib/scope.ts`. The first says they may do it
+  for somebody; only the second says for whom. `null` means everyone.
+- Something out of reach answers 404, the same as something that does not exist.
+- Nobody manages someone with a stronger role, or gives a role stronger than their own
+  (`modules/users/manage.ts`, `roleWithin`).
+- Someone in a branch no longer sees other branches' loose tasks or Team Work board. Companies without
+  branches are unaffected.
+- Log changes with `logActivity(..., changesIn(old, set))` so the log keeps before and after, and a reason
+  where one is asked for. The database refuses to change or delete log rows.
+- `modules/users/access.test.ts` has two regions, three branches and every template role. Add to it.
+- In a subquery inside a select list, write `outer(users.id)` from `lib/sqlx.ts`, never `users.id`. Drizzle
+  shortens the latter to `"id"` when the query reads one table, which inside the subquery quietly means
+  another table's id.
+
+## Each company's own setup
+
+A company can rename, require and hide built-in fields, add its own, and set its lists and stages
+(`packages/shared/src/records.ts`, saved in `record_settings`, read with `leadConfig()`). So for leads:
+
+- Never compare with a stage's name. Use its `kind`: `stagesOf(config, "won")`, `closedStages(config)`.
+- Never print a stored value. Use `stageLabel`, `optionLabel` or `showValue`: the key stays, the label changes.
+- Draw forms with `RecordSections` and details with `RecordDetails`; check them with `formProblems`.
+- Say what the company calls them: `useLeadNames()`.
+- A new built-in field goes in `LEAD_BUILT_INS`. Companies that already saved a setup get it hidden.
+- Another kind of record (Cases) joins by adding it to `RECORD_TYPES`, its built-ins and its table in
+  `modules/customize/service.ts`; it needs `stage` and `custom` columns.
+- Five kinds of record have a setup: lead, case, task, project and company (`RECORD_INFO` in
+  `shared/records.ts`). To make something new built in, add it to that kind's `*_BUILT_INS`; `later` means it
+  can't be required, `typed` that people may type an option of their own.
+- Screens take names, labels and options from `useSetup`, `useNames` and `useOption`, never from a constant.
+- A company made along the way (a lead, an import) starts in `newCompanyStatus()`.
+
+## Recovery cases
+
+Module `cases`, off for the first company. API in `modules/cases`, screens in `features/cases`, setup in
+`records.ts` (the `case` record type: fields, stages, lists), so everything on the Customise page works for
+cases as it does for leads.
+
+- **Who sees a case** is only in `cases/policy.ts`: people it is given to (the case, or an open visit or
+  follow-up on it) and those whose role reaches its branch or people. Others get 404. Use `visibleCase`,
+  `caseFor` (with a permission) or `mayWork`; never query a case by id alone.
+- **Borrower details stay on the case.** Notifications, the activity log and titles use `C-000012` only. The
+  account number is masked in lists and for people without `cases.manage`.
+- **Location is read only when someone taps a button** (`lib/location.ts`). Being far away, weak GPS, no
+  location or odd hours ask for a reason (409 with `concerns`) and never block. The blocks are a pause on the
+  borrower and, if set, the notice rule.
+- **Anyone working on a case may add a visit of their own** (`scheduleVisit`); sending someone else needs
+  `cases.manage`. The case's manager is told.
+- **Visit photos** come from the camera only, while the visit is under way, by the person making it. Once
+  submitted they cannot be added to or removed. A visit rule can ask for one; without it a reason is given.
+- **No money passes through.** Promises and reported payments are notes; someone else verifies them.
+- A visit's result carries a `clientId`, so sending it twice counts once. The form is kept in the browser
+  until the server has it.
+- `case_events` is append-only, like the activity log. Corrections log what was there before.
+- **Files** on leads and cases go through `/api/files`: uploaded first, tied to the record on save
+  (`tieFiles`), opened only by people who see the record, cleared after a day if never used. Nothing in the
+  database ties a file to its record, so whatever deletes a record calls `dropFilesOf`, and deleting a File
+  field calls `dropFilesOfFields`. The hourly `clearOrphanedFiles` is only the net under those.
+- **Punching with a selfie or location** (`attendance/evidence.ts`) is a setting. The plain punch routes
+  refuse when it is on.
+- For an action that needs a reason or a day, describe it as an `Ask` (`components/ui/ask.tsx`).
+
+## Tasks
+
+- `modules/tasks/rules.ts` decides who may do what. A task is *controlled* when it is linked to a case, or when
+  the company switched strict task rules on (`task_settings`, Customise → Company). On a controlled task only
+  a manager, its creator, someone who manages the case, or a role with `tasks.manage` that reaches its people
+  may reassign, move, cancel or reopen it, with a reason. Cancelled and Unsuccessful always need a reason.
+- A task belongs to a project or to a case, never both. An open task opens its case to whoever has it
+  (`givenTo` in `cases/policy.ts`), so giving one to someone else takes `cases.manage`.
+- Notifications name a task on a case by the case's number only. They show on lock screens.
+- Companies name their own task and project statuses, so code never compares a status. What it means is kept
+  beside it in `closed_as` (`won`, `lost`, `stopped`, or null while open): `openTasks` in SQL, `isFinished()`
+  elsewhere. Write both together with `closedAs(config, status)`; `syncClosed` puts them right after a setup
+  change or an import.
+- On the web, `useSetStatus`, `useSetDates` and `useUpdateTask` ask for the reason themselves.
+
+## Starting, supporting and deleting a company
+
+- Ready-made setups are in `shared/templates.ts`; `tenancy/templates.ts` puts them in a new database and must
+  stay safe to repeat.
+- Support access (`tenancy/support.ts`): a manager there allows it for some hours; a super admin then gets a
+  one-time pass and a session with `sessions.support` set. `auth/middleware.ts` refuses every change and
+  download on such a session. A GET that writes or exports must be covered there.
+- Deleting (`tenancy/deletion.ts`): pause, type the name, then a week in which it can be kept. The hourly
+  purge drops the database and the files. An active company never has a `delete_after`: whatever makes one
+  active must refuse or clear it, and the purge takes a mark off a company that was paused after it was given. Backups keep their own retention (`deploy/backup.sh`).
+- Plans and billing (`platform/billing.ts`): written down by hand, no payment gateway. The paid-until day is
+  the furthest day any payment covers. `billingTick` runs hourly: reminders to the company's managers a week
+  before and when it ends, and a pause `GRACE_DAYS` later for companies with auto-pause; a payment lifts only
+  that automatic pause.
+- Help requests and announcements live in the control database (`platform/help.ts`,
+  `platform/announcements.ts`); the company side is `modules/help/routes.ts`.
+- A company's data as a zip (`platform/companies.ts`): its managers any time; a super admin only while it is
+  paused. A support visit never allows it: managers are told support can download nothing. Columns named like
+  password, token, secret or hash are left out. It is written as it is downloaded (`lib/xlsx-stream.ts`, a
+  cursor for each table, each file straight from disk), so never build it in memory: the service has 300 MB.
+  That work runs after the request's code has returned, so it cannot use `db` or `currentTenant()`.
+- Development only: `DEV_ADMIN_CODE` is a super admin code that always works. `env.ts` refuses it in production.
+
+## Dashboards and reports
+
+- **Widgets** are listed in `packages/shared/src/dashboard.ts` with the module, permission and level each
+  needs. To add one: an entry there, then a source in `modules/dashboard/numbers.ts` (a number) or a component
+  in `PANELS` in `dashboard-page.tsx` (a panel). Tests fail if either half is missing.
+- **Layouts** are in `dashboard_layouts`, one per role (managers) or person. Someone sees their own, else their
+  strongest role's, else `defaultLayout(access)`. Always read one through `cleanLayout`: a layout never gives
+  access, and the server filters the keys it is asked for again.
+- **Reports** (`packages/shared/src/reports.ts`, `modules/reports/service.ts`) return columns and rows; the
+  page, the Excel file and the CSV are drawn from the same result. Downloads need `reports.export`, are cut to
+  what that permission reaches, and are logged.
+- **Filters** (branch, region, person, team, lender, priority) are shared by both in `modules/reports/filters.ts`
+  and only ever narrow.
+- **Imports** check first and save on a second request, through the same code as the form (`createCase`), so a
+  row can do nothing its sender could not do by hand.
+- `transaction()` joins one that is already running; an inner failure you catch undoes only itself.
+- `src/test/ratnam.test.ts` is the client's acceptance checklist, run in a company of its own.
+
+## How the app looks
+
+- `styles/globals.css` holds the standard colours. A person's own background, text, button colour and font
+  come from fixed lists in `packages/shared/src/appearance.ts` and replace those variables, so use the
+  variables (`bg-panel`, `text-soft`, `bg-primary`...) and never a colour of your own.
+- To add a choice, add it to a list there, in light and dark. The test refuses one that is hard to read:
+  every text colour, the palest included, must reach 4.5:1 on every surface.
+- A theme (`THEMES`, same file) is a ready-made set of those choices. With `sidebar: true` (the standard
+  look has it, with the moving gradient) a background from `lib/backgrounds.ts` goes behind the sidebar;
+  without, the sidebar takes the page's own colours. Mark a background `deep` only if white text reads
+  straight on it: then the whole sidebar is dark. `backgrounds.test.ts` checks every solid colour in
+  light and in dark.
+- It is saved in `users.appearance` (null: standard). `index.html` draws it before anything loads.
+- The sidebar button switches light and dark only; the rest is on the Appearance page.
+- No hairlines: the line colours are transparent. Set things apart by surface, fill or space.
+
 ## Ground rules
 
 - **Git:** work on a branch and open a pull request into `main` (see `CONTRIBUTING.md`). Merging to

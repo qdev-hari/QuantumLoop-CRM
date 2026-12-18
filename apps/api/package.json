@@ -8,7 +8,9 @@
     "test": "bun test --preload ./src/test/setup.ts",
     "typecheck": "tsc -p tsconfig.json",
     "db:generate": "drizzle-kit generate",
+    "db:generate:control": "drizzle-kit generate --config drizzle.control.config.ts",
     "db:migrate": "bun src/cli.ts migrate",
+    "create-admin": "bun src/cli.ts create-admin",
     "import": "bun scripts/import-sqlite.ts",
     "build": "bun build src/cli.ts --compile --target=bun-linux-x64 --outfile ../../dist/crm"
   },
@@ -19,10 +21,13 @@
     "exceljs": "^4.4.0",
     "hono": "^4.9.0",
     "postgres": "^3.4.7",
+    "yazl": "3.3.1",
     "zod": "^4.0.0"
   },
   "devDependencies": {
     "@types/bun": "latest",
-    "drizzle-kit": "^0.31.0"
+    "@types/yazl": "^3.3.1",
+    "drizzle-kit": "^0.31.0",
+    "jszip": "3.10.2"
   }
 }

@@ -1,7 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { api, call } from "@/lib/api";
 
-export type CompanyFilters = { status?: string; q?: string };
+export type CompanyFilters = { status?: string; q?: string; where?: Record<string, string> };
 const PAGE_SIZE = 50;
 
 const fetchCompanyPage = (f: CompanyFilters, page: number) =>
@@ -10,6 +10,7 @@ const fetchCompanyPage = (f: CompanyFilters, page: number) =>
       query: {
         ...(f.status ? { status: f.status } : {}),
         ...(f.q ? { q: f.q } : {}),
+        ...(f.where ? { where: JSON.stringify(f.where) } : {}),
         page: String(page),
         pageSize: String(PAGE_SIZE),
       },
@@ -50,9 +51,3 @@ export const directoryQuery = queryOptions({
   queryFn: fetchDirectory,
   staleTime: 5 * 60_000,
 });
-
-export const STATUS_TONES: Record<string, "accent" | "success" | "neutral"> = {
-  Prospect: "accent",
-  Customer: "success",
-  Inactive: "neutral",
-};

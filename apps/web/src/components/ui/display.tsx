@@ -1,5 +1,7 @@
+import type { RecordType } from "@crm/shared/records";
 import { initials } from "@crm/shared/time";
 import { avatarUrl, usePerson } from "@/lib/people";
+import { useStage } from "@/lib/setup";
 import { cn, tagTone, toneOf } from "@/lib/utils";
 
 export function Panel({
@@ -73,27 +75,22 @@ export function Badge({
   );
 }
 
-/** Stage colours follow the Flask stage palette (static/style.css L1644-1655). */
-export const STAGE_TONES: Record<string, Tone> = {
-  New: "neutral",
-  Attempted: "neutral",
-  Contacted: "blue",
-  "Follow Up": "warning",
-  Interested: "danger",
-  Qualified: "danger",
-  "Proposal Sent": "violet",
-  Negotiation: "orange",
-  Won: "success",
-  Lost: "neutral",
-};
-
-export function StageBadge({ stage, className }: { stage: string; className?: string }) {
+export function StageBadge({
+  stage,
+  type,
+  className,
+}: {
+  stage: string;
+  type?: RecordType;
+  className?: string;
+}) {
+  const def = useStage(stage, type);
   return (
     <Badge
-      tone={STAGE_TONES[stage] ?? "neutral"}
-      className={cn(stage === "Lost" && "line-through decoration-1", className)}
+      tone={def?.tone ?? "neutral"}
+      className={cn(def?.kind === "lost" && "line-through decoration-1", className)}
     >
-      {stage}
+      {def?.label ?? stage}
     </Badge>
   );
 }
@@ -228,7 +225,7 @@ export function Facts({
   items,
   className,
 }: {
-  items: Array<[React.ReactNode, React.ReactNode]>;
+  items: ReadonlyArray<readonly [React.ReactNode, React.ReactNode]>;
   className?: string;
 }) {
   return (
@@ -247,5 +244,22 @@ export function Facts({
         </div>
       ))}
     </dl>
+  );
+}
+
+/** A company's two letters in a tile, where a person would have a picture. */
+export function CompanyInitials({ name, large }: { name: string; large?: boolean }) {
+  const words = name.split(/\s+/).filter(Boolean);
+  const text = ((words[0]?.[0] ?? "") + (words[1]?.[0] ?? "")).toUpperCase() || "?";
+  return (
+    <span
+      className={cn(
+        "grid shrink-0 place-items-center rounded-lg bg-accent-soft font-bold text-accent",
+        large ? "size-12 text-[15px]" : "size-9 text-[12.5px]",
+      )}
+      aria-hidden
+    >
+      {text}
+    </span>
   );
 }

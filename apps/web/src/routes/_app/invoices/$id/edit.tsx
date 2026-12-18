@@ -15,5 +15,5 @@ function EditInvoiceRoute() {
   const id = Number(Route.useParams().id);
   const { data } = useSuspenseQuery(invoiceQuery(id));
   const [initial] = useState(() => editInvoiceState(data));
-  return <InvoiceForm key={id} initial={initial} invoiceId={id} />;
+  return <InvoiceForm key={id} initial={initial} homeState={data.homeState} invoiceId={id} />;
 }

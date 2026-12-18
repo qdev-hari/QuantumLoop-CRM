@@ -3,7 +3,8 @@
 // Produces release/<stamp>/ containing:
 //   crm            the API compiled to one Linux x64 executable (serves /api, /api/live and the web app)
 //   public/        the built web app (static files)
-//   migrations/    SQL migrations, applied by `./crm migrate`
+//   migrations/    SQL migrations for each company's database, applied by `./crm migrate`
+//   control-migrations/   the same for the list of companies and super admins
 //   python/        the PDF and photo helpers (ReportLab/Pillow), used only on demand
 //   deploy/        systemd unit, Nginx site, deploy and backup scripts, env template
 // Copy the folder to the server and run deploy/deploy.sh (see deploy/README.md).
@@ -42,6 +43,7 @@ await $`bun build ${join(root, "apps/api/src/cli.ts")} --compile --minify --sour
 
 console.log("3/4 migrations and Python helpers");
 copyDir(join(root, "apps/api/src/db/migrations"), join(out, "migrations"));
+copyDir(join(root, "apps/api/src/db/control-migrations"), join(out, "control-migrations"));
 copyDir(join(root, "python"), join(out, "python"), (n) => n === "__pycache__" || n === "static");
 
 console.log("4/4 deploy files");

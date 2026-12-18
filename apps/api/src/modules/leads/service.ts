@@ -1,27 +1,31 @@
 // Lead business logic (SPEC 5, app.py L1356-2296).
+import { seesOthers } from "@crm/shared/access";
 import {
-  BUDGET_RANGES,
-  DECISION_MAKER_OPTIONS,
-  GOOGLE_PRESENCE,
-  INTEREST_LEVELS,
-  LOST_REASONS,
-  matchOption,
-  PRIORITIES,
-  SERVICES,
-  SOCIAL_PRESENCE,
-  STAGES,
-  WEBSITE_QUALITY,
-  WEBSITE_STATUS,
-} from "@crm/shared/enums";
+  type CustomValues,
+  cleanValue,
+  customFields,
+  findField,
+  findStage,
+  firstStage,
+  missingFields,
+  moveProblem,
+  offered,
+  optionLabel,
+  type RecordConfig,
+  showValue,
+  stageLabel,
+} from "@crm/shared/records";
 import { isIsoDate } from "@crm/shared/time";
-import { and, desc, eq, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { db, type Tx } from "../../db/client";
-import { companies, contacts, leads } from "../../db/schema";
-import { logActivity, logLeadEvent } from "../../lib/audit";
+import { companies, contacts, leads, users } from "../../db/schema";
+import { changesIn, logActivity, logLeadEvent } from "../../lib/audit";
 import type { CurrentUser } from "../../lib/context";
 import { badRequest, found, notFound } from "../../lib/errors";
 import { sameText } from "../../lib/sqlx";
 import { transaction } from "../../lib/tx";
+import { cleanBuiltIn, cleanCustom, leadConfig, newCompanyStatus } from "../customize/service";
+import { dropFilesOf, tieFiles } from "../files/service";
 import { visibleLeads } from "./policy";
 
 export async function getVisibleLead(tx: Tx, user: CurrentUser, id: number) {
@@ -36,17 +40,29 @@ export async function getVisibleLead(tx: Tx, user: CurrentUser, id: number) {
   return row;
 }
 
-/** Accept a listed option or blank; keep an old unlisted value only if it is unchanged (SPEC 1.3). */
-export function option(
-  list: readonly string[],
-  value: string,
+/** Who is asking, for the rules about moving a lead between stages. */
+export const mover = (user: CurrentUser) => ({
+  manager: user.role === "manager",
+  oversees: seesOthers(user.grants, "leads"),
+});
+
+/** A stage that closes the lead as lost needs a reason, as long as the company has reasons to give. */
+export function lostReasonFor(
+  config: RecordConfig,
+  stage: string,
+  reason: string,
   existing: string | null | undefined,
-  label: string,
 ) {
-  if (!value) return "";
-  if (list.includes(value)) return value;
-  if (existing && value === existing) return value;
-  throw badRequest(`Choose a valid ${label}.`, { [label]: `Choose a valid ${label}.` });
+  const target = findStage(config, stage);
+  const reasons = offered(config.lists.lostReasons, existing);
+  if (target?.kind !== "lost" || !reasons.length) return "";
+  if (!reason)
+    throw badRequest(`Please choose a reason before setting this lead to ${target.label}.`, {
+      lostReason: "Choose a reason.",
+    });
+  if (!reasons.some((r) => r.value === reason))
+    throw badRequest("Choose a valid lost reason.", { lostReason: "Choose a valid lost reason." });
+  return reason;
 }
 
 export type LeadFields = {
@@ -71,35 +87,36 @@ export type LeadFields = {
   qualificationNotes: string;
   requirementNotes: string;
   internalNotes: string;
+  /** Fields the company added. Left out: they stay as they are. */
+  custom?: Record<string, unknown>;
 };
 
-/** Validate the editable lead fields shared by Add lead and the edit dialog. */
-export function cleanLeadFields(f: LeadFields, existing?: Partial<typeof leads.$inferSelect>) {
+/** Validate the editable lead fields shared by Add lead and the edit dialog, as this company set them up. */
+export async function cleanLeadFields(
+  tx: Tx,
+  config: RecordConfig,
+  f: LeadFields,
+  existing?: typeof leads.$inferSelect,
+  me?: Pick<CurrentUser, "id">,
+) {
   if (f.followUpDate && !isIsoDate(f.followUpDate)) throw badRequest("Enter a valid follow-up date.");
-  const services = f.servicesRequired.filter((s) => (SERVICES as readonly string[]).includes(s));
-  return {
-    tags: f.tags,
-    followUpDate: f.followUpDate || null,
-    industry: f.industry,
-    designation: f.designation,
-    alternatePhone: f.alternatePhone,
-    websiteStatus: option(WEBSITE_STATUS, f.websiteStatus, existing?.websiteStatus, "website status"),
-    websiteUrl: f.websiteUrl,
-    websiteQuality: option(WEBSITE_QUALITY, f.websiteQuality, existing?.websiteQuality, "website quality"),
-    googlePresence: option(GOOGLE_PRESENCE, f.googlePresence, existing?.googlePresence, "Google presence"),
-    socialPresence: option(SOCIAL_PRESENCE, f.socialPresence, existing?.socialPresence, "social presence"),
-    servicesRequired: services,
-    otherServiceDescription: services.includes("Other") ? f.otherServiceDescription : "",
-    decisionMaker: option(DECISION_MAKER_OPTIONS, f.decisionMaker, existing?.decisionMaker, "decision maker"),
-    interestLevel: option(INTEREST_LEVELS, f.interestLevel, existing?.interestLevel, "interest level"),
-    priority: option(PRIORITIES, f.priority, existing?.priority, "priority"),
-    budgetRange: option(BUDGET_RANGES, f.budgetRange, existing?.budgetRange, "budget range"),
-    estimatedProjectValue: f.estimatedProjectValue,
-    expectedTimeline: f.expectedTimeline,
-    qualificationNotes: f.qualificationNotes,
-    requirementNotes: f.requirementNotes,
-    internalNotes: f.internalNotes,
-  };
+  const { custom, ...builtIns } = f;
+  const set = cleanBuiltIn("lead", config, builtIns, existing) as Omit<LeadFields, "custom">;
+  const customValues = await cleanCustom(tx, config, custom, existing?.custom, me && { me, type: "lead" });
+  return { ...set, followUpDate: set.followUpDate || null, custom: customValues };
+}
+
+/** Refuse a save that leaves a required field empty. `skip`: already known from the company or contact. */
+function assertRequired(
+  config: RecordConfig,
+  values: Record<string, unknown> & { custom: CustomValues },
+  adding: boolean,
+  skip: string[] = [],
+) {
+  const missing = missingFields("lead", config, (k) => values[k] ?? values.custom[k], adding);
+  for (const k of skip) delete missing[k];
+  const first = Object.values(missing)[0];
+  if (first) throw badRequest(first, missing);
 }
 
 // ---------- Add lead (SPEC 5.3) ----------
@@ -120,10 +137,23 @@ export async function addLead(user: CurrentUser, input: AddLeadInput) {
     throw badRequest("Company name is required.", { companyName: "Company name is required." });
   if (!input.contactId && !input.contactName)
     throw badRequest("Contact name is required.", { contactName: "Contact name is required." });
-  const fields = cleanLeadFields(input);
 
   return transaction(async (tx) => {
     const now = new Date();
+    const config = await leadConfig(tx);
+    const { companyId: _c, companyName: _n, contactId: _i, contactName: _t, ...rest } = input;
+    const { phone: givenPhone, email: givenEmail, source, gbpLink, ...editable } = rest;
+    const fields = await cleanLeadFields(tx, config, editable, undefined, user);
+    const extra = cleanBuiltIn(
+      "lead",
+      config,
+      { phone: givenPhone, email: givenEmail, source, gbpLink },
+      undefined,
+    ) as { phone: string; email: string; source: string; gbpLink: string };
+    assertRequired(config, { ...fields, ...extra }, true, [
+      ...(input.companyId ? ["industry", "gbpLink"] : []),
+      ...(input.contactId ? ["phone", "email", "designation", "alternatePhone"] : []),
+    ]);
     // 1. Company: chosen, or matched by trimmed case-insensitive name, or created.
     let company: typeof companies.$inferSelect | undefined;
     if (input.companyId) {
@@ -135,17 +165,17 @@ export async function addLead(user: CurrentUser, input: AddLeadInput) {
       )[0];
     }
     if (company) {
-      if (input.gbpLink && !company.gbpLink)
-        await tx.update(companies).set({ gbpLink: input.gbpLink }).where(eq(companies.id, company.id));
+      if (extra.gbpLink && !company.gbpLink)
+        await tx.update(companies).set({ gbpLink: extra.gbpLink }).where(eq(companies.id, company.id));
     } else {
       company = (
         await tx
           .insert(companies)
           .values({
             name: input.companyName,
-            industry: input.industry,
-            gbpLink: input.gbpLink,
-            status: "Prospect",
+            industry: fields.industry,
+            gbpLink: extra.gbpLink,
+            status: await newCompanyStatus(tx),
             accountOwnerId: user.id,
             createdAt: now,
             updatedAt: now,
@@ -157,8 +187,8 @@ export async function addLead(user: CurrentUser, input: AddLeadInput) {
 
     // 2. Contact: chosen, or matched by name / phone / email within the company, or created.
     let contactName = input.contactName;
-    let phone = input.phone;
-    let email = input.email;
+    let phone = extra.phone;
+    let email = extra.email;
     let designation = fields.designation;
     let contactId: number;
     if (input.contactId) {
@@ -260,8 +290,8 @@ export async function addLead(user: CurrentUser, input: AddLeadInput) {
           name: contactName,
           phone,
           email,
-          source: input.source,
-          stage: "New",
+          source: extra.source,
+          stage: firstStage(config),
           ownerId: user.id,
           companyId: company.id,
           contactId,
@@ -270,9 +300,10 @@ export async function addLead(user: CurrentUser, input: AddLeadInput) {
         })
         .returning({ id: leads.id })
     )[0]!;
+    await tieFiles(tx, "lead", lead.id, config, fields.custom);
     await logLeadEvent(tx, user, lead.id, "Lead Created");
     await logActivity(tx, user, "Lead Created", "lead", lead.id, contactName, `Company: ${company.name}`);
-    return { id: lead.id, reused: false, message: `Lead for '${contactName}' added.` };
+    return { id: lead.id, reused: false, message: `${config.names.one} for '${contactName}' added.` };
   });
 }
 
@@ -285,34 +316,66 @@ export async function updateLead(
 ) {
   return transaction(async (tx) => {
     const lead = await getVisibleLead(tx, user, id);
+    const config = await leadConfig(tx);
     const stage = input.stage || lead.stage;
-    if (!(STAGES as readonly string[]).includes(stage)) throw badRequest("Choose a valid stage.");
-    let lostReason = input.lostReason;
-    if (stage === "Lost") {
-      if (!lostReason)
-        throw badRequest("Please choose a Lost reason before setting this lead to Lost.", {
-          lostReason: "Choose a Lost reason.",
-        });
-      lostReason = option(LOST_REASONS, lostReason, lead.lostReason, "lost reason");
-    } else lostReason = "";
-    const fields = cleanLeadFields(input, lead);
+    const problem = moveProblem(config, lead.stage, stage, mover(user));
+    if (problem) throw badRequest(problem, { stage: problem });
+    const lostReason = lostReasonFor(config, stage, input.lostReason, lead.lostReason);
+    const { stage: _s, lostReason: _r, ...editable } = input;
+    const fields = await cleanLeadFields(tx, config, editable, lead, user);
+    assertRequired(config, fields, false);
     await tx
       .update(leads)
       .set({ ...fields, stage, lostReason, updatedAt: new Date() })
       .where(eq(leads.id, id));
+    await tieFiles(tx, "lead", id, config, fields.custom);
     if (stage !== lead.stage) {
-      const detail = `${lead.stage} → ${stage}${stage === "Lost" ? ` (${lostReason})` : ""}`;
+      const why = lostReason ? ` (${optionLabel(config.lists.lostReasons, lostReason)})` : "";
+      const detail = `${stageLabel(config, lead.stage)} → ${stageLabel(config, stage)}${why}`;
       await logLeadEvent(tx, user, id, "Stage Changed", detail);
       await logActivity(tx, user, "Stage Changed", "lead", id, lead.name, detail);
     } else {
       await logLeadEvent(tx, user, id, "Lead Edited");
-      await logActivity(tx, user, "Lead Edited", "lead", id, lead.name);
+      await logActivity(
+        tx,
+        user,
+        "Lead Edited",
+        "lead",
+        id,
+        lead.name,
+        "",
+        leadChanges(config, lead, fields) ?? {},
+      );
     }
-    return { ok: true, message: "Lead updated." };
+    return { ok: true, message: `${config.names.one} updated.` };
   });
 }
 
+/** Before and after, with field names and option labels as the company has them. */
+function leadChanges(
+  config: RecordConfig,
+  old: typeof leads.$inferSelect,
+  set: Awaited<ReturnType<typeof cleanLeadFields>>,
+) {
+  const { custom, ...builtIns } = set;
+  const read = (values: Record<string, unknown>) =>
+    Object.fromEntries(
+      Object.entries(values).map(([k, value]) => {
+        const f = findField(config, k);
+        return [f?.label ?? k, f ? showValue(f, value) : (value ?? "")];
+      }),
+    );
+  const all = customFields(config).map((f) => f.key);
+  const blank = Object.fromEntries(all.map((k) => [k, null]));
+  return changesIn(read({ ...blank, ...old, ...old.custom }), read({ ...blank, ...builtIns, ...custom }));
+}
+
 // ---------- Import (SPEC 5.4) ----------
+
+const camel = (k: string) => k.replace(/_(\w)/g, (_, c: string) => c.toUpperCase());
+const snake = (k: string) => k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+const firstFew = (list: string[]) =>
+  list.slice(0, 5).join("; ") + (list.length > 5 ? `; and ${list.length - 5} more` : "");
 
 const REQUIRED = ["name", "phone", "company_name"] as const;
 
@@ -327,17 +390,59 @@ export async function importLeads(user: CurrentUser, rows: Array<Record<string, 
 
   return transaction(async (tx) => {
     let imported = 0;
+    const config = await leadConfig(tx);
+    const shown = config.fields.filter((f) => !f.hidden);
+    // A file cannot travel in a spreadsheet cell.
+    const own = shown.filter((f) => !f.builtIn && f.type !== "file");
+    // A colleague is written by name or email in a spreadsheet.
+    const people = own.some((f) => f.type === "person")
+      ? await tx
+          .select({ id: users.id, name: users.name, email: users.email })
+          .from(users)
+          .where(isNull(users.deactivatedAt))
+      : [];
+    const incomplete: string[] = [];
+    const unread: string[] = [];
     const skipped: number[] = [];
     const badDates: number[] = [];
     const now = new Date();
     for (const [i, row] of rows.entries()) {
       const line = i + 2; // row 1 is the header
-      const get = (k: string) => (row[k] ?? "").trim();
+      // A column may carry the template's name for it or what the company calls the field.
+      const get = (k: string) => {
+        const f = findField(config, camel(k));
+        if (f?.hidden) return "";
+        return (row[k] ?? (f ? row[f.label.toLowerCase()] : undefined) ?? "").trim();
+      };
+      const listed = (k: string) => {
+        const f = findField(config, camel(k))!;
+        const r = cleanValue(f, get(k));
+        if ("problem" in r) unread.push(`row ${line}: ${f.label}`);
+        return "value" in r ? String(r.value ?? "") : "";
+      };
       const name = get("name");
       const phone = get("phone");
       const companyName = get("company_name");
       if (!name || !phone || !companyName) {
         skipped.push(line);
+        continue;
+      }
+      const custom: CustomValues = {};
+      for (const f of own) {
+        let raw: unknown = (row[f.label.toLowerCase()] ?? row[f.key.toLowerCase()] ?? "").trim();
+        if (f.type === "person" && raw) {
+          const who = String(raw).toLowerCase();
+          const match = people.filter((p) => p.name.toLowerCase() === who || p.email?.toLowerCase() === who);
+          raw = match.length === 1 ? match[0]!.id : "?";
+        }
+        const r = cleanValue(f, raw);
+        if ("problem" in r) unread.push(`row ${line}: ${f.label}`);
+        else if (r.value !== null) custom[f.key] = r.value;
+      }
+      const missing = missingFields("lead", config, (k) => custom[k] ?? get(snake(k)), true);
+      if (Object.keys(missing).length) {
+        const labels = Object.keys(missing).map((k) => findField(config, k)!.label);
+        incomplete.push(`row ${line}: ${labels.join(", ")}`);
         continue;
       }
       let company = (
@@ -350,7 +455,7 @@ export async function importLeads(user: CurrentUser, rows: Array<Record<string, 
             .values({
               name: companyName,
               industry: get("industry"),
-              status: "Prospect",
+              status: await newCompanyStatus(tx),
               accountOwnerId: user.id,
               createdAt: now,
               updatedAt: now,
@@ -395,7 +500,8 @@ export async function importLeads(user: CurrentUser, rows: Array<Record<string, 
             phone,
             email: get("email"),
             source: get("source"),
-            stage: "New",
+            stage: firstStage(config),
+            custom,
             tags: get("tags"),
             followUpDate: followUp,
             ownerId: user.id,
@@ -404,10 +510,10 @@ export async function importLeads(user: CurrentUser, rows: Array<Record<string, 
             industry: get("industry"),
             designation: get("designation"),
             alternatePhone: get("alternate_phone"),
-            decisionMaker: matchOption(DECISION_MAKER_OPTIONS, get("decision_maker")),
-            interestLevel: matchOption(INTEREST_LEVELS, get("interest_level")),
-            priority: matchOption(PRIORITIES, get("priority")),
-            budgetRange: matchOption(BUDGET_RANGES, get("budget_range")),
+            decisionMaker: listed("decision_maker"),
+            interestLevel: listed("interest_level"),
+            priority: listed("priority"),
+            budgetRange: listed("budget_range"),
             estimatedProjectValue: get("estimated_project_value"),
             expectedTimeline: get("expected_timeline"),
             qualificationNotes: get("qualification_notes"),
@@ -423,12 +529,17 @@ export async function importLeads(user: CurrentUser, rows: Array<Record<string, 
     }
     if (!imported)
       throw badRequest(
-        `No leads imported — every row was missing a name, phone, or company_name (rows ${skipped.join(", ")}).`,
+        incomplete.length
+          ? `No leads imported. Required fields are empty (${firstFew(incomplete)}).`
+          : `No leads imported — every row was missing a name, phone, or company_name (rows ${skipped.join(", ")}).`,
       );
     await logActivity(tx, user, "Lead Created", "lead", null, "", `Imported ${imported} lead(s) via CSV`);
     let message = `Imported ${imported} lead(s).`;
     if (skipped.length)
       message += ` Skipped ${skipped.length} row(s) missing name/phone/company_name (row ${skipped.join(", ")}).`;
+    if (incomplete.length)
+      message += ` Skipped ${incomplete.length} row(s) with required fields empty (${firstFew(incomplete)}).`;
+    if (unread.length) message += ` Values that could not be read were left empty (${firstFew(unread)}).`;
     if (badDates.length)
       message += ` Unreadable follow-up dates were left empty (row ${badDates.join(", ")}).`;
     return { imported, skipped, message };
@@ -530,6 +641,7 @@ export async function deleteLeadRow(user: CurrentUser, id: number) {
     const lead = await getVisibleLead(tx, user, id);
     if (lead.ownerId !== user.id && user.role !== "manager")
       throw badRequest("Only the owner or a manager can delete this lead.");
+    await dropFilesOf(tx, "lead", [id]);
     await tx.delete(leads).where(eq(leads.id, id));
     await logActivity(tx, user, "Lead Deleted", "lead", id, lead.name);
     return { ok: true, message: "Lead deleted." };

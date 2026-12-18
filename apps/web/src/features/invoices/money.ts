@@ -1,15 +1,12 @@
 // Invoice maths for the form's live summary. Mirrors apps/api/src/modules/invoices/service.ts
 // (readInvoiceForm + invoiceSummary), which mirror app.py _read_invoice_form and invoice_pdf.py.
+import { isInterState } from "@crm/shared/enums";
 import { inr } from "@/lib/utils";
 
 export const money = (n: number | null | undefined) => inr.format(Number.isFinite(n ?? 0) ? (n ?? 0) : 0);
 
 /** A percentage as the PDF prints it: 9, 18, 2.5 (Python's {:g}). */
 export const pct = (n: number) => `${Number.parseFloat(n.toFixed(3))}%`;
-
-/** Telangana (and no state) is intra-State: CGST + SGST. Any other state is inter-State: IGST. */
-export const isInterState = (state: string) =>
-  state.trim() !== "" && state.trim().toLowerCase() !== "telangana";
 
 /** Python float() of a typed value, or undefined. */
 export function parseNum(v: string | number | null | undefined): number | undefined {
@@ -21,16 +18,22 @@ export function parseNum(v: string | number | null | undefined): number | undefi
 
 type Line = { name: string; qty: string; rate: string; taxPct: string };
 
-/** The figures the server will store and the PDF will print, from the form as typed. */
-export function liveSummary(form: {
-  shipState: string;
-  cgstPct: string;
-  sgstPct: string;
-  igstPct: string;
-  receivedAmount: string;
-  items: Line[];
-}) {
-  const inter = isInterState(form.shipState);
+/**
+ * The figures the server will store and the PDF will print, from the form as typed. `homeState` is the
+ * state the company sells from: shipping to another one is inter-State (IGST), otherwise CGST + SGST.
+ */
+export function liveSummary(
+  form: {
+    shipState: string;
+    cgstPct: string;
+    sgstPct: string;
+    igstPct: string;
+    receivedAmount: string;
+    items: Line[];
+  },
+  homeState: string,
+) {
+  const inter = isInterState(form.shipState, homeState);
   // Blank header rates take the server defaults (`float(value or 9)`).
   const cgstPct = inter ? 0 : (parseNum(form.cgstPct) ?? 9);
   const sgstPct = inter ? 0 : (parseNum(form.sgstPct) ?? 9);
@@ -103,3 +106,16 @@ export const shortCreated = (iso: string) =>
     month: "short",
     year: "numeric",
   }).format(new Date(iso));
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * An invoice's date for a list. It is kept as it was typed (and printed that way); the usual
+ * `DD/MM/YYYY h:mm AM` becomes `19 Oct 2026`, and anything else is shown as it is.
+ */
+export function listDate(typed: string | null | undefined) {
+  const m = /^\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b/.exec(typed ?? "");
+  const month = m ? MONTHS[Number(m[2]) - 1] : undefined;
+  if (!m || !month || Number(m[1]) < 1 || Number(m[1]) > 31) return typed ?? "";
+  return `${Number(m[1])} ${month} ${m[3]}`;
+}

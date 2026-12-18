@@ -1,20 +1,38 @@
 // Tasks API (app.py L4797-5685, SPEC 12). Every route answers 404 for a task the user cannot see.
+import { TASK_FILE_MAX_BYTES, TASK_FILE_MAX_PER_TASK } from "@crm/shared/enums";
 import {
-  TASK_FILE_MAX_BYTES,
-  TASK_FILE_MAX_PER_TASK,
-  TASK_PRIORITIES,
-  TASK_STATUSES,
-} from "@crm/shared/enums";
-import { durationLabel, isIsoDate, isTime, istToDate, parseDuration, todayIst } from "@crm/shared/time";
+  type CustomValues,
+  caseNumber,
+  cleanValue,
+  closedAs,
+  findField,
+  findStage,
+  firstStage,
+  isBlank,
+  missingFields,
+  optionLabel,
+  type RecordConfig,
+  showValue,
+} from "@crm/shared/records";
+import {
+  durationLabel,
+  isIsoDate,
+  isTime,
+  istToDate,
+  longDate,
+  parseDuration,
+  todayIst,
+} from "@crm/shared/time";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { db } from "../../db/client";
+import { db, type Tx } from "../../db/client";
 import {
+  borrowers,
+  cases,
   companies,
   projects,
   users,
-  workTaskAssignees,
   workTaskEvents,
   workTaskFiles,
   workTaskLinks,
@@ -23,13 +41,17 @@ import {
   workTaskTime,
 } from "../../db/schema";
 import { logActivity, logTaskEvent } from "../../lib/audit";
-import { router } from "../../lib/context";
+import { type CurrentUser, router } from "../../lib/context";
 import { AppError, badRequest, forbidden, notFound } from "../../lib/errors";
 import { istDate } from "../../lib/sqlx";
 import { storage } from "../../lib/storage";
 import { transaction } from "../../lib/tx";
 import { idParam, optId, v } from "../../lib/validate";
-import { markRead, notifyTaskAssigned, notifyTaskComment } from "../notifications/service";
+import { assertAssignable, caseFor, mayWork, visibleCase, visibleCases } from "../cases/policy";
+import { assertOpen } from "../cases/service";
+import { caseConfig, cleanCustom, taskConfig } from "../customize/service";
+import { dropFilesOf, tieFiles } from "../files/service";
+import { markRead, notifyTaskComment } from "../notifications/service";
 import { visibleProjects } from "../projects/policy";
 import { fileKey, fileTaskFiles, folderForTask, freeStoredName, removeTaskFiles } from "./files";
 import {
@@ -48,6 +70,7 @@ import {
   wallStamp,
 } from "./logic";
 import { canDeleteTask, visibleTasks } from "./policy";
+import { assigneesOf, moveDates, needManage, needPart, noteTask, setAssignees, taskRules } from "./rules";
 import {
   finishedSecondsByTask,
   getVisibleTask,
@@ -60,8 +83,14 @@ import {
   taskItems,
 } from "./service";
 
-const STATUSES = TASK_STATUSES as readonly string[];
-const PRIORITIES = TASK_PRIORITIES as readonly string[];
+/** A priority the company offers, or the one the task has. Hidden: it keeps what it had. */
+function cleanPriority(config: RecordConfig, raw: string | null | undefined, had: string | null) {
+  const f = findField(config, "priority");
+  if (!f || f.hidden) return had;
+  const r = cleanValue(f, raw ?? null, had);
+  if ("problem" in r) throw badRequest("Choose a valid status and priority.", { priority: r.problem });
+  return r.value as string | null;
+}
 const nullableText = z.string().nullable().optional();
 
 const createSchema = z.object({
@@ -70,7 +99,18 @@ const createSchema = z.object({
   dueDate: z.string().nullish(),
   parentId: optId,
   projectId: optId,
+  caseId: optId,
+  custom: z.record(z.string(), z.unknown()).optional(),
+  priority: z.string().nullish(),
+  description: z.string().nullish(),
+  assigneeIds: z.array(z.coerce.number().int()).max(500).default([]),
 });
+/** Why, where the rules ask for it (rules.ts). */
+const reasonField = z
+  .string()
+  .max(1000)
+  .default("")
+  .transform((s) => s.trim().slice(0, 500));
 
 const patchSchema = z.object({
   title: z.string().optional(),
@@ -86,9 +126,13 @@ const patchSchema = z.object({
   assigneeIds: z.array(z.coerce.number().int()).max(500).optional(),
   tags: z.union([z.string(), z.array(z.string())]).optional(),
   projectId: z.union([z.number().int(), z.string()]).nullable().optional(),
+  caseId: z.number().int().positive().nullable().optional(),
+  custom: z.record(z.string(), z.unknown()).optional(),
+  reason: reasonField,
 });
 
 const datesSchema = z.object({
+  reason: reasonField,
   startAt: z.string().nullish(),
   endAt: z.string().nullish(),
   startDate: z.string().nullish(),
@@ -122,9 +166,52 @@ async function isVisibleProject(
   return rows.length > 0;
 }
 
+/** One line for each of the company's own fields that changed. */
+async function logCustom(
+  tx: Tx,
+  config: RecordConfig,
+  old: CustomValues,
+  now: CustomValues,
+  log: (text: string) => Promise<void>,
+) {
+  for (const f of config.fields) {
+    if (f.builtIn || JSON.stringify(old[f.key] ?? null) === JSON.stringify(now[f.key] ?? null)) continue;
+    const value = now[f.key] ?? null;
+    const name =
+      f.type === "person" && value
+        ? (
+            await tx
+              .select({ name: users.name })
+              .from(users)
+              .where(eq(users.id, Number(value)))
+          )[0]?.name
+        : undefined;
+    const shown = showValue(f, value, () => name);
+    await log(shown ? `set ${f.label} to ${shown.slice(0, 200)}` : `cleared ${f.label}`);
+  }
+}
+
+/** A case this person works on, that is still open. */
+async function linkable(tx: Tx, me: CurrentUser, caseId: number) {
+  const row = await visibleCase(tx, me, caseId);
+  if (!me.modules.includes("cases") || !(await mayWork(tx, me, caseId)))
+    throw badRequest("Choose a case you work on.");
+  assertOpen(await caseConfig(tx), row);
+}
+
 function contentDisposition(kind: "inline" | "attachment", name: string) {
   const ascii = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
   return `${kind}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+}
+
+async function caseName(me: CurrentUser, caseId: number) {
+  if (!me.modules.includes("cases")) return null;
+  const [row] = await db
+    .select({ id: cases.id, borrowerName: borrowers.name })
+    .from(cases)
+    .innerJoin(borrowers, eq(borrowers.id, cases.borrowerId))
+    .where(and(eq(cases.id, caseId), visibleCases(me)));
+  return row ?? null;
 }
 
 const MAX_UPLOAD = 32 * 1024 * 1024;
@@ -293,20 +380,40 @@ export const tasksRoutes = router()
     const user = c.get("user");
     const body = c.req.valid("json");
     const title = (body.title ?? "").trim();
-    const status = body.status || "To Do";
     const id = await transaction(async (tx) => {
+      const config = await taskConfig(tx);
+      const status = body.status || firstStage(config);
+      const ends = closedAs(config, status);
       let projectId = body.projectId;
       const parentId = body.parentId;
+      let caseId = body.caseId ?? null;
       if (parentId) {
         const parent = await getVisibleTask(tx, user, parentId);
         if (parent.parentId) throw badRequest("A subtask cannot have subtasks of its own.");
+        needPart(await taskRules(tx, user, parent));
         projectId = parent.projectId; // a subtask always belongs to its parent's project
+        caseId = parent.caseId; // and is about the same case
       } else if (projectId && !(await isVisibleProject(user, projectId))) {
         throw badRequest("Choose a project you can see.");
       }
-      if (!title || title.length > 200 || !STATUSES.includes(status))
+      if (caseId && !parentId) {
+        if (projectId) throw badRequest("Link a task to a project or to a case, not both.");
+        await linkable(tx, user, caseId);
+      }
+      const priority = cleanPriority(config, body.priority, null);
+      if (!title || title.length > 200 || !findStage(config, status))
         throw badRequest("Enter a task name of up to 200 characters.");
+      // Giving up or cancelling needs a reason, so nothing starts there.
+      if (ends && ends !== "won") throw badRequest("Choose another status to start with.");
       const dueDate = day(body.dueDate, "Enter a valid due date.");
+      const description = body.description?.trim().slice(0, 20000) || null;
+      const custom = await cleanCustom(tx, config, body.custom, {}, { me: user, type: "task" });
+      if (!parentId) {
+        const known: Record<string, unknown> = { priority, dueDate, description };
+        const missing = missingFields("task", config, (k) => known[k] ?? custom[k], true);
+        const first = Object.values(missing)[0];
+        if (first) throw badRequest(first, missing);
+      }
       const [row] = await tx
         .insert(workTasks)
         .values({
@@ -315,15 +422,31 @@ export const tasksRoutes = router()
           title,
           status,
           dueDate,
+          caseId,
+          priority,
+          description,
+          custom,
+          closedAs: ends,
           createdBy: user.id,
-          completedAt: status === "Complete" ? new Date() : null,
+          completedAt: ends ? new Date() : null,
         })
-        .returning({ id: workTasks.id });
+        .returning();
       const newId = row!.id;
       await noteOnProject(tx, user, projectId ?? null, "Task added", title);
+      await tieFiles(tx, "task", newId, config, custom);
       await logTaskEvent(tx, user, newId, "created this task");
       if (parentId) await logTaskEvent(tx, user, parentId, `added subtask ${title}`);
-      await logActivity(tx, user, "Created task", "task", newId, title);
+      await logActivity(
+        tx,
+        user,
+        "Created task",
+        "task",
+        newId,
+        caseId ? `Task on ${caseNumber(caseId)}` : title,
+      );
+      if (caseId) await noteTask(tx, user, row!, "Task Added", dueDate ? `due ${longDate(dueDate)}` : "");
+      if (body.assigneeIds.length)
+        await setAssignees(tx, user, row!, body.assigneeIds, await taskRules(tx, user, row!), "");
       publishTaskChange(newId, parentId);
       return newId;
     });
@@ -441,6 +564,9 @@ export const tasksRoutes = router()
     const user = c.get("user");
     const { id } = c.req.valid("param");
     const row = await getVisibleTask(db, user, id);
+    const rules = await taskRules(db, user, row);
+    // The borrower's name is only for people the case itself is open to.
+    const about = row.caseId ? await caseName(user, row.caseId) : null;
     const [items, subtasks, parentRow, events, files, links, time, mine] = await Promise.all([
       taskItems(eq(workTasks.id, id)),
       taskItems(eq(workTasks.parentId, id)),
@@ -550,6 +676,8 @@ export const tasksRoutes = router()
         elsewhere: mine && mine.taskId !== id ? mine : null,
       },
       canDelete: canDeleteTask(user, row),
+      about,
+      rules,
       today: todayIst(),
     });
   })
@@ -560,13 +688,18 @@ export const tasksRoutes = router()
     const body = c.req.valid("json");
     const refile = await transaction(async (tx) => {
       const task = await getVisibleTask(tx, user, id);
+      const rules = await taskRules(tx, user, task);
+      needPart(rules);
+      const { reason } = body;
       // C12: only the fields sent change; the rest keep their saved values.
       const title = body.title !== undefined ? body.title.trim() : task.title;
       if (!title || title.length > 200) throw badRequest("Enter a task name of up to 200 characters.");
+      const config = await taskConfig(tx);
       const status = body.status ?? task.status;
-      const priority = body.priority !== undefined ? body.priority?.trim() || null : task.priority;
-      if (!STATUSES.includes(status) || (priority && !PRIORITIES.includes(priority)))
+      if (status !== task.status && !findStage(config, status))
         throw badRequest("Choose a valid status and priority.");
+      const priority =
+        body.priority !== undefined ? cleanPriority(config, body.priority, task.priority) : task.priority;
       const dateError = "Enter a valid start date and due date.";
       const start = body.startDate !== undefined ? day(body.startDate, dateError) : task.startDate;
       const due = body.dueDate !== undefined ? day(body.dueDate, dateError) : task.dueDate;
@@ -592,10 +725,39 @@ export const tasksRoutes = router()
           : (task.description ?? "");
 
       const log = (text: string) => logTaskEvent(tx, user, id, text);
+      const custom = await cleanCustom(tx, config, body.custom, task.custom, { me: user, type: "task" });
+      // Only what this save empties: an old task without a field that became required can still be edited.
+      const now: Record<string, unknown> = { priority, dueDate: due, description };
+      const was: Record<string, unknown> = { ...task.custom, ...task };
+      const missing = missingFields(
+        "task",
+        config,
+        (k) => {
+          const value = k in now ? now[k] : custom[k];
+          return isBlank(value) && isBlank(was[k]) ? "-" : value;
+        },
+        false,
+      );
+      if (!task.parentId && Object.keys(missing).length)
+        throw badRequest(Object.values(missing)[0]!, missing);
+      await logCustom(tx, config, task.custom, custom, log);
+      if (priority !== task.priority) needManage(rules, "change its priority");
+      const moved = await moveDates(
+        tx,
+        user,
+        task,
+        { startDate: start, startTime, dueDate: due, dueTime },
+        rules,
+        reason,
+      );
       if (title !== task.title) await log(`renamed this task to ${title}`);
       if (description !== (task.description ?? "")) await log("updated the description");
       if (priority !== task.priority)
-        await log(priority ? `set priority to ${priority}` : "cleared the priority");
+        await log(
+          priority
+            ? `set priority to ${optionLabel(findField(config, "priority")?.options ?? [], priority)}`
+            : "cleared the priority",
+        );
       if (start !== task.startDate)
         await log(start ? `set start date to ${start}` : "cleared the start date");
       if (due !== task.dueDate) await log(due ? `set due date to ${due}` : "cleared the due date");
@@ -614,30 +776,32 @@ export const tasksRoutes = router()
       )
         await log(`set the time to ${scheduleLabel(start, startTime, due, dueTime)}`);
 
-      if (body.assigneeIds !== undefined) {
-        const names = new Map(
-          (await tx.select({ id: users.id, name: users.name }).from(users)).map((u) => [u.id, u.name]),
-        );
-        const wanted = new Set(body.assigneeIds.filter((uid) => names.has(uid)));
-        const current = new Set(
-          (
-            await tx
-              .select({ userId: workTaskAssignees.userId })
-              .from(workTaskAssignees)
-              .where(eq(workTaskAssignees.taskId, id))
-          ).map((r) => r.userId),
-        );
-        for (const uid of [...wanted].filter((x) => !current.has(x)).sort((a, b) => a - b)) {
-          await tx.insert(workTaskAssignees).values({ taskId: id, userId: uid });
-          await log(`assigned this task to ${names.get(uid)}`);
-          await notifyTaskAssigned(tx, user, uid, id, title);
+      if (body.assigneeIds !== undefined)
+        await setAssignees(tx, user, { ...task, title, dueDate: due }, body.assigneeIds, rules, reason);
+
+      let caseId = task.caseId;
+      if (body.caseId !== undefined && !task.parentId && body.caseId !== task.caseId) {
+        caseId = body.caseId;
+        if (task.caseId) needManage(rules, "unlink it from its case");
+        if (caseId) {
+          await linkable(tx, user, caseId);
+          // Linking opens the case to whoever has the task, so it is checked as if it were given to them now.
+          for (const p of await assigneesOf(tx, id))
+            if (p.id !== user.id) {
+              await caseFor(tx, user, caseId, "cases.manage");
+              await assertAssignable(tx, user, p.id);
+            }
+          if (task.projectId && body.projectId === undefined)
+            throw badRequest("Take this task out of its project first.");
         }
-        for (const uid of [...current].filter((x) => !wanted.has(x)).sort((a, b) => a - b)) {
-          await tx
-            .delete(workTaskAssignees)
-            .where(and(eq(workTaskAssignees.taskId, id), eq(workTaskAssignees.userId, uid)));
-          await log(`unassigned ${names.get(uid) ?? "a former user"}`);
-        }
+        await tx
+          .update(workTasks)
+          .set({ caseId })
+          .where(or(eq(workTasks.id, id), eq(workTasks.parentId, id)));
+        await log(caseId ? `linked this task to ${caseNumber(caseId)}` : "unlinked this task from its case");
+        if (task.caseId) await noteTask(tx, user, task, "Task Unlinked", "");
+        if (caseId)
+          await noteTask(tx, user, { id, title, caseId }, "Task Added", due ? `due ${longDate(due)}` : "");
       }
 
       if (body.tags !== undefined) {
@@ -671,6 +835,7 @@ export const tasksRoutes = router()
               .where(eq(projects.id, wanted))
           : [];
         const next = projectRow?.id ?? null;
+        if (next && caseId) throw badRequest("Link a task to a project or to a case, not both.");
         if (next !== task.projectId) {
           projectChanged = true;
           await tx
@@ -699,13 +864,16 @@ export const tasksRoutes = router()
           dueTime,
           estimateMinutes: estimate,
           repeat: repeat || null,
+          custom,
+          ...moved,
           updatedAt: new Date(),
         })
         .where(eq(workTasks.id, id));
+      if (body.custom) await tieFiles(tx, "task", id, config, custom);
       if (body.status !== undefined) {
         // C12: the status side effects see the values just saved.
         const [saved] = await tx.select().from(workTasks).where(eq(workTasks.id, id));
-        await setTaskStatus(tx, user, saved!, status);
+        await setTaskStatus(tx, user, saved!, status, reason);
       }
       publishTaskChange(id, task.parentId, task.nextTaskId);
       return title !== task.title || projectChanged;
@@ -725,15 +893,15 @@ export const tasksRoutes = router()
   .post(
     "/:id/status",
     v("param", idParam),
-    v("json", z.object({ status: z.string().nullish() })),
+    v("json", z.object({ status: z.string().nullish(), reason: reasonField })),
     async (c) => {
       const user = c.get("user");
       const { id } = c.req.valid("param");
-      const { status } = c.req.valid("json");
+      const { status, reason } = c.req.valid("json");
       await transaction(async (tx) => {
         const task = await getVisibleTask(tx, user, id);
-        if (!status || !STATUSES.includes(status)) throw badRequest("Choose a valid status.");
-        await setTaskStatus(tx, user, task, status);
+        if (!status) throw badRequest("Choose a valid status.");
+        await setTaskStatus(tx, user, task, status, reason);
         publishTaskChange(id, task.parentId);
       });
       const [task] = await taskItems(eq(workTasks.id, id));
@@ -787,6 +955,8 @@ export const tasksRoutes = router()
         due !== task.dueDate ||
         dueTime !== task.dueTime
       ) {
+        const next = { startDate: start, startTime, dueDate: due, dueTime };
+        const moved = await moveDates(tx, user, task, next, await taskRules(tx, user, task), body.reason);
         await logTaskEvent(
           tx,
           user,
@@ -797,7 +967,7 @@ export const tasksRoutes = router()
         );
         await tx
           .update(workTasks)
-          .set({ startDate: start, startTime, dueDate: due, dueTime, updatedAt: new Date() })
+          .set({ ...next, ...moved, updatedAt: new Date() })
           .where(eq(workTasks.id, id));
         publishTaskChange(id, task.parentId);
       }
@@ -839,13 +1009,15 @@ export const tasksRoutes = router()
         .select({ storedName: workTaskFiles.storedName })
         .from(workTaskFiles)
         .where(inArray(workTaskFiles.taskId, [id, ...subIds]));
+      // Its subtasks go with it, so their files do too.
+      await dropFilesOf(tx, "task", [id, ...subIds]);
       await tx.delete(workTasks).where(eq(workTasks.id, id));
       await logActivity(tx, user, "Deleted task", "task", id, task.title);
       publishTaskChange(id, task.parentId, ...subIds);
       return { stored: files.map((f) => f.storedName), parentId: task.parentId };
     });
     await removeTaskFiles(stored);
-    return c.json({ ok: true, parentId, message: "Task deleted." });
+    return c.json({ ok: true, parentId, message: `${(await taskConfig()).names.one} deleted.` });
   })
 
   .post(

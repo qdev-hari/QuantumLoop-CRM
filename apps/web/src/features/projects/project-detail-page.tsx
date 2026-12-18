@@ -1,4 +1,5 @@
-import { PROJECT_STATUSES, ROLE_LABELS, type Role, TASK_STATUSES } from "@crm/shared/enums";
+import { ROLE_LABELS, type Role } from "@crm/shared/enums";
+import { closedAs, findField, findStage, isShown, movesFrom, optionLabel } from "@crm/shared/records";
 import { durationLabel, longDate, timeAgo, todayIst } from "@crm/shared/time";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -10,9 +11,11 @@ import { Button } from "@/components/ui/button";
 import { Avatar, Badge, EmptyState, Facts, Panel, PanelHeader } from "@/components/ui/display";
 import { Field, Select } from "@/components/ui/field";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger } from "@/components/ui/menu";
+import { RecordDetails } from "@/features/customize/record-fields";
 import { useOptimistic } from "@/lib/query";
+import { useMover, useNames, useOption, useSetup } from "@/lib/setup";
 import { cn, formatDateTime, plural } from "@/lib/utils";
-import { Bar, money, PROJECT_STATUS_TONES, PriorityBadge, ProjectStatusBadge, TASK_STATUS_BAR } from "./bits";
+import { Bar, money, PriorityBadge, ProjectStatusBadge, TONE_BAR } from "./bits";
 import { NotesPanel } from "./notes-panel";
 import { ProjectTypeSelect } from "./option-fields";
 import {
@@ -27,8 +30,10 @@ import {
 export function ProjectDetailPage({ id }: { id: number }) {
   const { data } = useSuspenseQuery(projectQuery(id));
   const p = data.project;
-  const atRisk =
-    !!p.targetDate && p.targetDate < todayIst() && p.status !== "Completed" && p.status !== "Cancelled";
+  const atRisk = !!p.targetDate && p.targetDate < todayIst() && p.closedAs === null;
+  const names = useNames("project");
+  const taskNames = useNames("task");
+  const typeOf = useOption("project", "projectType");
 
   return (
     <>
@@ -36,7 +41,7 @@ export function ProjectDetailPage({ id }: { id: number }) {
         back={
           <Button asChild variant="link" size="sm" className="text-[13px]">
             <Link to="/projects" search={{}}>
-              <ArrowLeft /> All projects
+              <ArrowLeft /> All {names.many}
             </Link>
           </Button>
         }
@@ -45,7 +50,7 @@ export function ProjectDetailPage({ id }: { id: number }) {
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
             {data.canManage ? <StatusMenu detail={data} /> : <ProjectStatusBadge status={p.status} />}
             <PriorityBadge priority={p.priority} />
-            {p.projectType && <Badge>{p.projectType}</Badge>}
+            {p.projectType && <Badge>{typeOf(p.projectType)}</Badge>}
             <span className="min-w-0 truncate">{data.company?.name ?? "Internal project"}</span>
           </div>
         }
@@ -65,7 +70,7 @@ export function ProjectDetailPage({ id }: { id: number }) {
             </Button>
             <Button asChild>
               <Link to="/tasks" search={{ project: p.id }}>
-                <ClipboardList /> View tasks
+                <ClipboardList /> View {taskNames.many}
               </Link>
             </Button>
           </>
@@ -91,38 +96,44 @@ export function ProjectDetailPage({ id }: { id: number }) {
 
 function StatusMenu({ detail }: { detail: ProjectDetail }) {
   const p = detail.project;
+  const config = useSetup("project");
+  const mover = useMover("project");
+  const now = findStage(config, p.status);
   const change = useOptimistic({
     mutationFn: (status: string) => setProjectStatus(p.id, status),
     apply: (status) => [
       [
         ["projects", "detail", p.id],
-        (old: ProjectDetail) => ({ ...old, project: { ...old.project, status } }),
+        (old: ProjectDetail) => ({
+          ...old,
+          project: { ...old.project, status, closedAs: closedAs(config, status) },
+        }),
       ],
     ],
     invalidate: [["projects"]],
-    success: (r) => (r.changed ? `Status set to ${r.status}.` : undefined),
+    success: (r) => (r.changed ? `Status set to ${r.label}.` : undefined),
   });
   return (
     <Menu>
       <MenuTrigger asChild>
         <button
           type="button"
-          aria-label={`Project status: ${p.status}. Change status`}
+          aria-label={`Status: ${now?.label ?? p.status}. Change status`}
           className="inline-flex min-h-8 items-center rounded-full transition-transform active:scale-[0.97]"
         >
-          <Badge tone={PROJECT_STATUS_TONES[p.status] ?? "neutral"} className="cursor-pointer pr-1.5">
-            {p.status} <ChevronDown className="size-3.5" aria-hidden />
+          <Badge tone={now?.tone ?? "neutral"} className="cursor-pointer pr-1.5">
+            {now?.label ?? p.status} <ChevronDown className="size-3.5" aria-hidden />
           </Badge>
         </button>
       </MenuTrigger>
       <MenuContent align="start">
-        <MenuLabel>Project status</MenuLabel>
-        {PROJECT_STATUSES.map((s) => (
+        <MenuLabel>Status</MenuLabel>
+        {movesFrom(config, p.status, mover).map(({ key: s, label }) => (
           <MenuItem key={s} onSelect={() => s !== p.status && change.mutate(s)}>
             <span className={cn("size-4", s !== p.status && "invisible")}>
               <Check className="size-4" aria-hidden />
             </span>
-            {s}
+            {label}
           </MenuItem>
         ))}
       </MenuContent>
@@ -132,29 +143,53 @@ function StatusMenu({ detail }: { detail: ProjectDetail }) {
 
 function Overview({ detail, atRisk }: { detail: ProjectDetail; atRisk: boolean }) {
   const p = detail.project;
+  const config = useSetup("project");
+  const leadNames = useNames("lead");
+  const taskNames = useNames("task");
+  const label = (key: string) => findField(config, key)!.label;
+  const options = (key: string) => findField(config, key)!.options;
+  const shown = (key: string) => isShown(config, key);
   return (
     <Panel>
-      <PanelHeader title="Project overview" />
+      <PanelHeader title="Overview" />
       <div className="grid gap-4 p-4">
-        {p.description && (
+        {shown("description") && p.description && (
           <p className="whitespace-pre-wrap break-words text-[14px] leading-relaxed">{p.description}</p>
         )}
         <Facts
           items={[
             ["Client", detail.company?.name ?? "Internal project"],
-            ["Project type", p.projectType ?? "Not set"],
-            ["Deliverables", p.deliverables.join(", ")],
+            ...(shown("projectType")
+              ? ([
+                  [
+                    label("projectType"),
+                    p.projectType ? optionLabel(options("projectType"), p.projectType) : "Not set",
+                  ],
+                ] as const)
+              : []),
+            ...(shown("deliverables")
+              ? ([
+                  [
+                    label("deliverables"),
+                    p.deliverables.map((d) => optionLabel(options("deliverables"), d)).join(", "),
+                  ],
+                ] as const)
+              : []),
             [
-              "Project owner",
+              "Owner",
               <span key="owner" className="inline-flex min-w-0 items-center gap-2">
                 <Avatar name={detail.manager.name} id={detail.manager.id} size="xs" />
                 <span className="truncate">{detail.manager.name ?? "Unassigned"}</span>
               </span>,
             ],
-            ["Budget", p.budget !== null ? money.format(p.budget) : ""],
-            ["Start date", p.startDate ? longDate(p.startDate) : ""],
+            ...(shown("budget")
+              ? ([[label("budget"), p.budget !== null ? money.format(p.budget) : ""]] as const)
+              : []),
+            ...(shown("startDate")
+              ? ([[label("startDate"), p.startDate ? longDate(p.startDate) : ""]] as const)
+              : []),
             [
-              "Target date",
+              label("targetDate"),
               p.targetDate ? (
                 <span key="target" className={cn(atRisk && "font-semibold text-danger")}>
                   {longDate(p.targetDate)}
@@ -164,9 +199,9 @@ function Overview({ detail, atRisk }: { detail: ProjectDetail; atRisk: boolean }
                 ""
               ),
             ],
-            ["Progress", `${detail.tasks.completed}/${detail.tasks.total} tasks`],
+            ["Progress", `${detail.tasks.completed}/${detail.tasks.total} ${taskNames.many}`],
             [
-              "CRM lead",
+              leadNames.One,
               detail.lead ? (
                 <Link
                   key="lead"
@@ -182,6 +217,12 @@ function Overview({ detail, atRisk }: { detail: ProjectDetail; atRisk: boolean }
             ],
           ]}
         />
+        <RecordDetails
+          type="project"
+          config={config}
+          record={p}
+          skip={config.fields.filter((f) => f.builtIn).map((f) => f.key)}
+        />
       </div>
     </Panel>
   );
@@ -190,12 +231,16 @@ function Overview({ detail, atRisk }: { detail: ProjectDetail; atRisk: boolean }
 function Progress({ detail }: { detail: ProjectDetail }) {
   const { total, completed, byStatus } = detail.tasks;
   const percent = total ? Math.round((completed / total) * 100) : 0;
-  const rows = TASK_STATUSES.map((s) => [s, byStatus[s] ?? 0] as const).filter(([, n]) => n > 0);
+  const names = useNames("task");
+  const { stages } = useSetup("task");
+  const rows = stages.map((s) => [s, byStatus[s.key] ?? 0] as const).filter(([, n]) => n > 0);
   return (
     <Panel>
       <PanelHeader
         title="Progress"
-        description={total ? `${completed} of ${plural(total, "task")} complete` : "No tasks yet"}
+        description={
+          total ? `${completed} of ${plural(total, names.one, names.many)} done` : `No ${names.many} yet`
+        }
         actions={
           <span className="tabular text-[22px] font-bold leading-none">
             <CountUp value={percent} format={(n) => `${Math.round(n)}%`} />
@@ -206,36 +251,33 @@ function Progress({ detail }: { detail: ProjectDetail }) {
         <Bar
           fraction={total ? completed / total : 0}
           className="h-2.5"
-          label={`${percent}% of tasks complete`}
+          label={`${percent}% of ${names.many} done`}
         />
         {rows.length > 0 ? (
-          <ul className="grid gap-2" aria-label="Tasks by status">
-            {rows.map(([status, n]) => (
+          <ul className="grid gap-2" aria-label={`${names.Many} by status`}>
+            {rows.map(([stage, n]) => (
               <li
-                key={status}
+                key={stage.key}
                 className="grid grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)_3rem] items-center gap-3 text-[13px]"
               >
                 <span className="flex min-w-0 items-center gap-2 font-semibold text-soft">
-                  <span
-                    className={cn("size-2.5 shrink-0 rounded-full", TASK_STATUS_BAR[status])}
-                    aria-hidden
-                  />
-                  <span className="truncate">{status}</span>
+                  <span className={cn("size-2.5 shrink-0 rounded-full", TONE_BAR[stage.tone])} aria-hidden />
+                  <span className="truncate">{stage.label}</span>
                 </span>
-                <Bar fraction={n / total} barClassName={TASK_STATUS_BAR[status]} />
+                <Bar fraction={n / Math.max(total, n)} barClassName={TONE_BAR[stage.tone]} />
                 <span className="tabular text-right font-bold">{n}</span>
               </li>
             ))}
           </ul>
         ) : (
           <p className="text-[13.5px] text-soft">
-            No tasks have been added to this project yet.{" "}
+            No {names.many} have been added yet.{" "}
             <Link
               to="/tasks"
               search={{ project: detail.project.id }}
               className="font-semibold text-link hover:underline"
             >
-              Open tasks
+              Open {names.many}
             </Link>
           </p>
         )}
@@ -345,7 +387,7 @@ function TimeAndBilling({ detail }: { detail: ProjectDetail }) {
 function Team({ detail }: { detail: ProjectDetail }) {
   return (
     <Panel>
-      <PanelHeader title="Project team" description={plural(detail.members.length, "person", "people")} />
+      <PanelHeader title="Team" description={plural(detail.members.length, "person", "people")} />
       {detail.members.length ? (
         <ul className="grid gap-0.5 p-2">
           {detail.members.map((m) => (
@@ -370,6 +412,7 @@ function Team({ detail }: { detail: ProjectDetail }) {
 
 function Attribution({ detail }: { detail: ProjectDetail }) {
   const p = detail.project;
+  const type = findField(useSetup("project"), "projectType")!;
   const options = useQuery(projectFormOptionsQuery);
   const [companyId, setCompanyId] = useState(p.companyId ? String(p.companyId) : "");
   const [projectType, setProjectType] = useState(p.projectType ?? "");
@@ -395,7 +438,7 @@ function Attribution({ detail }: { detail: ProjectDetail }) {
   });
   return (
     <Panel>
-      <PanelHeader title="Client and type" />
+      <PanelHeader title={type.hidden ? "Client" : `Client and ${type.label.toLowerCase()}`} />
       <form
         className="grid gap-3 p-4"
         onSubmit={(e) => {
@@ -422,15 +465,25 @@ function Attribution({ detail }: { detail: ProjectDetail }) {
             </Select>
           )}
         </Field>
-        <Field label="Project type" required>
-          {(f) => <ProjectTypeSelect {...f} required value={projectType} onChange={setProjectType} />}
-        </Field>
+        {!type.hidden && (
+          <Field label={type.label} required={type.required}>
+            {(f) => (
+              <ProjectTypeSelect
+                {...f}
+                required={type.required}
+                options={type.options}
+                value={projectType}
+                onChange={setProjectType}
+              />
+            )}
+          </Field>
+        )}
         <div className="flex justify-end">
           <Button
             type="submit"
             variant="secondary"
             size="sm"
-            disabled={!dirty || !projectType.trim()}
+            disabled={!dirty || (type.required && !type.hidden && !projectType.trim())}
             loading={save.isPending}
           >
             Save
@@ -444,7 +497,7 @@ function Attribution({ detail }: { detail: ProjectDetail }) {
 function Activity({ detail }: { detail: ProjectDetail }) {
   return (
     <Panel>
-      <PanelHeader title="Activity" description="The latest 30 project updates" />
+      <PanelHeader title="Activity" description="The latest 30 updates" />
       {detail.activities.length ? (
         <ol className="grid gap-0 p-4">
           {detail.activities.map((a, i) => (
@@ -469,7 +522,7 @@ function Activity({ detail }: { detail: ProjectDetail }) {
           ))}
         </ol>
       ) : (
-        <EmptyState title="No project updates yet." className="py-8" />
+        <EmptyState title="No updates yet." className="py-8" />
       )}
     </Panel>
   );

@@ -1,7 +1,7 @@
 // Board: one column per status, drag a card to change its status (templates/tasks_board.html).
 // On phones one column is shown at a time, chosen with a status switch.
 
-import { TASK_STATUSES } from "@crm/shared/enums";
+import { firstStage, isFinished, movesFrom, stageLabel } from "@crm/shared/records";
 import {
   DndContext,
   type DragEndEvent,
@@ -21,11 +21,14 @@ import { useState } from "react";
 import { spring, useReducedMotion } from "@/components/motion";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger } from "@/components/ui/menu";
 import { Segmented } from "@/components/ui/segmented";
+import { useMover, useSetup } from "@/lib/setup";
 import { cn } from "@/lib/utils";
 import { useSetStatus } from "./api";
 import {
   AvatarStack,
+  CaseChip,
   DueLabel,
+  ListedFields,
   PriorityFlag,
   ProjectChip,
   StatusBadge,
@@ -40,8 +43,15 @@ export function BoardView() {
   const { top, showClosed, term, filters, newTask } = useTasksView();
   const setStatus = useSetStatus();
   const [dragging, setDragging] = useState<Nested | null>(null);
-  const statuses = TASK_STATUSES.filter((s) => s !== "Complete" || showClosed);
-  const [phoneColumn, setPhoneColumn] = useState<string>("To Do");
+  const config = useSetup("task");
+  const first = firstStage(config);
+  // Given up and cancelled ones only take a column while there are any.
+  const statuses = config.stages
+    .filter(
+      (s) => s.kind === "open" || (showClosed && (s.kind === "won" || top.some((t) => t.status === s.key))),
+    )
+    .map((s) => s.key);
+  const [phoneColumn, setPhoneColumn] = useState<string>(first);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 6 } }),
@@ -65,9 +75,13 @@ export function BoardView() {
         <Segmented
           label="Board column"
           size="sm"
-          value={statuses.includes(phoneColumn as never) ? phoneColumn : "To Do"}
+          value={statuses.includes(phoneColumn) ? phoneColumn : first}
           onChange={setPhoneColumn}
-          options={columns.map((c) => ({ value: c.status, label: c.status, count: c.tasks.length }))}
+          options={columns.map((c) => ({
+            value: c.status,
+            label: stageLabel(config, c.status),
+            count: c.tasks.length,
+          }))}
           className="w-full"
         />
       </div>
@@ -87,9 +101,7 @@ export function BoardView() {
                 key={col.status}
                 status={col.status}
                 tasks={col.tasks}
-                hiddenOnPhone={
-                  col.status !== (statuses.includes(phoneColumn as never) ? phoneColumn : "To Do")
-                }
+                hiddenOnPhone={col.status !== (statuses.includes(phoneColumn) ? phoneColumn : first)}
                 projectFilter={filters.project ?? null}
                 onAdd={() => newTask({ status: col.status })}
                 draggingId={dragging?.id ?? null}
@@ -181,11 +193,13 @@ function DraggableCard({ task, showProject, ghost }: { task: Nested; showProject
 
 function Card({ task, overlay, showProject }: { task: Nested; overlay?: boolean; showProject: boolean }) {
   const setStatus = useSetStatus();
-  const done = task.status === "Complete";
+  const done = isFinished(task);
+  const config = useSetup("task");
+  const mover = useMover("task");
   return (
     <article
       className={cn(
-        "grid cursor-grab gap-2 rounded-lg border border-line bg-panel p-3 shadow-card active:cursor-grabbing",
+        "grid cursor-drag gap-2 rounded-lg border border-line bg-panel p-3 shadow-card",
         overlay && "rotate-[1.5deg] shadow-pop ring-2 ring-accent",
       )}
     >
@@ -218,13 +232,13 @@ function Card({ task, overlay, showProject }: { task: Nested; overlay?: boolean;
           </MenuTrigger>
           <MenuContent>
             <MenuLabel>Move to</MenuLabel>
-            {TASK_STATUSES.map((s) => (
+            {movesFrom(config, task.status, mover).map(({ key: s, label }) => (
               <MenuItem
                 key={s}
                 disabled={s === task.status}
                 onSelect={() => setStatus.mutate({ id: task.id, status: s })}
               >
-                <StatusIcon status={s} /> {s}
+                <StatusIcon status={s} /> {label}
               </MenuItem>
             ))}
           </MenuContent>
@@ -235,12 +249,14 @@ function Card({ task, overlay, showProject }: { task: Nested; overlay?: boolean;
         <DueLabel date={task.dueDate} done={done} />
         <PriorityFlag value={task.priority} />
       </div>
-      {(task.tags.length > 0 || (showProject && task.project)) && (
+      {(task.tags.length > 0 || task.caseId || (showProject && task.project)) && (
         <div className="flex flex-wrap items-center gap-1">
+          <CaseChip task={task} />
           {showProject && <ProjectChip project={task.project} />}
           <TagList tags={task.tags} />
         </div>
       )}
+      <ListedFields type="task" custom={task.custom} />
       {task.subtasks.length > 0 && (
         <p className="flex items-center gap-1 text-[12px] font-semibold text-faint">
           <CornerDownRight className="size-3" aria-hidden />

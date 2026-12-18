@@ -4,7 +4,20 @@ import type { Tx } from "../db/client";
 import { activityLogs, leadActivities, projectActivities, workTaskEvents } from "../db/schema";
 import type { CurrentUser } from "./context";
 
-type Actor = Pick<CurrentUser, "id" | "name"> | null | undefined;
+// Someone from outside the company, such as platform support, has a name and no id here.
+type Actor = Pick<CurrentUser, "id" | "name"> | { id: null; name: string } | null | undefined;
+
+/** Only the fields that really change, for the log's before and after. Null when nothing does. */
+export function changesIn(old: Record<string, unknown>, set: Record<string, unknown>) {
+  const before: Record<string, unknown> = {};
+  const after: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(set)) {
+    if (JSON.stringify(old[key] ?? null) === JSON.stringify(value ?? null)) continue;
+    before[key] = old[key] ?? null;
+    after[key] = value ?? null;
+  }
+  return Object.keys(after).length ? { before, after } : null;
+}
 
 export async function logActivity(
   tx: Tx,
@@ -14,8 +27,10 @@ export async function logActivity(
   entityId: number | null = null,
   entityLabel = "",
   details = "",
+  more: { before?: Record<string, unknown>; after?: Record<string, unknown>; reason?: string | null } = {},
 ) {
   await tx.insert(activityLogs).values({
+    ...more,
     userId: actor?.id ?? null,
     userName: actor?.name ?? "System",
     action,

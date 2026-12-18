@@ -2,6 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { isAdminSite } from "./features/platform/api";
 import { setUnauthorizedHandler } from "./lib/api";
 import { queryClient } from "./lib/query";
 import { routeTree } from "./routeTree.gen";
@@ -78,15 +79,20 @@ setUnauthorizedHandler(() => {
     old ? { ...old, user: null } : old,
   );
   const path = window.location.pathname;
-  if (!["/login", "/setup", "/admin-login"].includes(path)) {
+  if (!["/login", "/setup", "/admin-login", "/choose-password"].includes(path)) {
     router.navigate({ to: "/login", search: { next: path + window.location.search } });
   }
 });
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>
-  </StrictMode>,
-);
+const root = createRoot(document.getElementById("root")!);
+const show = (app: React.ReactNode) =>
+  root.render(
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>{app}</QueryClientProvider>
+    </StrictMode>,
+  );
+// The super admin site is a separate app on its own address, downloaded only there.
+isAdminSite().then((admin) => {
+  if (admin) import("./features/platform/platform-app").then(({ PlatformApp }) => show(<PlatformApp />));
+  else show(<RouterProvider router={router} />);
+});

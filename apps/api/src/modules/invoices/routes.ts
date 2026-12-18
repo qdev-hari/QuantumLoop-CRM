@@ -5,7 +5,7 @@ import { db } from "../../db/client";
 import { companies, companySettings, invoiceItems, invoices, users } from "../../db/schema";
 import { logActivity } from "../../lib/audit";
 import { router } from "../../lib/context";
-import { badRequest, conflict, found } from "../../lib/errors";
+import { badRequest, conflict, forbidden, found } from "../../lib/errors";
 import { attachment, renderPdf } from "../../lib/pdf";
 import { countInt, ilike } from "../../lib/sqlx";
 import { transaction } from "../../lib/tx";
@@ -16,7 +16,9 @@ import {
   assertCompany,
   assertNumberFree,
   DUPLICATE_NUMBER,
+  defaultPrefix,
   getSettings,
+  homeState,
   invoiceSummary,
   isUniqueViolation,
   lockNumbering,
@@ -98,13 +100,17 @@ export const invoicesRoutes = router()
   // Offered when the form opens; the number is generated again on save if left blank.
   .get("/next-number", async (c) => {
     const settings = await getSettings(db);
-    return c.json({ invoiceNo: await nextInvoiceNo(db, settings.invoicePrefix) });
+    return c.json({
+      invoiceNo: await nextInvoiceNo(db, settings.invoicePrefix),
+      // The form shows which tax applies as the shipping state is chosen.
+      homeState: homeState(settings),
+    });
   })
 
   .post("/", v("json", invoiceBody), async (c) => {
     const user = c.get("user");
     const body = c.req.valid("json");
-    const { fields, items } = readInvoiceForm(body);
+    const { fields, items } = readInvoiceForm(body, "", homeState(await getSettings(db)));
     const result = await guardNumber(() =>
       transaction(async (tx) => {
         await assertCompany(tx, fields.companyId);
@@ -166,6 +172,7 @@ export const invoicesRoutes = router()
       /** The stored ship state is not one of the listed states (kept from before the list existed). */
       legacyShipState:
         !!row.invoice.shipState && !(INVOICE_STATES as readonly string[]).includes(row.invoice.shipState),
+      homeState: homeState(await getSettings(db)),
     });
   })
 
@@ -180,7 +187,11 @@ export const invoicesRoutes = router()
           (await tx.select().from(invoices).where(eq(invoices.id, id)).for("update"))[0],
           NOT_FOUND,
         );
-        const { fields, items } = readInvoiceForm(body, existing.shipState ?? "");
+        const { fields, items } = readInvoiceForm(
+          body,
+          existing.shipState ?? "",
+          homeState(await getSettings(tx)),
+        );
         await assertCompany(tx, fields.companyId);
         const invoiceNo = fields.invoiceNo || existing.invoiceNo;
         await assertNumberFree(tx, invoiceNo, id);
@@ -257,10 +268,12 @@ export const settingsRoutes = router()
       upiId: f.upiId,
       defaultTerms: f.defaultTerms,
       defaultNotes: f.defaultNotes,
-      invoicePrefix: f.invoicePrefix.toUpperCase() || "QL",
+      invoicePrefix: f.invoicePrefix.toUpperCase() || defaultPrefix(),
     };
     const saved = await transaction(async (tx) => {
-      await getSettings(tx);
+      const before = await getSettings(tx);
+      if (values.name !== before.name && user.role !== "manager")
+        throw forbidden("Only a manager can change the company name.");
       const [row] = await tx.update(companySettings).set(values).where(eq(companySettings.id, 1)).returning();
       // v2: Flask does not log settings changes.
       await logActivity(tx, user, "Company Settings Updated", "company_settings", 1, values.name);

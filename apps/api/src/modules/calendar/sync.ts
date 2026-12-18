@@ -4,6 +4,7 @@
 // created by them with nobody assigned, their reminders, and follow-ups on leads they own), compares
 // each with the hash of what was last sent, and sends only the differences. Nothing in the task, reminder or lead code has to remember
 // to call it, and a missed run (Google down, server restart) is caught up by the next one.
+import { closedStages, findField, optionLabel, stageLabel } from "@crm/shared/records";
 import { addDays, todayIst } from "@crm/shared/time";
 import { and, eq, gte, inArray, isNotNull, isNull, ne, notInArray, or, type SQL, sql } from "drizzle-orm";
 import type { MiddlewareHandler } from "hono";
@@ -21,6 +22,8 @@ import {
 } from "../../db/schema";
 import { env } from "../../env";
 import type { AppEnv } from "../../lib/context";
+import { perTenant } from "../../tenancy/context";
+import { leadConfig, taskConfig } from "../customize/service";
 import { toWall } from "../reminders/recurrence";
 import { contentHash, eventId, type Kind, leadEvent, reminderEvent, type TaskRow, taskEvent } from "./events";
 import { accessToken, calendarApi, forgetAccessToken, GoogleError, type GoogleEvent } from "./google";
@@ -30,8 +33,6 @@ import { unseal } from "./secrets";
 const LOOKBACK_DAYS = 30;
 /** Google calls per person per run; a first sync of a long list finishes over a few minutes. */
 const MAX_CALLS = 120;
-
-const CLOSED_STAGES = ["Won", "Lost"];
 
 type Wanted = Map<string, { kind: Kind; itemId: number; event: GoogleEvent }>;
 const keyOf = (kind: Kind, itemId: number) => `${kind}:${itemId}`;
@@ -62,6 +63,7 @@ async function wantedEvents(
         title: workTasks.title,
         description: workTasks.description,
         status: workTasks.status,
+        closedAs: workTasks.closedAs,
         priority: workTasks.priority,
         startDate: workTasks.startDate,
         dueDate: workTasks.dueDate,
@@ -73,8 +75,17 @@ async function wantedEvents(
       .from(workTasks)
       .leftJoin(projects, eq(projects.id, workTasks.projectId))
       .where(and(...taskScope));
+    const setup = tasks.length ? await taskConfig() : null;
+    const priorities = (setup && findField(setup, "priority")?.options) ?? [];
     for (const t of tasks) {
-      const event = taskEvent(t, userId);
+      const event = taskEvent(
+        {
+          ...t,
+          status: stageLabel(setup!, t.status),
+          priority: t.priority && optionLabel(priorities, t.priority),
+        },
+        userId,
+      );
       if (event) wanted.set(keyOf("task", t.id), { kind: "task", itemId: t.id, event });
     }
   }
@@ -100,10 +111,11 @@ async function wantedEvents(
   }
 
   if (!ids || ids.lead.length) {
+    const config = await leadConfig();
     const leadScope: SQL[] = [
       eq(leads.ownerId, userId),
       isNotNull(leads.followUpDate),
-      notInArray(leads.stage, CLOSED_STAGES),
+      notInArray(leads.stage, closedStages(config)),
     ];
     if (since) leadScope.push(gte(leads.followUpDate, since));
     if (ids) leadScope.push(inArray(leads.id, ids.lead));
@@ -121,7 +133,10 @@ async function wantedEvents(
       .leftJoin(companies, eq(companies.id, leads.companyId))
       .where(and(...leadScope));
     for (const l of rows) {
-      const event = leadEvent({ ...l, followUpDate: l.followUpDate! }, userId);
+      const event = leadEvent(
+        { ...l, stage: stageLabel(config, l.stage), followUpDate: l.followUpDate! },
+        userId,
+      );
       wanted.set(keyOf("lead", l.id), { kind: "lead", itemId: l.id, event });
     }
   }
@@ -132,8 +147,8 @@ export type SyncResult = { status: string; created: number; updated: number; rem
 
 class CalendarGone extends Error {}
 
-const inFlight = new Map<number, Promise<SyncResult | null>>();
-const queued = new Map<number, Promise<SyncResult | null>>();
+const inFlightOf = perTenant(() => new Map<number, Promise<SyncResult | null>>());
+const queuedOf = perTenant(() => new Map<number, Promise<SyncResult | null>>());
 
 /**
  * Brings one person's Google calendar up to date. Never throws: problems are saved on the
@@ -142,6 +157,8 @@ const queued = new Map<number, Promise<SyncResult | null>>();
  * which sees whatever changed meanwhile.
  */
 export function syncUser(userId: number, now?: Date): Promise<SyncResult | null> {
+  const inFlight = inFlightOf();
+  const queued = queuedOf();
   const running = inFlight.get(userId);
   if (running) {
     let next = queued.get(userId);
@@ -298,31 +315,31 @@ async function runSync(userId: number, now: Date): Promise<SyncResult | null> {
   return result;
 }
 
-let jobRunning = false;
-let runAgain = false;
+const job = perTenant(() => ({ running: false, again: false }));
 
 /**
  * Every connection that is not waiting for its owner to reconnect: the minute job, and the run a
  * change in the CRM asks for. A request while a run is going gets one more pass after it.
  */
 export async function syncAll() {
-  if (jobRunning) {
-    runAgain = true;
+  const state = job();
+  if (state.running) {
+    state.again = true;
     return;
   }
-  jobRunning = true;
+  state.running = true;
   try {
     do {
-      runAgain = false;
+      state.again = false;
       const conns = await db
         .select({ userId: calendarConnections.userId })
         .from(calendarConnections)
         .innerJoin(users, eq(users.id, calendarConnections.userId))
         .where(and(inArray(calendarConnections.status, ["active", "error"]), isNull(users.deactivatedAt)));
       for (const c of conns) await syncUser(c.userId);
-    } while (runAgain);
+    } while (state.again);
   } finally {
-    jobRunning = false;
+    state.running = false;
   }
 }
 
@@ -334,13 +351,14 @@ export const autoSync = {
   enabled: env.NODE_ENV !== "test",
   delayMs: 2000,
 };
-let timer: ReturnType<typeof setTimeout> | null = null;
+const soon = perTenant(() => ({ timer: null as ReturnType<typeof setTimeout> | null }));
 
 /** Sync soon. Calls within the delay share one run, so a burst of edits costs one pass. */
 export function requestSync() {
-  if (!autoSync.enabled || timer) return;
-  timer = setTimeout(() => {
-    timer = null;
+  const state = soon();
+  if (!autoSync.enabled || state.timer) return;
+  state.timer = setTimeout(() => {
+    state.timer = null;
     void syncAll().catch((err) => console.error("calendar sync after a change failed", err));
   }, autoSync.delayMs);
 }

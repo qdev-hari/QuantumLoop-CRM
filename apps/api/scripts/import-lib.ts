@@ -742,6 +742,9 @@ export async function importSqlite(args: string[]) {
         }
         report.counts.push({ table: spec.table, source: rows.length, target: out.length, skipped, nulled });
       }
+      // The old system had fixed statuses; what they mean is kept beside them now.
+      await tx`UPDATE work_tasks SET closed_as = 'won', completed_at = coalesce(completed_at, updated_at) WHERE status = 'Complete'`;
+      await tx`UPDATE projects SET closed_as = CASE status WHEN 'Completed' THEN 'won' ELSE 'stopped' END WHERE status IN ('Completed', 'Cancelled')`;
     });
 
     copyFiles(instanceDir, report);

@@ -46,6 +46,7 @@ export type ProjectInput = {
   targetDate: string;
   description: string;
   memberIds: number[];
+  custom: Record<string, unknown>;
 };
 
 export const createProject = (json: ProjectInput) => call(api.projects.$post({ json }));

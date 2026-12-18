@@ -1,5 +1,13 @@
 // Projects (SPEC 10, app.py L2296-2659). Visibility and management rules live in ./policy.
-import { PROJECT_TYPES, TASK_STATUSES } from "@crm/shared/enums";
+import {
+  closedAs as endOf,
+  findField,
+  findStage,
+  firstStage,
+  optionLabel,
+  stageLabel,
+  stagesOf,
+} from "@crm/shared/records";
 import { todayIst } from "@crm/shared/time";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -22,21 +30,22 @@ import { logActivity, logProjectEvent } from "../../lib/audit";
 import { router } from "../../lib/context";
 import { badRequest, conflict, forbidden } from "../../lib/errors";
 import { attachment, renderPdf } from "../../lib/pdf";
+import { outer } from "../../lib/sqlx";
 import { transaction } from "../../lib/tx";
 import { idParam, v } from "../../lib/validate";
+import { leadConfig, projectConfig } from "../customize/service";
+import { tieFiles } from "../files/service";
 import { refileProjectTaskFiles } from "../tasks/files";
 import { canManageProject, visibleProjects } from "./policy";
 import {
-  isPriority,
-  isStatus,
+  checkProjectStatus,
   loadVisibleProject,
   memberIdSet,
-  parseBudgetAndDates,
-  parseDeliverables,
   parseId,
   parseType,
   projectManager,
   projectTasks,
+  projectValues,
   reportPayload,
 } from "./service";
 
@@ -57,6 +66,7 @@ const createSchema = z.object({
   startDate: rawText,
   targetDate: rawText,
   description: z.string().max(20_000).nullish(),
+  custom: z.record(z.string(), z.unknown()).optional(),
   memberIds: z
     .array(z.union([z.number(), z.string()]))
     .max(1000)
@@ -66,10 +76,9 @@ const createSchema = z.object({
 /** PATCH: a key left out keeps its current value; null or "" clears it. */
 const editSchema = createSchema.omit({ leadId: true });
 
-const STATUS_ORDER = sql`CASE ${projects.status} WHEN 'In Progress' THEN 0 WHEN 'Planning' THEN 1 WHEN 'On Hold' THEN 2 ELSE 3 END`;
-const taskCount = sql<number>`(SELECT count(*)::int FROM ${workTasks} WHERE ${workTasks.projectId} = ${projects.id})`;
-const completedCount = sql<number>`(SELECT count(*)::int FROM ${workTasks} WHERE ${workTasks.projectId} = ${projects.id} AND ${workTasks.status} = 'Complete')`;
-const memberCount = sql<number>`(SELECT count(*)::int FROM ${projectMembers} WHERE ${projectMembers.projectId} = ${projects.id})`;
+const taskCount = sql<number>`(SELECT count(*)::int FROM ${workTasks} WHERE ${workTasks.projectId} = ${outer(projects.id)} AND ${workTasks.closedAs} IS DISTINCT FROM 'stopped')`;
+const completedCount = sql<number>`(SELECT count(*)::int FROM ${workTasks} WHERE ${workTasks.projectId} = ${outer(projects.id)} AND ${workTasks.closedAs} = 'won')`;
+const memberCount = sql<number>`(SELECT count(*)::int FROM ${projectMembers} WHERE ${projectMembers.projectId} = ${outer(projects.id)})`;
 
 async function allUserIds() {
   return new Set((await db.select({ id: users.id }).from(users)).map((u) => u.id));
@@ -94,6 +103,8 @@ export const projectsRoutes = router()
         .groupBy(companies.id, companies.name)
         .orderBy(sql`lower(${companies.name})`, asc(companies.id));
 
+      const config = await projectConfig();
+      const offered = findField(config, "projectType")?.options ?? [];
       const types = (
         await db
           .selectDistinct({ type: projects.projectType })
@@ -105,9 +116,7 @@ export const projectsRoutes = router()
 
       const scope: SQL[] = [visibleProjects(user)];
       const typeFilter =
-        q.type && ((PROJECT_TYPES as readonly string[]).includes(q.type) || types.includes(q.type))
-          ? q.type
-          : "";
+        q.type && (offered.some((o) => o.key === q.type) || types.includes(q.type)) ? q.type : "";
       if (typeFilter) scope.push(eq(projects.projectType, typeFilter));
       let clientFilter = "";
       if (q.client === "internal") {
@@ -123,6 +132,8 @@ export const projectsRoutes = router()
           id: projects.id,
           name: projects.name,
           status: projects.status,
+          closedAs: projects.closedAs,
+          custom: projects.custom,
           priority: projects.priority,
           projectType: projects.projectType,
           deliverables: projects.deliverables,
@@ -146,7 +157,7 @@ export const projectsRoutes = router()
         .leftJoin(leads, eq(leads.id, projects.leadId))
         .where(and(...scope))
         .orderBy(
-          STATUS_ORDER,
+          sql`${projects.closedAs} IS NOT NULL`,
           sql`${projects.targetDate} IS NULL`,
           asc(projects.targetDate),
           desc(projects.updatedAt),
@@ -155,8 +166,7 @@ export const projectsRoutes = router()
 
       const today = todayIst();
       const items = rows.map((p) => {
-        const atRisk =
-          !!p.targetDate && p.targetDate < today && p.status !== "Completed" && p.status !== "Cancelled";
+        const atRisk = !!p.targetDate && p.targetDate < today && p.closedAs === null;
         return {
           ...p,
           atRisk,
@@ -164,9 +174,9 @@ export const projectsRoutes = router()
         };
       });
       const summary = {
-        active: items.filter((p) => ["Planning", "In Progress", "Client Review"].includes(p.status)).length,
+        active: items.filter((p) => p.closedAs === null).length,
         atRisk: items.filter((p) => p.atRisk).length,
-        completed: items.filter((p) => p.status === "Completed").length,
+        completed: items.filter((p) => p.closedAs === "won").length,
         tasks: items.reduce((n, p) => n + p.taskCount, 0),
       };
       return c.json({ items, total: items.length, summary, clients, types, typeFilter, clientFilter });
@@ -187,6 +197,7 @@ export const projectsRoutes = router()
   // a non-manager project manager still needs people and companies to edit their project.
   .get("/form-options", async (c) => {
     const user = c.get("user");
+    const won = stagesOf(await leadConfig(), "won");
     const [people, companyList, wonLeads] = await Promise.all([
       db
         .select({ id: users.id, name: users.name, role: users.role })
@@ -206,7 +217,7 @@ export const projectsRoutes = router()
             })
             .from(leads)
             .leftJoin(companies, eq(companies.id, leads.companyId))
-            .where(eq(leads.stage, "Won"))
+            .where(inArray(leads.stage, won))
             .orderBy(sql`${companies.name} NULLS FIRST`, asc(leads.name), asc(leads.id))
         : Promise.resolve(
             [] as Array<{ id: number; name: string; companyId: number | null; companyName: string | null }>,
@@ -220,14 +231,10 @@ export const projectsRoutes = router()
     const f = c.req.valid("json");
     const name = (f.name ?? "").trim();
     const managerId = parseId(f.projectManagerId);
-    const status = (f.status ?? "").trim() || "Planning";
-    const priority = (f.priority ?? "").trim() || "Medium";
-    const projectType = parseType(f.projectType);
-    const deliverables = parseDeliverables(f.deliverables);
-    if (!name || !managerId || Number.isNaN(managerId) || !isStatus(status) || !isPriority(priority))
-      throw badRequest("Enter a project name, owner, valid status and priority.");
-    if (!projectType) throw badRequest("Choose a project type.");
-    if (!deliverables) throw badRequest("Enter valid project deliverables.");
+    const config = await projectConfig();
+    const status = (f.status ?? "").trim() || firstStage(config);
+    if (!name || !managerId || Number.isNaN(managerId) || !findStage(config, status))
+      throw badRequest("Enter a project name, owner and valid status.");
     const manager = (
       await db.select({ id: users.id, name: users.name }).from(users).where(eq(users.id, managerId)).limit(1)
     )[0];
@@ -245,37 +252,42 @@ export const projectsRoutes = router()
               .where(eq(leads.id, leadId))
               .limit(1)
           )[0];
-      if (lead?.stage !== "Won") throw badRequest("Projects can only be linked to a won lead.");
+      if (!lead || !stagesOf(await leadConfig(), "won").includes(lead.stage))
+        throw badRequest("Projects can only be linked to a won lead.");
     }
     // A won lead decides the client; otherwise the manager picks one, or leaves it internal.
     let companyId = parseId(f.companyId);
     if (lead?.companyId) companyId = lead.companyId;
     else if (companyId !== null && (Number.isNaN(companyId) || !(await companyExists(companyId))))
       throw badRequest("Choose a valid client company.");
-    const { budget, startDate, targetDate } = parseBudgetAndDates(f);
+    // The middle of the usual three, where the company still offers it and nothing was chosen.
+    const usual = findField(config, "priority")?.options.find((o) => o.key === "Medium" && !o.off)?.key;
 
     const valid = await allUserIds();
     const team = [...new Set([managerId, ...memberIdSet(f.memberIds)])].filter((id) => valid.has(id));
     const id = await transaction(async (tx) => {
+      const values = await projectValues(
+        tx,
+        user,
+        config,
+        { ...f, priority: f.priority === undefined ? usual : f.priority },
+        null,
+      );
       const [row] = await tx
         .insert(projects)
         .values({
           name,
           leadId: lead?.id ?? null,
           companyId: companyId || null,
-          projectType,
-          deliverables,
+          ...values,
           projectManagerId: managerId,
           status,
-          priority,
-          startDate,
-          targetDate,
-          budget,
-          description: (f.description ?? "").trim(),
+          closedAs: endOf(config, status),
           createdBy: user.id,
         })
         .returning({ id: projects.id });
       const projectId = row!.id;
+      await tieFiles(tx, "project", projectId, config, values.custom);
       if (team.length) await tx.insert(projectMembers).values(team.map((userId) => ({ projectId, userId })));
       await logProjectEvent(
         tx,
@@ -287,7 +299,7 @@ export const projectsRoutes = router()
       await logActivity(tx, user, "Created project", "project", projectId, name, "Project management");
       return projectId;
     });
-    return c.json({ id, message: "Project created and team assigned." });
+    return c.json({ id, message: `${config.names.one} created and team assigned.` });
   })
 
   .get("/:id", v("param", idParam), async (c) => {
@@ -354,7 +366,7 @@ export const projectsRoutes = router()
 
     const tracked = spent.reduce((n, r) => n + r.seconds, 0);
     const estimated = tasks.reduce((n, t) => n + (t.estimateMinutes ?? 0), 0) * 60;
-    const statusCounts = Object.fromEntries(TASK_STATUSES.map((s) => [s, 0])) as Record<string, number>;
+    const statusCounts: Record<string, number> = {};
     for (const t of tasks) statusCounts[t.status] = (statusCounts[t.status] ?? 0) + 1;
 
     let billing: {
@@ -402,8 +414,9 @@ export const projectsRoutes = router()
         over: estimated > 0 && tracked > estimated,
       },
       tasks: {
-        total: tasks.length,
-        completed: statusCounts.Complete ?? 0,
+        // As in the list: a cancelled task is no longer work to be done.
+        total: tasks.filter((t) => t.closedAs !== "stopped").length,
+        completed: tasks.filter((t) => t.closedAs === "won").length,
         byStatus: statusCounts,
       },
       billing,
@@ -425,29 +438,31 @@ export const projectsRoutes = router()
     const name = f.name === undefined ? p.name : (f.name ?? "").trim();
     const managerId = f.projectManagerId === undefined ? p.projectManagerId : parseId(f.projectManagerId);
     const status = f.status === undefined ? p.status : (f.status ?? "").trim();
-    const priority = f.priority === undefined ? p.priority : (f.priority ?? "").trim();
-    const projectType = f.projectType === undefined ? (p.projectType ?? "") : parseType(f.projectType);
-    const deliverables = f.deliverables === undefined ? p.deliverables : parseDeliverables(f.deliverables);
+    const config = await projectConfig();
     const companyId = f.companyId === undefined ? p.companyId : parseId(f.companyId);
     const valid = await allUserIds();
-    if (
-      !name ||
-      managerId === null ||
-      !valid.has(managerId) ||
-      !isStatus(status) ||
-      !isPriority(priority) ||
-      !projectType
-    )
-      throw badRequest("Enter a project name, owner, type, status and priority.");
-    if (!deliverables) throw badRequest("Enter valid project deliverables.");
+    if (!name || managerId === null || !valid.has(managerId) || !status)
+      throw badRequest("Enter a project name, owner and status.");
+    checkProjectStatus(user, config, p.status, status);
     if (companyId !== null && (Number.isNaN(companyId) || !(await companyExists(companyId))))
       throw badRequest("Choose a valid client company.");
-    const { budget, startDate, targetDate } = parseBudgetAndDates({
-      budget: f.budget === undefined ? p.budget : f.budget,
-      startDate: f.startDate === undefined ? p.startDate : f.startDate,
-      targetDate: f.targetDate === undefined ? p.targetDate : f.targetDate,
-    });
-    const description = f.description === undefined ? (p.description ?? "") : (f.description ?? "").trim();
+    // A key left out keeps its value.
+    const { custom, deliverables, ...values } = await projectValues(
+      db,
+      user,
+      config,
+      {
+        projectType: f.projectType === undefined ? p.projectType : f.projectType,
+        deliverables: f.deliverables === undefined ? p.deliverables : f.deliverables,
+        priority: f.priority === undefined ? p.priority : f.priority,
+        budget: f.budget === undefined ? p.budget : f.budget,
+        startDate: f.startDate === undefined ? p.startDate : f.startDate,
+        targetDate: f.targetDate === undefined ? p.targetDate : f.targetDate,
+        description: f.description === undefined ? p.description : f.description,
+        custom: f.custom,
+      },
+      p,
+    );
 
     const current = new Set(
       (
@@ -462,18 +477,7 @@ export const projectsRoutes = router()
         ? new Set([...current, managerId].filter((uid) => valid.has(uid)))
         : new Set([...memberIdSet(f.memberIds), managerId].filter((uid) => valid.has(uid)));
 
-    const next = {
-      name,
-      projectType,
-      companyId,
-      projectManagerId: managerId,
-      status,
-      priority,
-      budget,
-      startDate,
-      targetDate,
-      description,
-    };
+    const next = { ...values, name, companyId, projectManagerId: managerId, status };
     const labels: Array<[keyof typeof next, string, unknown]> = [
       ["name", "name", p.name],
       ["projectType", "type", p.projectType],
@@ -488,6 +492,9 @@ export const projectsRoutes = router()
     ];
     const changed = labels.filter(([key, , old]) => next[key] !== old).map(([, label]) => label);
     if (deliverables.join("\n") !== p.deliverables.join("\n")) changed.push("deliverables");
+    for (const x of config.fields)
+      if (!x.builtIn && JSON.stringify(custom[x.key] ?? null) !== JSON.stringify(p.custom[x.key] ?? null))
+        changed.push(x.label);
     const sameTeam = wanted.size === current.size && [...wanted].every((uid) => current.has(uid));
     if (!sameTeam) changed.push("team");
     if (!changed.length) return c.json({ changed, message: "No changes to save." });
@@ -495,8 +502,9 @@ export const projectsRoutes = router()
     await transaction(async (tx) => {
       await tx
         .update(projects)
-        .set({ ...next, deliverables, updatedAt: new Date() })
+        .set({ ...next, deliverables, custom, closedAs: endOf(config, status), updatedAt: new Date() })
         .where(eq(projects.id, id));
+      await tieFiles(tx, "project", id, config, custom);
       const add = [...wanted].filter((uid) => !current.has(uid));
       const remove = [...current].filter((uid) => !wanted.has(uid));
       if (add.length)
@@ -516,7 +524,7 @@ export const projectsRoutes = router()
         console.error(`re-filing task files for project ${id} failed`, err);
       }
     }
-    return c.json({ changed, message: "Project updated." });
+    return c.json({ changed, message: `${config.names.one} updated.` });
   })
 
   .post("/:id/status", v("param", idParam), v("json", z.object({ status: rawText })), async (c) => {
@@ -526,14 +534,25 @@ export const projectsRoutes = router()
     const { project: p } = await loadVisibleProject(user, id);
     if (!canManageProject(user, p))
       throw forbidden("Only the project owner or a manager can update this project.");
-    if (!isStatus(status)) throw badRequest("Choose a valid project status.");
-    if (status === p.status) return c.json({ status, changed: false });
+    const config = await projectConfig();
+    const label = stageLabel(config, status);
+    if (status === p.status) return c.json({ status, label, changed: false });
+    checkProjectStatus(user, config, p.status, status);
     await transaction(async (tx) => {
-      await tx.update(projects).set({ status, updatedAt: new Date() }).where(eq(projects.id, id));
-      await logProjectEvent(tx, user, id, "Project status updated", `${p.status} → ${status}`);
-      await logActivity(tx, user, "Updated project status", "project", id, p.name, status);
+      await tx
+        .update(projects)
+        .set({ status, closedAs: endOf(config, status), updatedAt: new Date() })
+        .where(eq(projects.id, id));
+      await logProjectEvent(
+        tx,
+        user,
+        id,
+        "Project status updated",
+        `${stageLabel(config, p.status)} → ${label}`,
+      );
+      await logActivity(tx, user, "Updated project status", "project", id, p.name, label);
     });
-    return c.json({ status, changed: true });
+    return c.json({ status, label, changed: true });
   })
 
   .post(
@@ -549,7 +568,11 @@ export const projectsRoutes = router()
       if (!canManageProject(user, p))
         throw forbidden("Only the project owner or a manager can update this project.");
       const companyId = parseId(f.companyId);
-      const projectType = parseType(f.projectType);
+      const typeField = findField(await projectConfig(), "projectType")!;
+      const projectType = typeField.hidden
+        ? (p.projectType ?? "")
+        : parseType(f.projectType, typeField.options);
+      const typeName = (key: string | null) => (key ? optionLabel(typeField.options, key) : "Not set");
       const company =
         companyId !== null && !Number.isNaN(companyId)
           ? (
@@ -560,22 +583,23 @@ export const projectsRoutes = router()
                 .limit(1)
             )[0]
           : undefined;
-      if ((companyId !== null && !company) || !projectType)
+      if ((companyId !== null && !company) || (typeField.required && !projectType))
         throw badRequest("Choose a valid client and project type.");
       const changes: string[] = [];
       if ((company?.id ?? null) !== p.companyId)
         changes.push(`Client: ${row.companyName || "Internal"} → ${company ? company.name : "Internal"}`);
-      if (projectType !== p.projectType) changes.push(`Type: ${p.projectType || "Not set"} → ${projectType}`);
+      if (projectType !== (p.projectType ?? ""))
+        changes.push(`Type: ${typeName(p.projectType)} → ${typeName(projectType)}`);
       if (!changes.length) return c.json({ changed: false, message: "" });
       await transaction(async (tx) => {
         await tx
           .update(projects)
-          .set({ companyId: company?.id ?? null, projectType, updatedAt: new Date() })
+          .set({ companyId: company?.id ?? null, projectType: projectType || null, updatedAt: new Date() })
           .where(eq(projects.id, id));
         await logProjectEvent(tx, user, id, "Project details updated", changes.join("; "));
         await logActivity(tx, user, "Updated project details", "project", id, p.name, changes.join("; "));
       });
-      return c.json({ changed: true, message: "Project details updated." });
+      return c.json({ changed: true, message: "Details updated." });
     },
   )
 

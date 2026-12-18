@@ -1,4 +1,5 @@
-import { and, asc, count, sql as dsql, eq, gte, isNull, lt, or } from "drizzle-orm";
+import { cleanAppearance } from "@crm/shared/appearance";
+import { and, asc, count, sql as dsql, eq, gte, isNotNull, isNull, lt, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { deleteCookie, getCookie, getSignedCookie, setCookie, setSignedCookie } from "hono/cookie";
 import { z } from "zod";
@@ -8,9 +9,22 @@ import { env, googleConfigured } from "../env";
 import { logActivity } from "../lib/audit";
 import type { AppEnv } from "../lib/context";
 import { AppError, badRequest, notFound } from "../lib/errors";
+import { passwordWork, verifyPassword } from "../lib/passwords";
+import { storage } from "../lib/storage";
 import { isEmail, v } from "../lib/validate";
+import { logoKey, pictureUrl } from "../modules/customize/routes";
+import { findByLogin, TEMPORARY_DAYS } from "../modules/users/manage";
+import { currentTenant } from "../tenancy/context";
+import { redeemTicket } from "../tenancy/support";
 import { finishGoogle, startGoogle } from "./google";
-import { cookieOptions, createSession, deleteSession, loadSession, SESSION_COOKIE } from "./sessions";
+import {
+  cookieOptions,
+  createSession,
+  deleteSession,
+  loadSession,
+  PASSWORD_SESSION_DAYS,
+  SESSION_COOKIE,
+} from "./sessions";
 
 const OAUTH_COOKIE = "crm_oauth";
 
@@ -22,19 +36,72 @@ async function userCount() {
   return (await db.select({ n: count() }).from(users))[0]!.n;
 }
 
+async function anyPassword() {
+  const [row] = await db.select({ id: users.id }).from(users).where(isNotNull(users.passwordHash)).limit(1);
+  return Boolean(row);
+}
+
+// Checked when the person is unknown, so a wrong ID takes as long as a wrong password.
+let decoy: Promise<string> | null = null;
+
 function loginError(message: string) {
   return `/login?error=${encodeURIComponent(message)}`;
 }
 
+/**
+ * First-run setup, the start-up emails and the recovery password come from this server's own settings
+ * and belong to the company that runs it. They must never open another company.
+ */
+const ownServer = () => currentTenant().isPrimary;
+
 export const authRoutes = new Hono<AppEnv>()
   .get("/me", async (c) => {
     const session = await loadSession(getCookie(c, SESSION_COOKIE) ?? "");
+    const { name, modules, logo, icon, theme } = currentTenant();
+    const user = session?.user;
+    const [own] = user
+      ? await db.select({ appearance: users.appearance }).from(users).where(eq(users.id, user.id))
+      : [];
     return c.json({
-      user: session?.user ?? null,
-      setupNeeded: (await userCount()) === 0,
+      // Null follows the company. A manager's look is the company's, so they never have one apart.
+      user: user
+        ? {
+            ...user,
+            appearance: own?.appearance && user.role !== "manager" ? cleanAppearance(own.appearance) : null,
+          }
+        : null,
+      // logo: the logo files shipped with the app are the first company's.
+      company: {
+        name,
+        modules,
+        logo: ownServer() && !logo,
+        logoUrl: pictureUrl(logo),
+        iconUrl: pictureUrl(icon),
+        look: theme?.look ? cleanAppearance(theme.look) : null,
+        mode: theme?.mode ?? null,
+      },
+      // Shown on the sign-in page. The first company has only ever used Google, until someone there
+      // is given a password.
+      passwordEnabled: !ownServer() || (await anyPassword()),
+      setupNeeded: ownServer() && (await userCount()) === 0,
       googleEnabled: googleConfigured,
-      recoveryEnabled: env.MANUAL_ADMIN_LOGIN_ENABLED,
+      recoveryEnabled: env.MANUAL_ADMIN_LOGIN_ENABLED && ownServer(),
       devLogin: env.DEV_LOGIN,
+    });
+  })
+
+  // The logo or the icon. On the sign-in page too, so it needs no session. The name changes with
+  // every upload.
+  .get("/logo/:file", async (c) => {
+    const { logo, icon } = currentTenant();
+    const file = [logo, icon].find((f) => f && f === c.req.param("file"));
+    if (!file || !storage.exists(logoKey(file))) throw notFound();
+    return new Response(storage.file(logoKey(file)), {
+      headers: {
+        "Content-Type": "image/png",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "public, max-age=31536000, immutable",
+      },
     });
   })
 
@@ -42,6 +109,7 @@ export const authRoutes = new Hono<AppEnv>()
     "/setup",
     v("json", z.object({ name: z.string().default(""), email: z.string().default("") })),
     async (c) => {
+      if (!ownServer()) throw notFound();
       const name = c.req.valid("json").name.trim();
       const email = c.req.valid("json").email.trim().toLowerCase();
       if ((await userCount()) > 0) throw new AppError(409, "Setup is already complete.");
@@ -93,7 +161,7 @@ export const authRoutes = new Hono<AppEnv>()
     const { email, sub } = profile;
     if (!email || !sub || !profile.emailVerified)
       return c.redirect(loginError("Google did not provide a verified email address."));
-    const domain = env.GOOGLE_ALLOWED_DOMAIN;
+    const domain = currentTenant().emailDomain;
     if (domain && email.split("@").pop() !== domain)
       return c.redirect(loginError(`Use your @${domain} Google account.`));
 
@@ -109,7 +177,7 @@ export const authRoutes = new Hono<AppEnv>()
       if (user?.googleSub && user.googleSub !== sub)
         return c.redirect(loginError("That CRM email is already linked to another Google account."));
     }
-    if (!user && env.GOOGLE_BOOTSTRAP_EMAILS.includes(email)) {
+    if (!user && ownServer() && env.GOOGLE_BOOTSTRAP_EMAILS.includes(email)) {
       user = (
         await db
           .select()
@@ -136,7 +204,7 @@ export const authRoutes = new Hono<AppEnv>()
     if (!user)
       return c.redirect(
         loginError(
-          "This Google account is not authorized for QuantumLoop CRM. Ask a manager to add its email.",
+          `This Google account is not authorized for ${currentTenant().name}. Ask a manager to add its email.`,
         ),
       );
 
@@ -169,7 +237,7 @@ export const authRoutes = new Hono<AppEnv>()
     "/recovery-login",
     v("json", z.object({ username: z.string().default(""), password: z.string().default("") })),
     async (c) => {
-      if (!env.MANUAL_ADMIN_LOGIN_ENABLED) throw notFound();
+      if (!env.MANUAL_ADMIN_LOGIN_ENABLED || !ownServer()) throw notFound();
       const username = c.req.valid("json").username.trim().toLowerCase();
       const { password } = c.req.valid("json");
       const remoteAddr = (c.get("remoteAddr") || "unknown").slice(0, 100);
@@ -196,7 +264,7 @@ export const authRoutes = new Hono<AppEnv>()
         username === env.MANUAL_ADMIN_USERNAME
       ) {
         try {
-          valid = await Bun.password.verify(password, env.MANUAL_ADMIN_PASSWORD_HASH);
+          valid = await verifyPassword(password, env.MANUAL_ADMIN_PASSWORD_HASH);
         } catch {
           valid = false;
         }
@@ -270,10 +338,89 @@ export const authRoutes = new Hono<AppEnv>()
     },
   )
 
+  // Employee ID, phone or email, with a password a manager gave and the person then changed.
+  .post(
+    "/password-login",
+    v("json", z.object({ login: z.string().max(200), password: z.string().max(200) })),
+    async (c) => {
+      const { login, password } = c.req.valid("json");
+      const key = `pw:${login.trim().toLowerCase()}`.slice(0, 200);
+      const remoteAddr = (c.get("remoteAddr") || "unknown").slice(0, 100);
+      const recent = and(
+        eq(adminLoginAttempts.success, false),
+        gte(adminLoginAttempts.attemptedAt, new Date(Date.now() - 15 * 60_000)),
+        dsql`${adminLoginAttempts.username} LIKE 'pw:%'`,
+      );
+      const found = await findByLogin(login);
+      // Counted per person as well, so trying their phone, ID and email in turn gains nothing.
+      const person = found ? `pw:#${found.id}` : key;
+      const tooMany = async () => {
+        const [[on], [from]] = await Promise.all([
+          db
+            .select({ n: count() })
+            .from(adminLoginAttempts)
+            .where(and(recent, eq(adminLoginAttempts.username, person))),
+          db
+            .select({ n: count() })
+            .from(adminLoginAttempts)
+            .where(and(recent, eq(adminLoginAttempts.remoteAddr, remoteAddr))),
+        ]);
+        // A whole branch can share one internet address, so that limit is much higher.
+        if (on!.n >= 5 || from!.n >= 60)
+          throw new AppError(429, "Too many wrong passwords. Try again in 15 minutes, or ask for a new one.");
+      };
+      // Before waiting for a turn, so someone already locked out costs nothing more.
+      await tooMany();
+      const user = await passwordWork(async (work) => {
+        // And again in its turn: attempts sent together were all counted before any of them was checked.
+        await tooMany();
+        decoy ??= work.hash(crypto.randomUUID());
+        const ok = await work.verify(password, found?.passwordHash ?? (await decoy));
+        if (ok && found?.passwordHash) return found;
+        await db
+          .delete(adminLoginAttempts)
+          .where(lt(adminLoginAttempts.attemptedAt, new Date(Date.now() - 86_400_000)));
+        await db.insert(adminLoginAttempts).values({ username: person, remoteAddr, success: false });
+        if (found)
+          await logActivity(db, null, "Failed Sign-in", "auth", found.id, found.name, "Wrong password");
+        throw new AppError(400, "That ID or password is not right.");
+      });
+      const age = Date.now() - (user.passwordSetAt?.getTime() ?? 0);
+      if (user.mustChangePassword && age > TEMPORARY_DAYS * 86_400_000)
+        throw new AppError(400, "That temporary password has expired. Ask your manager for a new one.");
+      const session = await db.transaction(async (tx) => {
+        await tx.delete(adminLoginAttempts).where(eq(adminLoginAttempts.username, person));
+        await tx.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id));
+        const s = await createSession(tx, user.id, c.req.header("user-agent"), PASSWORD_SESSION_DAYS);
+        await logActivity(tx, user, "Login with Password", "auth", user.id, user.name);
+        return s;
+      });
+      setCookie(c, SESSION_COOKIE, session.token, cookieOptions(session.expiresAt));
+      return c.json({ ok: true });
+    },
+  )
+
+  // A super admin arriving with a one-time pass, where a manager here has let support in.
+  .get("/support", async (c) => {
+    c.header("Referrer-Policy", "no-referrer");
+    c.header("Cache-Control", "no-store");
+    const session = await redeemTicket(c.req.query("ticket") ?? "", c.req.header("user-agent"));
+    if (!session)
+      return c.redirect(
+        loginError("That support link has been used or has run out. Open the company again."),
+      );
+    setCookie(c, SESSION_COOKIE, session.token, cookieOptions(session.expiresAt));
+    return c.redirect("/");
+  })
+
   .post("/logout", async (c) => {
     const session = await loadSession(getCookie(c, SESSION_COOKIE) ?? "");
     if (session) {
-      await logActivity(db, session.user, "Logout", "auth", session.user.id, session.user.name);
+      // A support visit is logged under the visitor's own name, not the manager's.
+      const who = session.user.support
+        ? { id: null as never, name: `Support: ${session.user.support}` }
+        : session.user;
+      await logActivity(db, who, "Logout", "auth", session.user.id, session.user.name);
       await deleteSession(session.id);
     }
     deleteCookie(c, SESSION_COOKIE, { path: "/" });

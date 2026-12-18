@@ -12,6 +12,7 @@ export const Route = createFileRoute("/_app/leads/")({
     tag: text,
     interest: text,
     mine: z.boolean().optional().catch(undefined),
+    where: z.record(z.string(), z.coerce.string()).optional().catch(undefined),
   }),
   loaderDeps: ({ search }) => search,
   loader: async ({ context, deps }) => {

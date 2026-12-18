@@ -69,6 +69,10 @@ function NewInvoiceRoute() {
     };
   });
   return (
-    <InvoiceForm initial={initial} renewalId={initial.items[0]?.name && renewalId ? renewalId : undefined} />
+    <InvoiceForm
+      initial={initial}
+      homeState={next.homeState}
+      renewalId={initial.items[0]?.name && renewalId ? renewalId : undefined}
+    />
   );
 }

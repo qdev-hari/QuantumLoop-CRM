@@ -1,13 +1,18 @@
+import { STANDARD } from "@crm/shared/appearance";
 import { AlertCircle } from "lucide-react";
 import { FadeIn } from "@/components/motion";
-import { useBackground, useTheme } from "@/lib/theme";
+import { backgroundById } from "@/lib/backgrounds";
+import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { BackgroundCanvas } from "./background-canvas";
+import { CompanyLogo } from "./company-logo";
 
-/* The sign-in screens: the background chosen in the Theme menu fills the left half (a band across
+/* The sign-in screens: the standard moving gradient, whatever theme is chosen, fills the left half (a band across
    the top on phones), and the card sits on the right half, white in light mode and dark grey in dark
    mode. The card keeps the Flask app's look (templates/auth_base.html): theme switch, the logo over
    a rule, then the page, at the sizes measured from the running Flask app. */
+
+const BACKGROUND = backgroundById(STANDARD.background);
 
 function ThemeSwitch() {
   const [theme, setTheme] = useTheme();
@@ -19,7 +24,7 @@ function ThemeSwitch() {
       className={cn(
         "absolute top-4 right-4 grid size-7 place-items-center rounded-control border text-[13px] leading-none transition-colors",
         "border-line text-faint hover:border-control-line hover:text-ink",
-        "dark:border-white/16 dark:bg-white/10 dark:text-[#dce6f6] dark:hover:border-white/30",
+        " dark:bg-white/10 dark:text-[#dce6f6]",
       )}
     >
       <span aria-hidden>{theme === "dark" ? "☀" : "☾"}</span>
@@ -31,18 +36,23 @@ export function AuthCard({
   eyebrow,
   title,
   subtitle,
+  brand,
+  logoUrl,
   children,
 }: {
   eyebrow?: string;
   title: string;
   subtitle?: React.ReactNode;
+  /** Shown instead of the QuantumLoop logo, on sites that are not QuantumLoop's. */
+  brand?: string;
+  /** The company's own logo, shown instead of its name. */
+  logoUrl?: string | null;
   children: React.ReactNode;
 }) {
-  const [background] = useBackground();
   return (
     <div className="grid min-h-dvh grid-rows-[140px_minmax(0,1fr)] bg-panel nav:grid-cols-2 nav:grid-rows-1">
       <div className="relative overflow-hidden">
-        <BackgroundCanvas background={background} className="absolute inset-0" />
+        <BackgroundCanvas background={BACKGROUND} className="absolute inset-0" />
       </div>
       <div className="grid place-items-center px-4 py-8 max-[520px]:p-4">
         <FadeIn className="w-full max-w-[460px]">
@@ -56,30 +66,38 @@ export function AuthCard({
             <ThemeSwitch />
             <div
               className={cn(
-                "mb-8 flex items-center border-b border-white/75 pr-12 pb-6 dark:border-white/12",
+                "mb-8 flex items-center border-b border-transparent pr-12 pb-6",
                 "max-[520px]:mb-6 max-[520px]:pr-10 max-[520px]:pb-4",
               )}
             >
-              <img
-                src="/logo.svg"
-                alt="QuantumLoop"
-                className={cn(
-                  "h-auto max-h-[54px] w-auto max-w-[290px] dark:hidden",
-                  "max-[520px]:max-h-[46px] max-[520px]:max-w-[235px]",
-                )}
-              />
-              <img
-                src="/logo-light.svg"
-                alt="QuantumLoop"
-                className={cn(
-                  "hidden h-auto max-h-[54px] w-auto max-w-[290px] dark:block",
-                  "max-[520px]:max-h-[46px] max-[520px]:max-w-[235px]",
-                )}
-              />
+              {logoUrl ? (
+                <CompanyLogo src={logoUrl} name={brand ?? ""} className="max-h-[64px] max-w-[290px]" />
+              ) : brand ? (
+                <span className="break-words text-[22px] font-bold leading-tight">{brand}</span>
+              ) : (
+                <>
+                  <img
+                    src="/logo.svg"
+                    alt="QuantumLoop"
+                    className={cn(
+                      "h-auto max-h-[54px] w-auto max-w-[290px] dark:hidden",
+                      "max-[520px]:max-h-[46px] max-[520px]:max-w-[235px]",
+                    )}
+                  />
+                  <img
+                    src="/logo-light.svg"
+                    alt="QuantumLoop"
+                    className={cn(
+                      "hidden h-auto max-h-[54px] w-auto max-w-[290px] dark:block",
+                      "max-[520px]:max-h-[46px] max-[520px]:max-w-[235px]",
+                    )}
+                  />
+                </>
+              )}
             </div>
             <div className="mb-6">
               {eyebrow && (
-                <p className="mb-2 text-[11px] font-extrabold uppercase leading-[1.5] tracking-[0.11em] text-[#ff686d]">
+                <p className="mb-2 text-[11px] font-extrabold uppercase leading-[1.5] tracking-[0.11em] text-danger">
                   {eyebrow}
                 </p>
               )}
@@ -106,7 +124,7 @@ export function AuthError({ children }: { children: React.ReactNode }) {
   return (
     <div
       role="alert"
-      className="mb-6 flex gap-2.5 rounded-control border border-danger/25 border-s-[3px] border-s-danger bg-danger-soft px-3.5 py-3 text-[13px] font-semibold leading-[1.45] text-danger"
+      className="mb-6 flex gap-2.5 rounded-control border border-transparent border-s-[3px] border-s-danger bg-danger-soft px-3.5 py-3 text-[13px] font-semibold leading-[1.45] text-danger"
     >
       <AlertCircle className="mt-px size-4 shrink-0" />
       <span>{children}</span>
@@ -128,8 +146,8 @@ export function AuthNote({
     <div
       className={cn(
         "mt-3 flex items-center gap-2 rounded-control border p-3 text-left text-[12px] leading-[1.45]",
-        "border-[#e6e8ec] bg-[#f8f9fb] text-[#687080]",
-        "dark:border-[#272c36] dark:bg-white/[0.025] dark:text-[#8f96a6]",
+        "border-transparent bg-[#f8f9fb] text-[#687080]",
+        " dark:bg-white/[0.025] dark:text-[#8f96a6]",
         className,
       )}
     >

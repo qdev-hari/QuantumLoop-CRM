@@ -1,3 +1,4 @@
+import { type ModuleKey, type PermissionKey, seesOthers } from "@crm/shared/access";
 import type { Role } from "@crm/shared/enums";
 import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
 import { api, call } from "./api";
@@ -15,6 +16,18 @@ export function useMe(): Me {
   return data.user;
 }
 
+/** The company this address belongs to. */
+export function useCompany() {
+  return useSuspenseQuery(meQuery).data.company;
+}
+
 export const isManager = (u: { role: Role } | null | undefined) => u?.role === "manager";
 export const isFieldOrManager = (u: { role: Role } | null | undefined) =>
   u?.role === "manager" || u?.role === "field_sales";
+
+/** May they do this for anyone at all? The server decides for whom. */
+export const can = (u: Pick<Me, "grants"> | null | undefined, permission: PermissionKey) =>
+  Boolean(u?.grants.can[permission]);
+/** Does this module show them anyone besides themself? */
+export const oversees = (u: Pick<Me, "grants"> | null | undefined, module: ModuleKey) =>
+  Boolean(u && seesOthers(u.grants, module));

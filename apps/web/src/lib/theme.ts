@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from "react";
-import { type Background, backgroundById, DEFAULT_BACKGROUND } from "./backgrounds";
 
 const KEY = "leaddesk-theme"; // same key as the Flask app, so the preference carries over
-type Theme = "light" | "dark";
+/** The company's choice, for people who have not made one. Both are read by the script in index.html. */
+const COMPANY_KEY = "company-theme-mode";
+export type Theme = "light" | "dark";
 
 const listeners = new Set<() => void>();
 
@@ -10,68 +11,54 @@ function read(): Theme {
   return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
 }
 
+/** Whether light or dark was picked on this device. */
+export function pickedTheme() {
+  try {
+    return localStorage.getItem(KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** Draw in the company's light or dark, unless one was picked here. */
+export function followCompany(mode: Theme | null) {
+  try {
+    if (mode) localStorage.setItem(COMPANY_KEY, mode);
+    else localStorage.removeItem(COMPANY_KEY);
+  } catch {
+    // private mode
+  }
+  if (pickedTheme()) return;
+  const next = mode ?? "light";
+  if (next === read()) return;
+  document.documentElement.dataset.theme = next;
+  for (const l of listeners) l();
+}
+
+export function forgetTheme(mode: Theme | null) {
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    // private mode
+  }
+  followCompany(mode);
+}
+
 export function setTheme(theme: Theme) {
   const apply = () => {
     document.documentElement.dataset.theme = theme;
-    try {
-      localStorage.setItem(KEY, theme);
-    } catch {
-      // private mode
-    }
     for (const l of listeners) l();
   };
+  try {
+    localStorage.setItem(KEY, theme);
+  } catch {
+    // private mode
+  }
   // Cross-fade the whole page when the browser supports view transitions.
   const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
   if (doc.startViewTransition && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     doc.startViewTransition(apply);
   } else apply();
-}
-
-/** A value kept in localStorage on this device, shared live between every component using it. */
-function deviceSetting<T extends string>(key: string, fallback: T) {
-  const listeners = new Set<() => void>();
-  const read = (): T => {
-    try {
-      return (localStorage.getItem(key) as T | null) ?? fallback;
-    } catch {
-      return fallback;
-    }
-  };
-  const write = (value: T) => {
-    try {
-      localStorage.setItem(key, value);
-    } catch {
-      // private mode
-    }
-    for (const l of listeners) l();
-  };
-  const use = (): [T, (v: T) => void] => {
-    const value = useSyncExternalStore(
-      (l) => {
-        listeners.add(l);
-        return () => listeners.delete(l);
-      },
-      read,
-      () => fallback,
-    );
-    return [value, write];
-  };
-  return use;
-}
-
-// Theme menu > "Sidebar background": whether the sidebar shows the chosen background (on unless
-// switched off), and which background that is. The sign-in page always shows the chosen one.
-const useSidebarSetting = deviceSetting<"on" | "off">("sidebar-gradient", "on");
-const useBackgroundSetting = deviceSetting<string>("app-background", DEFAULT_BACKGROUND);
-
-export function useSidebarGradient(): [boolean, (on: boolean) => void] {
-  const [value, set] = useSidebarSetting();
-  return [value !== "off", (on) => set(on ? "on" : "off")];
-}
-
-export function useBackground(): [Background, (id: string) => void] {
-  const [id, set] = useBackgroundSetting();
-  return [backgroundById(id), set];
 }
 
 export function useTheme(): [Theme, (t: Theme) => void] {

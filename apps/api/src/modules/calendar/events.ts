@@ -3,7 +3,8 @@
 
 import { createHash } from "node:crypto";
 import { addDays, daysInMonth } from "@crm/shared/time";
-import { env } from "../../env";
+import { currentTenant } from "../../tenancy/context";
+import { tenantOrigin } from "../../tenancy/registry";
 import { type GoogleEvent, TIME_ZONE } from "./google";
 
 export type Kind = "task" | "reminder" | "lead";
@@ -17,7 +18,7 @@ export function contentHash(event: GoogleEvent) {
   return createHash("sha256").update(JSON.stringify(event)).digest("base64url");
 }
 
-const link = (path: string) => `${env.APP_URL.replace(/\/$/, "")}${path}`;
+const link = (path: string) => `${tenantOrigin(currentTenant())}${path}`;
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /** "YYYY-MM-DDTHH:MM" plus some minutes, on the wall clock. */
@@ -53,7 +54,9 @@ export type TaskRow = {
   title: string;
   description: string | null;
   status: string;
+  /** Its status and priority as the company calls them. */
   priority: string | null;
+  closedAs: string | null;
   startDate: string | null;
   dueDate: string | null;
   startTime: string | null;
@@ -87,7 +90,7 @@ export function taskEvent(t: TaskRow, userId: number): GoogleEvent | null {
   const timing = taskTiming(t);
   if (!timing) return null;
   const url = link(`/tasks/${t.id}`);
-  const done = t.status === "Complete";
+  const done = t.closedAs !== null;
   return {
     ...base(
       "task",

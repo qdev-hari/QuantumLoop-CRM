@@ -85,10 +85,16 @@ export function NotificationsMenu({ children, count }: { children: React.ReactNo
                 setOpen(false);
                 if (n.leadId) navigate({ to: "/leads/$id", params: { id: String(n.leadId) } });
                 else if (n.taskId) navigate({ to: "/tasks/$id", params: { id: String(n.taskId) } });
+                else if (n.caseId) navigate({ to: "/cases/$id", params: { id: String(n.caseId) } });
                 else if (n.renewalId) navigate({ to: "/renewals/$id", params: { id: String(n.renewalId) } });
-                else if (n.kind === "attendance_wfh" || n.kind === "attendance_request")
+                else if (
+                  ["attendance_wfh", "attendance_request", "attendance_missing"].includes(n.kind ?? "")
+                )
                   navigate({ to: "/attendance/team", search: { tab: "approvals" } });
                 else if (n.kind.startsWith("attendance")) navigate({ to: "/attendance" });
+                else if (n.kind.startsWith("case_")) navigate({ to: "/cases" });
+                else if (n.kind === "help_reply") navigate({ to: "/help" });
+                else if (n.kind === "billing") navigate({ to: "/customize", search: { tab: "company" } });
                 else if (n.kind === "teamwork_digest")
                   navigate({ to: "/team-work", search: { tab: "digest" } });
                 else if (n.kind === "teamwork_reminder")

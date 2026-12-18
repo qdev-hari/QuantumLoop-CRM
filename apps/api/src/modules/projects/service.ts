@@ -1,14 +1,19 @@
 // Project business rules (SPEC 10, app.py L2296-2643): loading a visible project, form parsing
 // that mirrors the Flask validation messages, and the report payload (SPEC 11).
+import { seesOthers } from "@crm/shared/access";
+import { PROJECT_DELIVERABLES_MAX, PROJECT_OPTION_MAX_LENGTH } from "@crm/shared/enums";
 import {
-  matchOption,
-  PRIORITIES,
-  PROJECT_DELIVERABLES,
-  PROJECT_DELIVERABLES_MAX,
-  PROJECT_OPTION_MAX_LENGTH,
-  PROJECT_STATUSES,
-  PROJECT_TYPES,
-} from "@crm/shared/enums";
+  cleanValue,
+  findField,
+  findStage,
+  missingFields,
+  moveProblem,
+  type Option,
+  optionLabel,
+  type RecordConfig,
+  type StageTone,
+  stageLabel,
+} from "@crm/shared/records";
 import { isIsoDate, todayIst } from "@crm/shared/time";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -24,6 +29,7 @@ import {
 } from "../../db/schema";
 import type { CurrentUser } from "../../lib/context";
 import { badRequest, notFound } from "../../lib/errors";
+import { cleanCustom, projectConfig, taskConfig } from "../customize/service";
 import { visibleProjects } from "./policy";
 
 export const projectManager = alias(users, "project_manager");
@@ -71,7 +77,7 @@ export function parseId(value: RawId): number | null {
 export function parseBudget(value: number | string | null | undefined): number | null | undefined {
   if (value === null || value === undefined) return null;
   if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
-  const t = value.trim();
+  const t = value.replace(/[₹,\s]/g, "");
   if (!t) return null;
   const n = Number(t);
   return Number.isFinite(n) ? n : undefined;
@@ -93,24 +99,87 @@ export function memberIdSet(values: Array<number | string> | undefined): Set<num
   return out;
 }
 
-export const isStatus = (s: string) => (PROJECT_STATUSES as readonly string[]).includes(s);
-export const isPriority = (s: string) => (PRIORITIES as readonly string[]).includes(s);
-/** A listed type in its listed spelling, or any custom one; "" when blank or too long. */
-export function parseType(value: string | null | undefined): string {
+/** The option meant, by key or name, or what was typed. */
+function listed(options: Option[], text: string) {
+  const same = (a: string) => a.toLowerCase() === text.toLowerCase();
+  return (options.find((o) => o.key === text) ?? options.find((o) => !o.off && same(o.label)))?.key ?? text;
+}
+/** A type the company offers, or any other one typed; "" when blank or too long. */
+export function parseType(value: string | null | undefined, options: Option[]): string {
   const t = (value ?? "").trim().replace(/\s+/g, " ");
   if (!t || t.length > PROJECT_OPTION_MAX_LENGTH) return "";
-  return matchOption(PROJECT_TYPES, t) || t;
+  return listed(options, t);
+}
+
+/** Everything a project says about itself, checked against the company's setup. */
+export async function projectValues(
+  tx: Tx,
+  me: CurrentUser,
+  config: RecordConfig,
+  given: Partial<
+    Record<"projectType" | "priority" | "startDate" | "targetDate" | "description", string | null>
+  > & {
+    deliverables?: string[] | null;
+    budget?: number | string | null;
+    custom?: Record<string, unknown>;
+  },
+  old: typeof projects.$inferSelect | null,
+) {
+  const options = (key: string) => findField(config, key)?.options ?? [];
+  const projectType = parseType(given.projectType, options("projectType"));
+  if (given.projectType?.trim() && !projectType)
+    throw badRequest("Choose a project type.", { projectType: "Choose a shorter name." });
+  const deliverables = parseDeliverables(given.deliverables, options("deliverables"));
+  if (!deliverables) throw badRequest("Enter valid project deliverables.");
+  const { budget, startDate, targetDate } = parseBudgetAndDates(given);
+  const description = (given.description ?? "").trim();
+  const priorityField = findField(config, "priority")!;
+  let priority = old?.priority ?? "";
+  if (!priorityField.hidden) {
+    const r = cleanValue(priorityField, given.priority ?? null, old?.priority);
+    if ("problem" in r) throw badRequest(r.problem, { priority: r.problem });
+    priority = (r.value as string | null) ?? "";
+  }
+  const own = {
+    projectType: projectType || null,
+    deliverables,
+    priority,
+    startDate,
+    targetDate,
+    budget,
+    description,
+  };
+  const custom = await cleanCustom(tx, config, given.custom, old?.custom, { me, type: "project" });
+  const all: Record<string, unknown> = own;
+  const missing = missingFields("project", config, (k) => (k in all ? all[k] : custom[k]), !old);
+  const first = Object.values(missing)[0];
+  if (first) throw badRequest(first, missing);
+  return { ...own, custom };
+}
+
+/** Whether a project may go to this status. Only its owner and managers ever ask. */
+export function checkProjectStatus(me: CurrentUser, config: RecordConfig, from: string, to: string) {
+  if (from === to) return;
+  if (!findStage(config, to)) throw badRequest("Choose a valid project status.");
+  const problem = moveProblem(config, from, to, {
+    manager: me.role === "manager",
+    oversees: seesOthers(me.grants, "projects"),
+  });
+  if (problem) throw badRequest(problem);
 }
 
 /** Listed or custom deliverables, blanks and repeats dropped; undefined when one is too long or there are too many. */
-export function parseDeliverables(values: readonly string[] | null | undefined): string[] | undefined {
+export function parseDeliverables(
+  values: readonly string[] | null | undefined,
+  options: Option[],
+): string[] | undefined {
   const out: string[] = [];
   const seen = new Set<string>();
   for (const raw of values ?? []) {
     const t = raw.trim().replace(/\s+/g, " ");
     if (!t) continue;
     if (t.length > PROJECT_OPTION_MAX_LENGTH) return undefined;
-    const item = matchOption(PROJECT_DELIVERABLES, t) || t;
+    const item = listed(options, t);
     if (seen.has(item.toLowerCase())) continue;
     seen.add(item.toLowerCase());
     out.push(item);
@@ -140,6 +209,7 @@ export type ProjectTask = {
   parentId: number | null;
   title: string;
   status: string;
+  closedAs: string | null;
   startDate: string | null;
   dueDate: string | null;
   estimateMinutes: number | null;
@@ -154,6 +224,7 @@ export async function projectTasks(projectId: number, tx: Tx = db): Promise<Proj
       parentId: workTasks.parentId,
       title: workTasks.title,
       status: workTasks.status,
+      closedAs: workTasks.closedAs,
       startDate: workTasks.startDate,
       dueDate: workTasks.dueDate,
       estimateMinutes: workTasks.estimateMinutes,
@@ -199,6 +270,7 @@ export function reportRows(tasks: ProjectTask[]) {
   const out: Array<{
     title: string;
     status: string;
+    closedAs: string | null;
     start: string | null;
     due: string | null;
     level: 0 | 1;
@@ -208,6 +280,7 @@ export function reportRows(tasks: ProjectTask[]) {
     out.push({
       title: t.title,
       status: t.status,
+      closedAs: t.closedAs,
       start: t.startDate,
       due: t.dueDate,
       level,
@@ -220,24 +293,44 @@ export function reportRows(tasks: ProjectTask[]) {
   return out;
 }
 
+const REPORT_COLOURS: Record<StageTone, string> = {
+  neutral: "#A8B3C7",
+  blue: "#2F5FA8",
+  violet: "#7A5CE0",
+  orange: "#C9762B",
+  warning: "#E39A1E",
+  danger: "#D8383E",
+  success: "#2E9964",
+};
+
 /** The project-report payload (SPEC 11) and its download name. */
 export async function reportPayload(row: LoadedProject) {
   const p = row.project;
   const settings = (await db.select().from(companySettings).where(eq(companySettings.id, 1)).limit(1))[0];
   const today = todayIst();
+  const [config, tasks] = [await projectConfig(), await taskConfig()];
+  const first = tasks.stages[0]!.key;
   const payload = {
     company: { name: settings?.name ?? "", website: settings?.website ?? "" },
     project: {
       name: p.name,
       client: row.companyName,
-      type: p.projectType,
-      status: p.status,
+      type: p.projectType && optionLabel(findField(config, "projectType")?.options ?? [], p.projectType),
+      status: stageLabel(config, p.status),
       start: p.startDate,
       target: p.targetDate,
       manager: row.managerName,
       description: p.description,
     },
-    tasks: reportRows(await projectTasks(p.id)),
+    statuses: tasks.stages.map((s) => ({ label: s.label, colour: REPORT_COLOURS[s.tone] })),
+    tasks: reportRows(await projectTasks(p.id)).map(({ closedAs, ...t }) => ({
+      ...t,
+      status: stageLabel(tasks, t.status),
+      done: closedAs === "won",
+      closed: closedAs !== null,
+      // Anything past the first status has been begun.
+      active: closedAs === null && t.status !== first,
+    })),
     today,
   };
   const safe = p.name.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "project";

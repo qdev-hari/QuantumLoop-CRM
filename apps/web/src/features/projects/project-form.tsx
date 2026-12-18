@@ -1,4 +1,5 @@
-import { PRIORITIES, PROJECT_STATUSES, ROLE_LABELS, type Role } from "@crm/shared/enums";
+import { ROLE_LABELS, type Role } from "@crm/shared/enums";
+import { findField, firstStage, movesFrom, offered } from "@crm/shared/records";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Search } from "lucide-react";
@@ -7,9 +8,12 @@ import { PageHeader } from "@/components/layout/app-shell";
 import { FadeIn } from "@/components/motion";
 import { Button } from "@/components/ui/button";
 import { Avatar, Badge, Panel, PanelHeader } from "@/components/ui/display";
-import { Checkbox, Field, FormGrid, Input, Select, Textarea } from "@/components/ui/field";
+import { Checkbox, Field, FormGrid, Input, Select } from "@/components/ui/field";
+import { focusFirstProblem, formProblems, RecordSections } from "@/features/customize/record-fields";
+import { ApiError, errorMessage } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { useOptimistic } from "@/lib/query";
+import { useMover, useNames, useSetup } from "@/lib/setup";
 import { cn } from "@/lib/utils";
 import { ClientPicker } from "./client-picker";
 import { DeliverablesSelect, ProjectTypeSelect } from "./option-fields";
@@ -27,6 +31,11 @@ export function ProjectFormPage(props: Props) {
   const me = useMe();
   const navigate = useNavigate();
   const { data: options } = useSuspenseQuery(projectFormOptionsQuery);
+  const config = useSetup("project");
+  const names = useNames("project");
+  const leadNames = useNames("lead");
+  const mover = useMover("project");
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const editing = props.mode === "edit" ? props.detail : null;
 
   const [form, setForm] = useState<ProjectInput>(() => {
@@ -45,6 +54,7 @@ export function ProjectFormPage(props: Props) {
         targetDate: p.targetDate ?? "",
         description: p.description ?? "",
         memberIds: editing.members.map((m) => m.id),
+        custom: { ...p.custom },
       };
     }
     const leadId =
@@ -54,8 +64,11 @@ export function ProjectFormPage(props: Props) {
       name: "",
       projectType: "",
       deliverables: [],
-      status: "Planning",
-      priority: "Medium",
+      status: firstStage(config),
+      // The middle of the usual three, where the company still offers it.
+      priority: offered(findField(config, "priority")!.options, null).some((o) => o.value === "Medium")
+        ? "Medium"
+        : "",
       projectManagerId: me.id,
       companyId: lead?.companyId ?? null,
       leadId,
@@ -64,6 +77,7 @@ export function ProjectFormPage(props: Props) {
       targetDate: "",
       description: "",
       memberIds: [me.id],
+      custom: {},
     };
   });
   const set = <K extends keyof ProjectInput>(key: K, value: ProjectInput[K]) =>
@@ -86,6 +100,7 @@ export function ProjectFormPage(props: Props) {
       return createProject(input);
     },
     invalidate: [["projects"]],
+    silent: true,
     success: (r) => r.message,
     onSuccess: (r) => navigate({ to: "/projects/$id", params: { id: String(r.id) } }),
   });
@@ -107,57 +122,50 @@ export function ProjectFormPage(props: Props) {
   return (
     <>
       <PageHeader
-        title={editing ? "Edit project" : "Create project"}
+        title={editing ? `Edit ${names.one}` : `New ${names.one}`}
         subtitle="Say who the work is for and what kind of work it is. Leave the client as internal for our own projects."
         actions={cancel}
       />
       <FadeIn>
         <form
           className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start"
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
+            const found = formProblems("project", config, form, !editing);
+            if (!form.name.trim()) found.name = "Enter a name.";
+            setErrors(found);
+            if (Object.keys(found).length) return focusFirstProblem();
             if (dateError) return;
-            save.mutate({ ...form, companyId: companyLocked ? (lead?.companyId ?? null) : form.companyId });
+            save.mutate(
+              { ...form, companyId: companyLocked ? (lead?.companyId ?? null) : form.companyId },
+              {
+                onError: (err) =>
+                  setErrors((err instanceof ApiError && err.fields) || { form: errorMessage(err) }),
+              },
+            );
           }}
         >
           <Panel>
-            <PanelHeader title="Project details" />
+            <PanelHeader title="Details" />
             <div className="grid gap-4 p-4">
               <FormGrid cols={2}>
-                <Field label="Project name" required className="sm:col-span-2">
+                <Field label={`${names.One} name`} error={errors.name} required className="sm:col-span-2">
                   {(p) => (
                     <Input
                       {...p}
                       value={form.name}
                       onChange={(e) => set("name", e.target.value)}
-                      required
                       maxLength={200}
-                      placeholder="e.g. Acme website redesign"
                       autoFocus={!editing}
                     />
                   )}
                 </Field>
-                <Field label="Project type" required>
-                  {(p) => (
-                    <ProjectTypeSelect
-                      {...p}
-                      required
-                      value={form.projectType}
-                      onChange={(value) => set("projectType", value)}
-                    />
-                  )}
-                </Field>
-                <Field label="Project deliverables" hint="Add everything this project will deliver.">
-                  {(p) => (
-                    <DeliverablesSelect
-                      {...p}
-                      value={form.deliverables}
-                      onChange={(value) => set("deliverables", value)}
-                    />
-                  )}
-                </Field>
-                {!editing && (
-                  <Field label="CRM lead (optional)" hint="A won lead sets the client to its company.">
+                {!editing && me.modules.includes("leads") && (
+                  <Field
+                    label={`${leadNames.One} (optional)`}
+                    hint="One that was won sets the client to its company."
+                  >
                     {(p) => (
                       <Select
                         {...p}
@@ -167,7 +175,7 @@ export function ProjectFormPage(props: Props) {
                           const chosen = options.wonLeads.find((l) => l.id === id);
                           setForm((f) => ({ ...f, leadId: id, companyId: chosen?.companyId ?? f.companyId }));
                         }}
-                        placeholder="No linked lead"
+                        placeholder={`No linked ${leadNames.one}`}
                         options={options.wonLeads.map((l) => ({
                           value: l.id,
                           label: `${l.companyName ?? "No company"} · ${l.name}`,
@@ -198,67 +206,49 @@ export function ProjectFormPage(props: Props) {
                       {...p}
                       value={form.status}
                       onChange={(e) => set("status", e.target.value)}
-                      options={PROJECT_STATUSES}
-                    />
-                  )}
-                </Field>
-                <Field label="Priority">
-                  {(p) => (
-                    <Select
-                      {...p}
-                      value={form.priority}
-                      onChange={(e) => set("priority", e.target.value)}
-                      options={PRIORITIES}
-                    />
-                  )}
-                </Field>
-                <Field label="Start date">
-                  {(p) => (
-                    <Input
-                      {...p}
-                      type="date"
-                      value={form.startDate}
-                      onChange={(e) => set("startDate", e.target.value)}
-                    />
-                  )}
-                </Field>
-                <Field label="Target date" error={dateError}>
-                  {(p) => (
-                    <Input
-                      {...p}
-                      type="date"
-                      min={form.startDate || undefined}
-                      value={form.targetDate}
-                      onChange={(e) => set("targetDate", e.target.value)}
-                    />
-                  )}
-                </Field>
-                <Field label="Budget (₹)">
-                  {(p) => (
-                    <Input
-                      {...p}
-                      type="number"
-                      inputMode="decimal"
-                      min={0}
-                      step="0.01"
-                      placeholder="Optional"
-                      value={form.budget}
-                      onChange={(e) => set("budget", e.target.value)}
+                      options={(editing
+                        ? movesFrom(config, editing.project.status, mover)
+                        : config.stages
+                      ).map((s) => ({ value: s.key, label: s.label }))}
                     />
                   )}
                 </Field>
               </FormGrid>
-              <Field label="Scope / delivery notes">
-                {(p) => (
-                  <Textarea
-                    {...p}
-                    rows={5}
-                    value={form.description}
-                    onChange={(e) => set("description", e.target.value)}
-                    placeholder="What is being delivered, client expectations, exclusions and handover notes."
-                  />
-                )}
-              </Field>
+              <RecordSections
+                type="project"
+                config={config}
+                values={form}
+                onChange={setForm}
+                errors={{ ...errors, ...(dateError ? { targetDate: dateError } : {}) }}
+                adding={!editing}
+                cols={2}
+                render={{
+                  projectType: ({ field, value, onChange, error }) => (
+                    <Field label={field.label} required={field.required} error={error}>
+                      {(p) => (
+                        <ProjectTypeSelect
+                          {...p}
+                          options={field.options}
+                          value={String(value ?? "")}
+                          onChange={onChange}
+                        />
+                      )}
+                    </Field>
+                  ),
+                  deliverables: ({ field, value, onChange, error }) => (
+                    <Field label={field.label} required={field.required} error={error}>
+                      {(p) => (
+                        <DeliverablesSelect
+                          {...p}
+                          options={field.options}
+                          value={value as string[]}
+                          onChange={onChange}
+                        />
+                      )}
+                    </Field>
+                  ),
+                }}
+              />
             </div>
           </Panel>
 
@@ -276,10 +266,15 @@ export function ProjectFormPage(props: Props) {
                 }))
               }
             />
+            {errors.form && (
+              <p role="alert" className="text-[13px] font-semibold text-danger">
+                {errors.form}
+              </p>
+            )}
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               {cancel}
               <Button type="submit" loading={save.isPending} disabled={!!dateError || !form.projectManagerId}>
-                {editing ? "Save changes" : "Create project"}
+                {editing ? "Save changes" : `Create ${names.one}`}
               </Button>
             </div>
           </div>

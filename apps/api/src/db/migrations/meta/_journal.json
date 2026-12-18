@@ -85,6 +85,62 @@
       "when": 1797251749499,
       "tag": "0011_team_work",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797418151021,
+      "tag": "0012_people_and_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797419908616,
+      "tag": "0013_record_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797421048382,
+      "tag": "0014_recovery_cases",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797424957751,
+      "tag": "0015_dashboard_layouts",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797428808659,
+      "tag": "0016_user_appearance",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797430365254,
+      "tag": "0017_visit_photos",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797489017657,
+      "tag": "0018_tasks_support",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797490860852,
+      "tag": "0019_custom_tasks_projects_companies",
+      "breakpoints": true
     }
   ]
 }

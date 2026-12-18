@@ -20,9 +20,12 @@ import { Avatar, EmptyState, Panel, PanelHeader, Skeleton } from "@/components/u
 import { Checkbox, Field, Input } from "@/components/ui/field";
 import { Segmented } from "@/components/ui/segmented";
 import { api, call } from "@/lib/api";
+import { can, useMe } from "@/lib/auth";
 import { useOptimistic } from "@/lib/query";
 import { cn, formatDay } from "@/lib/utils";
 import { AttendanceCalendar, CELL, MonthNav, StatusBadge, Totals } from "./bits";
+import { DayEvidence, PunchReviews } from "./evidence";
+import { LastLocations } from "./last-locations";
 import {
   approvalsQuery,
   clock,
@@ -35,13 +38,20 @@ import {
 } from "./queries";
 import { RequestsQueue } from "./requests";
 
-export type TeamTab = "today" | "approvals" | "register" | "holidays" | "settings";
+export type TeamTab = "today" | "locations" | "approvals" | "register" | "holidays" | "settings";
 const KEYS = [["attendance"]];
 
-export function TeamAttendancePage({ tab }: { tab: TeamTab }) {
+export function TeamAttendancePage({ tab: asked }: { tab: TeamTab }) {
   const navigate = useNavigate();
-  const { data: approvals } = useQuery(approvalsQuery);
-  const pending = (approvals?.items.length ?? 0) + (approvals?.requests.length ?? 0);
+  const me = useMe();
+  const decides = can(me, "attendance.approve");
+  const manager = me.role === "manager";
+  const allowed = (t: TeamTab) =>
+    t === "approvals" ? decides : t === "holidays" || t === "settings" ? manager : true;
+  const tab = allowed(asked) ? asked : "today";
+  const { data: approvals } = useQuery({ ...approvalsQuery, enabled: decides });
+  const pending =
+    (approvals?.items.length ?? 0) + (approvals?.requests.length ?? 0) + (approvals?.punches.length ?? 0);
   return (
     <div className="grid gap-4">
       <PageHeader
@@ -57,24 +67,34 @@ export function TeamAttendancePage({ tab }: { tab: TeamTab }) {
         label="Team attendance views"
         value={tab}
         onChange={(t) => navigate({ to: "/attendance/team", search: { tab: t }, replace: true })}
-        options={[
-          { value: "today", label: "Today" },
-          { value: "approvals", label: "Approvals", count: pending || undefined },
-          { value: "register", label: "Register" },
-          { value: "holidays", label: "Holidays" },
-          { value: "settings", label: "Working days" },
-        ]}
+        options={(
+          [
+            { value: "today", label: "Today" },
+            { value: "locations", label: "Locations" },
+            { value: "approvals", label: "Approvals", count: pending || undefined },
+            { value: "register", label: "Register" },
+            { value: "holidays", label: "Holidays" },
+            { value: "settings", label: "Working days" },
+          ] as const
+        ).filter((o) => allowed(o.value))}
       />
       {tab === "today" && <TodayTab />}
+      {tab === "locations" && <LastLocations />}
       {tab === "approvals" && (
         <>
           <ApprovalsTab />
           <RequestsQueue />
+          <PunchReviews />
         </>
       )}
       {tab === "register" && <RegisterTab />}
       {tab === "holidays" && <HolidaysTab />}
-      {tab === "settings" && <SettingsTab />}
+      {tab === "settings" && (
+        <>
+          <SettingsTab />
+          <EvidenceSettings />
+        </>
+      )}
     </div>
   );
 }
@@ -256,6 +276,7 @@ function RegisterTab() {
   const thisMonth = todayIst().slice(0, 7);
   const [month, setMonth] = useState(thisMonth);
   const [person, setPerson] = useState<{ id: number; name: string } | null>(null);
+  const me = useMe();
   const { data } = useQuery(registerQuery(month));
   return (
     <>
@@ -264,11 +285,13 @@ function RegisterTab() {
           <div className="min-w-0 flex-1">
             <MonthNav month={month} onChange={setMonth} thisMonth={thisMonth} />
           </div>
-          <Button asChild size="sm" variant="secondary">
-            <a href={`/api/attendance/register.xlsx?month=${month}`} download>
-              <Download aria-hidden /> Download Excel
-            </a>
-          </Button>
+          {can(me, "reports.export") && (
+            <Button asChild size="sm" variant="secondary">
+              <a href={`/api/attendance/register.xlsx?month=${month}`} download>
+                <Download aria-hidden /> Download Excel
+              </a>
+            </Button>
+          )}
         </div>
         {!data ? (
           <Skeleton className="m-4 h-64" />
@@ -341,8 +364,7 @@ function RegisterTab() {
               </tbody>
             </table>
             <p className="px-4 py-2.5 text-[12px] text-soft">
-              {CODE_LEGEND}. An outlined cell is a missed punch-out. Click a name to see and correct their
-              days.
+              {CODE_LEGEND}. An outlined cell is a missed punch-out. Click a name to see their days.
             </p>
           </div>
         )}
@@ -368,7 +390,7 @@ function PersonDialog({
   const day = data?.days.find((d) => d.date === picked) ?? null;
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent title={person.name} description="Click a day to see it or correct its times." size="lg">
+      <DialogContent title={person.name} description="Click a day to see it." size="lg">
         <div className="mb-2">
           <MonthNav
             month={month}
@@ -387,13 +409,15 @@ function PersonDialog({
           <Skeleton className="h-72" />
         )}
         {data && <Totals totals={data.totals} className="mt-3" />}
-        {day && <DayDetail day={day} />}
+        {day && <DayDetail key={day.date} userId={person.id} day={day} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function DayDetail({ day }: { day: MonthData["days"][number] }) {
+function DayDetail({ userId, day }: { userId: number; day: MonthData["days"][number] }) {
+  const decides = can(useMe(), "attendance.approve");
+  const [reason, setReason] = useState("");
   const r = day.record;
   const [punchIn, setPunchIn] = useState(r ? clock(r.punchInAt) : "");
   const [punchOut, setPunchOut] = useState(r?.punchOutAt ? clock(r.punchOutAt) : "");
@@ -406,11 +430,12 @@ function DayDetail({ day }: { day: MonthData["days"][number] }) {
       call(
         api.attendance.days[":id"].$patch({
           param: { id: String(r!.id) },
-          json: { punchIn, punchOut: punchOut || null },
+          json: { punchIn, punchOut: punchOut || null, reason },
         }),
       ),
     invalidate: KEYS,
     success: (x) => x.message,
+    onSuccess: () => setReason(""),
   });
   return (
     <Panel className="mt-3 p-4">
@@ -424,16 +449,49 @@ function DayDetail({ day }: { day: MonthData["days"][number] }) {
       {r ? (
         <div className="flex flex-wrap items-end gap-3">
           <Field label="Punch in">
-            {(p) => <Input {...p} type="time" value={punchIn} onChange={(e) => setPunchIn(e.target.value)} />}
+            {(p) => (
+              <Input
+                {...p}
+                type="time"
+                disabled={!decides}
+                value={punchIn}
+                onChange={(e) => setPunchIn(e.target.value)}
+              />
+            )}
           </Field>
           <Field label="Punch out">
             {(p) => (
-              <Input {...p} type="time" value={punchOut} onChange={(e) => setPunchOut(e.target.value)} />
+              <Input
+                {...p}
+                type="time"
+                disabled={!decides}
+                value={punchOut}
+                onChange={(e) => setPunchOut(e.target.value)}
+              />
             )}
           </Field>
-          <Button loading={save.isPending} onClick={() => save.mutate(undefined)}>
-            <Pencil aria-hidden /> Save times
-          </Button>
+          {decides && (
+            <>
+              <Field label="Reason" className="min-w-48 flex-1" required>
+                {(p) => (
+                  <Input
+                    {...p}
+                    value={reason}
+                    maxLength={500}
+                    placeholder="For example: forgot to punch out"
+                    onChange={(e) => setReason(e.target.value)}
+                  />
+                )}
+              </Field>
+              <Button
+                loading={save.isPending}
+                disabled={!reason.trim()}
+                onClick={() => save.mutate(undefined)}
+              >
+                <Pencil aria-hidden /> Save times
+              </Button>
+            </>
+          )}
           <p className="basis-full text-[12.5px] text-soft">
             {r.mode === "wfh" ? "Work from home" : "Office"}
             {r.missedPunchOut ? " · missed punch-out" : ""}
@@ -444,6 +502,7 @@ function DayDetail({ day }: { day: MonthData["days"][number] }) {
       ) : (
         <p className="text-[13.5px] text-soft">No punch-in on this day.</p>
       )}
+      {r && <DayEvidence userId={userId} day={day.date} />}
     </Panel>
   );
 }
@@ -587,6 +646,40 @@ function HolidayDialog({ holiday, onClose }: { holiday: Holiday | null; onClose:
 
 // ---------- working days ----------
 
+/** Saved as soon as it is ticked. */
+function EvidenceSettings() {
+  const { data } = useQuery(settingsQuery);
+  const save = useOptimistic({
+    mutationFn: (evidence: { selfieIn: boolean; selfieOut: boolean; location: boolean }) =>
+      call(api.attendance.settings.$put({ json: { workingDays: data!.workingDays, evidence } })),
+    invalidate: KEYS,
+    success: (r) => r.message,
+  });
+  if (!data) return null;
+  const { selfieIn, selfieOut, location } = data;
+  const tick = (key: "selfieIn" | "selfieOut" | "location", label: string) => (
+    <Checkbox
+      label={label}
+      checked={data[key]}
+      disabled={save.isPending}
+      onChange={(e) => save.mutate({ selfieIn, selfieOut, location, [key]: e.target.checked })}
+    />
+  );
+  return (
+    <Panel>
+      <PanelHeader
+        title="Ask for when punching"
+        description="If one can't be given, the person says why and the punch appears under Approvals."
+      />
+      <div className="grid px-4 py-2">
+        {tick("selfieIn", "A selfie when punching in")}
+        {tick("selfieOut", "A selfie when punching out")}
+        {tick("location", "Their location at both, fetched when they tap the button")}
+      </div>
+    </Panel>
+  );
+}
+
 function SettingsTab() {
   const { data } = useQuery(settingsQuery);
   const [days, setDays] = useState<number[] | null>(null);
@@ -621,7 +714,7 @@ function SettingsTab() {
                 "rounded-control border px-3 py-1.5 text-[13px] font-semibold transition-colors",
                 on
                   ? "border-primary bg-primary text-primary-ink"
-                  : "border-control-line bg-panel text-soft hover:text-ink",
+                  : "border-control-line bg-field text-soft hover:text-ink",
               )}
             >
               {name}

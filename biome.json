@@ -9,6 +9,7 @@
       "!**/.backup",
       "!**/routeTree.gen.ts",
       "!**/migrations",
+      "!**/control-migrations",
       "!**/python",
       "!**/data",
       "!**/public",

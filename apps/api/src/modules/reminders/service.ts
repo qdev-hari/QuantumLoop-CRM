@@ -7,6 +7,7 @@ import { personalReminders } from "../../db/schema";
 import { badRequest, found } from "../../lib/errors";
 import { connectedUserIds, pushCounts } from "../../lib/realtime";
 import { afterCommit, transaction } from "../../lib/tx";
+import { perTenant } from "../../tenancy/context";
 import {
   advancePast,
   buildReminder,
@@ -287,7 +288,7 @@ export async function deleteReminder(userId: number, id: number) {
 
 // ---- minute tick (SPEC 13.4 "Due reminders") ----
 
-let lastTick: Date | null = null;
+const last = perTenant(() => ({ tick: null as Date | null }));
 
 /**
  * Connected users with a reminder that became due, or whose snooze ended, in (since, now]. One
@@ -316,8 +317,8 @@ export async function usersWithNewlyDue(userIds: number[], since: Date, now: Dat
 }
 
 export async function pushDueReminders(now = new Date()) {
-  const since = lastTick ?? new Date(now.getTime() - 60_000);
-  lastTick = now;
+  const since = last().tick ?? new Date(now.getTime() - 60_000);
+  last().tick = now;
   const ids = await usersWithNewlyDue(connectedUserIds(), since, now);
   if (ids.length) pushCounts(...ids);
 }

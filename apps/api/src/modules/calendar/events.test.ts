@@ -15,6 +15,7 @@ const task: TaskRow = {
   description: null,
   status: "To Do",
   priority: null,
+  closedAs: null,
   startDate: null,
   dueDate: null,
   startTime: null,
@@ -58,7 +59,10 @@ describe("task events", () => {
   });
 
   test("done: ticked, project and link in the description", () => {
-    const e = taskEvent({ ...task, dueDate: "2026-12-14", status: "Complete", projectName: "Website" }, 3)!;
+    const e = taskEvent(
+      { ...task, dueDate: "2026-12-14", status: "Complete", closedAs: "won", projectName: "Website" },
+      3,
+    )!;
     expect(e.summary).toBe("✓ Send proposal");
     expect(e.description).toContain("Project: Website");
     expect(e.description).toContain("/tasks/7");

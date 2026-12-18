@@ -69,9 +69,9 @@ export function ActivityFeed({ detail }: { detail: TaskDetail }) {
       {days.map((d) => (
         <div key={d.label} className="grid gap-2">
           <div className="sticky top-0 z-[1] flex items-center gap-2 bg-raised py-1 text-[11.5px] font-bold uppercase tracking-wide text-faint">
-            <span className="h-px flex-1 bg-line" />
+            <span className="h-px flex-1" />
             {d.label}
-            <span className="h-px flex-1 bg-line" />
+            <span className="h-px flex-1" />
           </div>
           <AnimatedList as="div" className="grid gap-2">
             {d.events.map((e) =>

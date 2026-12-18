@@ -1,4 +1,4 @@
-import { INVOICE_STATES, matchOption } from "@crm/shared/enums";
+import { INVOICE_STATES, isInterState, matchOption } from "@crm/shared/enums";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, Plus, Save, Trash2 } from "lucide-react";
@@ -12,7 +12,7 @@ import { api, call } from "@/lib/api";
 import { useOptimistic } from "@/lib/query";
 import { cn } from "@/lib/utils";
 import { CompanyPicker } from "./company-picker";
-import { defaultInvoiceDate, isInterState, lineAmount, liveSummary, money, pct } from "./money";
+import { defaultInvoiceDate, lineAmount, liveSummary, money, pct } from "./money";
 import {
   type CompanyOption,
   type CompanySettings,
@@ -180,10 +180,13 @@ function toBody(f: FormState) {
 
 export function InvoiceForm({
   initial,
+  homeState,
   invoiceId,
   renewalId,
 }: {
   initial: FormState;
+  /** The state the company sells from, by its GSTIN; "" until one is entered. */
+  homeState: string;
   invoiceId?: number;
   /** The renewal this new invoice is for; saving links the two. */
   renewalId?: number;
@@ -247,8 +250,8 @@ export function InvoiceForm({
   const removeItem = (key: string) =>
     setForm((f) => (f.items.length > 1 ? { ...f, items: f.items.filter((x) => x.key !== key) } : f));
 
-  const summary = liveSummary(form);
-  const inter = isInterState(form.shipState);
+  const summary = liveSummary(form, homeState);
+  const inter = isInterState(form.shipState, homeState);
   const stateListed = form.shipState === "" || (INVOICE_STATES as readonly string[]).includes(form.shipState);
   const cancelLink = editing ? (
     <Link to="/invoices/$id" params={{ id: String(invoiceId) }}>
@@ -477,11 +480,13 @@ export function InvoiceForm({
                 <Field
                   label="Shipping state"
                   hint={
-                    form.shipState === ""
-                      ? "Select a shipping state to determine CGST + SGST or IGST. With no state, CGST + SGST applies."
-                      : inter
-                        ? `Inter-state (${form.shipState}): IGST applies.`
-                        : "Intra-state (Telangana): CGST + SGST applies."
+                    homeState === ""
+                      ? "Enter your GSTIN under Invoice settings: it says which state you sell from, and so when IGST applies. Until then CGST + SGST applies."
+                      : form.shipState === ""
+                        ? "Select a shipping state to determine CGST + SGST or IGST. With no state, CGST + SGST applies."
+                        : inter
+                          ? `Inter-state (${homeState} to ${form.shipState}): IGST applies.`
+                          : `Intra-state (${homeState}): CGST + SGST applies.`
                   }
                 >
                   {(p) => (

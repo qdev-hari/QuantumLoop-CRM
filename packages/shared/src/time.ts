@@ -115,7 +115,7 @@ export function timeAgo(at: Date | string | null | undefined, now: Date = new Da
 /** _due_view from app.py L4565: label plus overdue flag for a follow-up date. */
 export function dueView(
   date: string | null | undefined,
-  stage?: string | null,
+  closed = false,
   now: Date = new Date(),
 ): { label: string; overdue: boolean; today: boolean } | null {
   if (!date || !isIsoDate(date.slice(0, 10))) return null;
@@ -127,7 +127,6 @@ export function dueView(
   else if (diff === -1) label = "Yesterday";
   else if (diff >= -7 && diff <= -2) label = `${-diff} days ago`;
   else label = shortDate(date, now);
-  const closed = stage === "Won" || stage === "Lost";
   return { label, overdue: diff < 0 && !closed, today: diff === 0 };
 }
 

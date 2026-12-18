@@ -1,11 +1,12 @@
 // Invoices and company settings (SPEC 9, app.py L3918-4122). Pure rules first, then database work.
-import { matchState } from "@crm/shared/enums";
+import { isInterState, matchState, stateOfGstin } from "@crm/shared/enums";
 import { istParts } from "@crm/shared/time";
 import { eq, sql } from "drizzle-orm";
 import type { z } from "zod";
 import type { Tx } from "../../db/client";
 import { companies, companySettings, invoices } from "../../db/schema";
 import { badRequest, conflict } from "../../lib/errors";
+import { currentTenant } from "../../tenancy/context";
 import type { invoiceBody } from "./schemas";
 
 /** Injectable clock so numbering can be tested across the 31 March / 1 April boundary. */
@@ -97,7 +98,8 @@ function numberOr(v: unknown, fallback: number): number {
 const round = (n: number, places: number) => Math.round(n * 10 ** places) / 10 ** places;
 const fits = (n: number, limit: number) => Math.abs(n) < limit;
 
-export function readInvoiceForm(f: InvoiceBody, keepState = "") {
+/** `home`: the state the company sells from (homeState below). */
+export function readInvoiceForm(f: InvoiceBody, keepState = "", home = "") {
   const items: CleanItem[] = [];
   for (const it of f.items) {
     const name = (it.name ?? "").trim();
@@ -117,9 +119,9 @@ export function readInvoiceForm(f: InvoiceBody, keepState = "") {
   }
   if (!items.length || !f.billName) throw badRequest("Billing company and at least one item are required.");
 
-  // Telangana = intra-State (CGST + SGST); any other state = inter-State (IGST); no state = intra.
+  // Shipped within the company's own state: CGST + SGST. To any other: IGST. No state given: within.
   const shipState = matchState(f.shipState, keepState);
-  const inter = Boolean(shipState) && shipState.toLowerCase() !== "telangana";
+  const inter = isInterState(shipState, home);
   let cgst = 0;
   let sgst = 0;
   let igst = 0;
@@ -215,7 +217,8 @@ export function invoiceSummary(
 
 // ---------- Company settings ----------
 
-const DEFAULT_SETTINGS = {
+/** The first company's details. Every other company starts blank, with its own name. */
+const PRIMARY_SETTINGS = {
   id: 1,
   name: "QUANTUMLOOP PRIVATE LIMITED",
   addressLines:
@@ -241,14 +244,37 @@ const DEFAULT_SETTINGS = {
   invoicePrefix: "QL",
 };
 
+/** Used until a company sets its own: the first letters of its address. */
+export function defaultPrefix() {
+  const { isPrimary, slug } = currentTenant();
+  return isPrimary
+    ? PRIMARY_SETTINGS.invoicePrefix
+    : slug
+        .replace(/[^a-z]/g, "")
+        .slice(0, 3)
+        .toUpperCase();
+}
+
 /** The single settings row; created with these defaults if it is missing. Bank, PAN and UPI details
  * are entered in Settings (they are not kept in this public repository). */
 export async function getSettings(tx: Tx) {
   const row = (await tx.select().from(companySettings).where(eq(companySettings.id, 1)))[0];
   if (row) return row;
-  await tx.insert(companySettings).values(DEFAULT_SETTINGS).onConflictDoNothing();
+  const company = currentTenant();
+  const defaults = company.isPrimary
+    ? PRIMARY_SETTINGS
+    : { id: 1, name: company.name, invoicePrefix: defaultPrefix() };
+  await tx.insert(companySettings).values(defaults).onConflictDoNothing();
   return (await tx.select().from(companySettings).where(eq(companySettings.id, 1)))[0]!;
 }
+
+/**
+ * The state the company sells from, which decides between CGST + SGST and IGST: the one its GSTIN was
+ * registered in. Until a GSTIN is entered it is not known (and nothing is treated as crossing a state
+ * line), except for the first company, whose invoices have always been made out from Telangana.
+ */
+export const homeState = (s: Pick<typeof companySettings.$inferSelect, "gstin">) =>
+  stateOfGstin(s.gstin) || (currentTenant().isPrimary ? "Telangana" : "");
 
 /** Every text column as a string (null → ""), for forms and the PDF payload. */
 export function settingsView(s: typeof companySettings.$inferSelect) {
@@ -265,7 +291,8 @@ export function settingsView(s: typeof companySettings.$inferSelect) {
     upiId: s.upiId ?? "",
     defaultTerms: s.defaultTerms ?? "",
     defaultNotes: s.defaultNotes ?? "",
-    invoicePrefix: s.invoicePrefix || "QL",
+    invoicePrefix: s.invoicePrefix || defaultPrefix(),
+    homeState: homeState(s),
   };
 }
 

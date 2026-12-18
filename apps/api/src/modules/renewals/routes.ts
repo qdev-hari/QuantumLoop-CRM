@@ -256,6 +256,7 @@ export async function sendRenewalReminders(today = todayIst()) {
 registerJob({
   name: "renewal-reminders",
   everyMinutes: 60,
+  module: "renewals",
   run: async () => void (await sendRenewalReminders()),
 });
 

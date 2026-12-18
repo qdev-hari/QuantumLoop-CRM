@@ -1,6 +1,7 @@
 // Single entry point, compiled into the release executable:
 //   crm            start the server
-//   crm migrate    apply database migrations
+//   crm migrate    create or update the control database and every company's database
+//   crm create-admin <email> <name>   a super admin; also gives an existing one a new setup link
 //   crm import <leads.db> <instance-dir> [--reset]
 //   crm verify-import <leads.db> <instance-dir>
 //   crm hash-password   print an argon2id hash for MANUAL_ADMIN_PASSWORD_HASH
@@ -16,10 +17,23 @@ switch (command) {
     break;
   }
   case "migrate": {
-    const { env } = await import("./env");
-    const { runMigrations } = await import("./db/migrate");
-    await runMigrations(env.DATABASE_URL);
+    const { migrateAll } = await import("./tenancy/provision");
+    const failed = await migrateAll();
+    if (failed.length) {
+      console.error(`Migrations failed for: ${failed.join(", ")}`);
+      process.exit(1);
+    }
     console.log("Migrations applied.");
+    process.exit(0);
+    break;
+  }
+  case "create-admin": {
+    const [email = "", ...name] = rest;
+    const { inviteAdmin } = await import("./platform/admins");
+    const { link } = await inviteAdmin(email, name.join(" "));
+    console.log(
+      `Open this link within 24 hours to choose a password and add your authenticator app:\n${link}`,
+    );
     process.exit(0);
     break;
   }

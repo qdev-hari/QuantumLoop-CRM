@@ -1,21 +1,29 @@
 // Employee profiles: picture, personal details, deactivation, the user's own sign-in sessions,
 // upcoming birthdays and work anniversaries, and who is online.
+import { type Appearance, cleanAppearance } from "@crm/shared/appearance";
 import type { Role } from "@crm/shared/enums";
 import { addDays, todayIst } from "@crm/shared/time";
 import { and, asc, desc, eq, gt, isNull, ne } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { managerOnly } from "../../auth/middleware";
+import { requirePermission } from "../../auth/middleware";
+import { PASSWORD_SESSION_DAYS } from "../../auth/sessions";
 import { db } from "../../db/client";
-import { sessions, users } from "../../db/schema";
-import { logActivity } from "../../lib/audit";
+import { branches, sessions, users } from "../../db/schema";
+import { changesIn, logActivity } from "../../lib/audit";
 import { type CurrentUser, router } from "../../lib/context";
 import { AppError, badRequest, forbidden, found, notFound } from "../../lib/errors";
 import { isJpeg, reencodePhoto } from "../../lib/images";
+import { hashPassword, verifyPassword } from "../../lib/passwords";
 import { broadcast, isOnline, onPresenceChange } from "../../lib/realtime";
 import { storage } from "../../lib/storage";
 import { idParam, optDate, str, v } from "../../lib/validate";
-import { rolesOf } from "../roles/routes";
+import { currentTenant } from "../../tenancy/context";
+import { updateCompany } from "../customize/routes";
+import { rolesOf } from "../roles/service";
+import { assertFreeLogins, canManagePerson, digitsOf, MIN_PASSWORD, manageable } from "./manage";
+import { assertSeat } from "./seats";
 
 export const AVATAR_MAX_BYTES = 2 * 1024 * 1024;
 export const BLOOD_GROUPS = ["", "A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"] as const;
@@ -24,9 +32,21 @@ const avatarKey = (stored: string) => `${AVATAR_ROOT}/${stored}`;
 const CELEBRATION_DAYS = 14;
 
 type UserRow = typeof users.$inferSelect;
+const boss = alias(users, "boss");
 
-const canManage = (me: CurrentUser) => me.role === "manager";
-const canEdit = (me: CurrentUser, id: number) => me.id === id || canManage(me);
+const PRIVATE = ["dob", "bloodGroup", "emergencyName", "emergencyPhone"];
+const hidePrivate = (side: Record<string, unknown> | undefined) =>
+  side &&
+  Object.fromEntries(
+    Object.entries(side).map(([k, value]) => [k, PRIVATE.includes(k) ? "(private)" : value]),
+  );
+
+/** A manager's look is the company's. Everyone else's is only their own. */
+async function saveLook(me: CurrentUser, look: Appearance | null) {
+  if (me.role === "manager")
+    await updateCompany({ theme: { look, mode: currentTenant().theme?.mode ?? null } });
+  else await db.update(users).set({ appearance: look }).where(eq(users.id, me.id));
+}
 
 const roleNames = async (u: UserRow) => (await rolesOf(db, u.id, u.role as Role)).map((r) => r.name);
 
@@ -35,8 +55,15 @@ async function userById(id: number) {
 }
 
 /** What a viewer may see: colleagues get the birthday without its year and none of the HR details. */
-function profileFor(me: CurrentUser, u: UserRow, roleNames: string[]) {
-  const full = canEdit(me, u.id);
+async function profileFor(me: CurrentUser, u: UserRow, roleNames: string[]) {
+  const manage = await canManagePerson(me, u);
+  const full = me.id === u.id || manage;
+  const [place] = await db
+    .select({ branch: branches.name, region: branches.region, reportsTo: boss.name, reportsToId: boss.id })
+    .from(users)
+    .leftJoin(branches, eq(branches.id, users.branchId))
+    .leftJoin(boss, eq(boss.id, users.reportsTo))
+    .where(eq(users.id, u.id));
   return {
     id: u.id,
     name: u.name,
@@ -51,7 +78,12 @@ function profileFor(me: CurrentUser, u: UserRow, roleNames: string[]) {
     online: isOnline(u.id),
     lastSeenAt: u.lastSeenAt?.toISOString() ?? null,
     canEdit: full,
-    canManage: canManage(me),
+    canManage: manage,
+    branch: place?.branch ?? null,
+    region: place?.region || null,
+    reportsTo: place?.reportsTo ?? null,
+    territory: u.territory,
+    hasPassword: u.passwordHash !== null,
     // Private: only the person and managers.
     private: full
       ? {
@@ -193,19 +225,73 @@ export const profileRoutes = router()
     },
   )
 
+  // ---- how I see the app ----
+  .put("/me/appearance", v("json", z.record(z.string().max(20), z.unknown())), async (c) => {
+    const look = cleanAppearance(c.req.valid("json")); // only choices from the lists are kept
+    await saveLook(c.get("user"), look);
+    return c.json({ appearance: look });
+  })
+  /** Back to the company's look, or for a manager the company back to the standard one. */
+  .delete("/me/appearance", async (c) => {
+    await saveLook(c.get("user"), null);
+    return c.json({ appearance: null });
+  })
+
+  // ---- my password (for people who sign in without Google) ----
+  .put(
+    "/me/password",
+    v("json", z.object({ current: z.string().max(200), next: z.string().max(200) })),
+    async (c) => {
+      const me = c.get("user");
+      const { current, next } = c.req.valid("json");
+      const user = await userById(me.id);
+      if (!user.passwordHash) throw badRequest("You sign in with Google, so there is no password to change.");
+      const wrong = (field: string, message: string) => badRequest(message, { [field]: message });
+      if (!(await verifyPassword(current, user.passwordHash)))
+        throw wrong("current", "That is not your current password.");
+      if (next.length < MIN_PASSWORD) throw wrong("next", `Use at least ${MIN_PASSWORD} characters.`);
+      if (next === current) throw wrong("next", "Choose a different password.");
+      const obvious = [user.employeeCode, user.email, user.phone && digitsOf(user.phone)]
+        .filter((x): x is string => Boolean(x))
+        .map((x) => x.toLowerCase());
+      if (obvious.includes(next.trim().toLowerCase()))
+        throw wrong("next", "Don't use your employee ID, phone or email as the password.");
+      const passwordHash = await hashPassword(next);
+      await db.transaction(async (tx) => {
+        await tx
+          .update(users)
+          .set({ passwordHash, passwordSetAt: new Date(), mustChangePassword: false })
+          .where(eq(users.id, me.id));
+        // Every other device that used the old password is signed out.
+        await tx
+          .delete(sessions)
+          .where(
+            and(
+              eq(sessions.userId, me.id),
+              eq(sessions.days, PASSWORD_SESSION_DAYS),
+              ne(sessions.id, c.get("sessionId")),
+            ),
+          );
+        await logActivity(tx, me, "Password Changed", "auth", me.id, me.name);
+      });
+      return c.json({ ok: true, message: "Password changed." });
+    },
+  )
+
   .get("/celebrations", async (c) => c.json({ items: await celebrations(), today: todayIst() }))
 
   // ---- a profile ----
   .get("/:id", v("param", idParam), async (c) => {
     c.header("Cache-Control", "no-store");
     const user = await userById(c.req.valid("param").id);
-    return c.json({ profile: profileFor(c.get("user"), user, await roleNames(user)) });
+    return c.json({ profile: await profileFor(c.get("user"), user, await roleNames(user)) });
   })
   .patch("/:id", v("param", idParam), v("json", profileBody), async (c) => {
     const me = c.get("user");
     const { id } = c.req.valid("param");
-    if (!canEdit(me, id)) throw forbidden("You can only edit your own profile.");
     const user = await userById(id);
+    const manage = await canManagePerson(me, user);
+    if (me.id !== id && !manage) throw forbidden("You can only edit your own profile.");
     const body = c.req.valid("json");
     const set: Partial<UserRow> = {};
     if (body.phone !== undefined) set.phone = body.phone || null;
@@ -219,22 +305,40 @@ export const profileRoutes = router()
     if (body.emergencyPhone !== undefined) set.emergencyPhone = body.emergencyPhone || null;
     const managerFields =
       body.name !== undefined || body.joinedOn !== undefined || body.employeeCode !== undefined;
-    if (managerFields && !canManage(me))
-      throw forbidden("Only Customer Relations Managers can change the name, joining date or employee ID.");
+    if (managerFields && !manage)
+      throw forbidden("Only managers can change the name, joining date or employee ID.");
     if (body.name !== undefined) {
       if (!body.name) throw badRequest("Enter a name.", { name: "Enter a name." });
       set.name = body.name;
     }
     if (body.joinedOn !== undefined) set.joinedOn = validDate(body.joinedOn, "date of joining");
     if (body.employeeCode !== undefined) set.employeeCode = body.employeeCode || null;
-    if (!Object.keys(set).length) return c.json({ profile: profileFor(me, user, await roleNames(user)) });
+    if (!Object.keys(set).length)
+      return c.json({ profile: await profileFor(me, user, await roleNames(user)) });
+    const changes = changesIn(user, set);
     const [saved] = await db.transaction(async (tx) => {
+      if (changes && ("phone" in changes.after || "employeeCode" in changes.after))
+        await assertFreeLogins(
+          tx,
+          {
+            phone: "phone" in changes.after ? set.phone : null,
+            employeeCode: "employeeCode" in changes.after ? set.employeeCode : null,
+          },
+          id,
+        );
       const rows = await tx.update(users).set(set).where(eq(users.id, id)).returning();
       if (me.id !== id || set.name !== undefined)
-        await logActivity(tx, me, "Profile Updated", "user", id, rows[0]!.name, Object.keys(set).join(", "));
+        await logActivity(tx, me, "Profile Updated", "user", id, rows[0]!.name, Object.keys(set).join(", "), {
+          // Health and family details are named in the log, never copied into it.
+          before: hidePrivate(changes?.before),
+          after: hidePrivate(changes?.after),
+        });
       return rows;
     });
-    return c.json({ profile: profileFor(me, saved!, await roleNames(saved!)), message: "Profile saved." });
+    return c.json({
+      profile: await profileFor(me, saved!, await roleNames(saved!)),
+      message: "Profile saved.",
+    });
   })
 
   // ---- picture ----
@@ -251,8 +355,9 @@ export const profileRoutes = router()
     async (c) => {
       const me = c.get("user");
       const { id } = c.req.valid("param");
-      if (!canEdit(me, id)) throw forbidden("You can only change your own picture.");
       const user = await userById(id);
+      if (me.id !== id && !(await canManagePerson(me, user)))
+        throw forbidden("You can only change your own picture.");
       const file = (await c.req.formData()).get("photo");
       if (!(file instanceof File) || !file.size) throw badRequest("Choose a picture.");
       if (file.size > AVATAR_MAX_BYTES) throw badRequest("That picture is too large. Choose one under 2 MB.");
@@ -270,8 +375,9 @@ export const profileRoutes = router()
   .delete("/:id/avatar", v("param", idParam), async (c) => {
     const me = c.get("user");
     const { id } = c.req.valid("param");
-    if (!canEdit(me, id)) throw forbidden("You can only change your own picture.");
     const user = await userById(id);
+    if (me.id !== id && !(await canManagePerson(me, user)))
+      throw forbidden("You can only change your own picture.");
     if (user.avatarStored) {
       await db.update(users).set({ avatarStored: null }).where(eq(users.id, id));
       await storage.delete(avatarKey(user.avatarStored));
@@ -295,27 +401,44 @@ export const profileRoutes = router()
   })
 
   // ---- deactivate: the person can no longer sign in, and everything they did stays ----
-  .post("/:id/deactivate", managerOnly, v("param", idParam), async (c) => {
+  .post("/:id/deactivate", requirePermission("people.manage"), v("param", idParam), async (c) => {
     const me = c.get("user");
     const { id } = c.req.valid("param");
+    // Optional, so older clients that send no body keep working.
+    const body = z
+      .object({ suspended: z.boolean().default(false), reason: str(500) })
+      .parse(await c.req.json().catch(() => ({})));
     if (id === me.id) throw badRequest("You can't deactivate your own account.");
-    const user = await userById(id);
+    const user = await manageable(me, id);
     if (user.deactivatedAt) return c.json({ ok: true, message: `${user.name} is already deactivated.` });
     await db.transaction(async (tx) => {
-      await tx.update(users).set({ deactivatedAt: new Date() }).where(eq(users.id, id));
+      await tx
+        .update(users)
+        .set({ deactivatedAt: new Date(), inactiveKind: body.suspended ? "suspended" : "left" })
+        .where(eq(users.id, id));
       await tx.delete(sessions).where(eq(sessions.userId, id));
-      await logActivity(tx, me, "User Deactivated", "user", id, user.name, user.email ?? "");
+      await logActivity(
+        tx,
+        me,
+        body.suspended ? "User Suspended" : "User Deactivated",
+        "user",
+        id,
+        user.name,
+        user.email ?? user.employeeCode ?? "",
+        { reason: body.reason || null },
+      );
     });
     broadcast({ type: "invalidate", keys: ["directory", "users", `profile:${id}`] });
     return c.json({ ok: true, message: `${user.name} can no longer sign in. Their work is kept.` });
   })
-  .post("/:id/reactivate", managerOnly, v("param", idParam), async (c) => {
+  .post("/:id/reactivate", requirePermission("people.manage"), v("param", idParam), async (c) => {
     const me = c.get("user");
     const { id } = c.req.valid("param");
-    const user = await userById(id);
+    const user = await manageable(me, id);
     if (!user.deactivatedAt) return c.json({ ok: true, message: `${user.name} is already active.` });
     await db.transaction(async (tx) => {
-      await tx.update(users).set({ deactivatedAt: null }).where(eq(users.id, id));
+      await assertSeat(tx);
+      await tx.update(users).set({ deactivatedAt: null, inactiveKind: null }).where(eq(users.id, id));
       await logActivity(tx, me, "User Reactivated", "user", id, user.name, user.email ?? "");
     });
     broadcast({ type: "invalidate", keys: ["directory", "users", `profile:${id}`] });

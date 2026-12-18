@@ -20,15 +20,15 @@ import {
   workTasks,
 } from "../../db/schema";
 import { accessOf } from "../../lib/access";
-import type { CurrentUser } from "../../lib/context";
+import type { CurrentUser, Viewer } from "../../lib/context";
 import { badRequest, forbidden } from "../../lib/errors";
 import { broadcast } from "../../lib/realtime";
+import { type Ids, idsIn, seenIn, within } from "../../lib/scope";
+import { outer } from "../../lib/sqlx";
 import { afterCommit, transaction } from "../../lib/tx";
 import { teamToday } from "../attendance/service";
 import { visibleProjects } from "../projects/policy";
 import { visibleTasks } from "../tasks/policy";
-
-type Viewer = Pick<CurrentUser, "id" | "role">;
 
 /** Without a timer or a fresh status, someone punched in counts as idle after this long. */
 export const IDLE_MINUTES = 30;
@@ -55,7 +55,7 @@ export async function modulePeople(module: ModuleKey): Promise<Member[]> {
       role: users.role,
       held: dsql<Array<{ name: string; modules: string[] }>>`coalesce((
         SELECT json_agg(json_build_object('name', r.name, 'modules', r.modules))
-        FROM ${userRoles} ur JOIN ${roles} r ON r.id = ur.role_id WHERE ur.user_id = ${users.id}
+        FROM ${userRoles} ur JOIN ${roles} r ON r.id = ur.role_id WHERE ur.user_id = ${outer(users.id)}
       ), '[]'::json)`,
     })
     .from(users)
@@ -135,7 +135,11 @@ export function byProject(rows: TimeRow[]) {
 export async function board(viewer: Viewer, now = new Date()) {
   const today = todayIst(now);
   const { start } = dayBounds(today);
-  const people = await modulePeople("team_work");
+  // Everyone's project is open to all, except where people are split into branches: there the board
+  // shows whoever the person's role reaches, and at least their own branch.
+  const reach = viewer.grants.see.team_work ?? "own";
+  const only = viewer.branchIds.length ? await idsIn(viewer, reach === "own" ? "branch" : reach) : null;
+  const people = (await modulePeople("team_work")).filter((p) => within(only, p.id));
   const ids = people.map((p) => p.id);
   if (!ids.length) return { today, people: [] };
 
@@ -260,7 +264,7 @@ export async function statusProjects(viewer: Viewer) {
   return db
     .select({ id: projects.id, name: projects.name })
     .from(projects)
-    .where(and(visibleProjects(viewer), sql`${projects.status} NOT IN ('Completed', 'Cancelled')`))
+    .where(and(visibleProjects(viewer), isNull(projects.closedAs)))
     .orderBy(asc(projects.name));
 }
 
@@ -309,14 +313,14 @@ export async function myStatus(userId: number, now = new Date()) {
 
 // ---------- a person's day ----------
 
-/** Only the person and managers see someone's day. */
-export function canSeeDay(viewer: Viewer, userId: number) {
-  return viewer.id === userId || viewer.role === "manager";
+/** Only the person and those whose role reaches them see someone's day. */
+export async function canSeeDay(viewer: Viewer, userId: number) {
+  return viewer.id === userId || within(await seenIn(viewer, "team_work"), userId);
 }
 
 export async function daySummary(viewer: Viewer, userId: number, day: string, now = new Date()) {
   if (!isDay(day)) throw badRequest("Choose a day.");
-  if (!canSeeDay(viewer, userId)) throw forbidden("Only managers can see other people's days.");
+  if (!(await canSeeDay(viewer, userId))) throw forbidden("Only their managers can see other people's days.");
   const { start, end } = dayBounds(day);
   const [[person], time, events, [report], [att]] = await Promise.all([
     db.select({ id: users.id, name: users.name }).from(users).where(eq(users.id, userId)),
@@ -402,10 +406,10 @@ export async function saveReport(
 // ---------- managers ----------
 
 /** Everyone's day: time, projects, completed tasks, notes, and who has not written one. */
-export async function digest(day: string, now = new Date()) {
+export async function digest(day: string, now = new Date(), only: Ids = null) {
   if (!isDay(day)) throw badRequest("Choose a day.");
   const { start, end } = dayBounds(day);
-  const [people, time, reports, atts, eventCounts] = await Promise.all([
+  const [everyone, allTime, reports, atts, eventCounts] = await Promise.all([
     modulePeople("team_work"),
     timeByTask(start, end, now),
     db.select().from(workReports).where(eq(workReports.day, day)),
@@ -417,6 +421,8 @@ export async function digest(day: string, now = new Date()) {
       GROUP BY user_id
     `),
   ]);
+  const people = everyone.filter((p) => within(only, p.id));
+  const time = allTime.filter((t) => within(only, t.userId));
   const reportBy = new Map(reports.map((r) => [r.userId, r]));
   const attBy = new Map(atts.map((a) => [a.userId, a]));
   const countBy = new Map(eventCounts.map((c) => [c.user_id, c]));
@@ -449,7 +455,13 @@ export async function digest(day: string, now = new Date()) {
 }
 
 /** Hours on one project (or all) per person and per day over a range of up to 92 days. */
-export async function projectReport(projectId: number | null, from: string, to: string, now = new Date()) {
+export async function projectReport(
+  projectId: number | null,
+  from: string,
+  to: string,
+  now = new Date(),
+  only: Ids = null,
+) {
   if (!isDay(from) || !isDay(to) || to < from) throw badRequest("Choose a date range.");
   if (daysBetween(from, to) > 91) throw badRequest("Choose up to three months.");
   const days: string[] = [];
@@ -457,7 +469,8 @@ export async function projectReport(projectId: number | null, from: string, to: 
   const perDay = await Promise.all(
     days.map(async (d) => {
       const { start, end } = dayBounds(d);
-      return { day: d, rows: await timeByTask(start, end, now, projectId ? { projectId } : {}) };
+      const rows = await timeByTask(start, end, now, projectId ? { projectId } : {});
+      return { day: d, rows: rows.filter((r) => within(only, r.userId)) };
     }),
   );
   const names = new Map(

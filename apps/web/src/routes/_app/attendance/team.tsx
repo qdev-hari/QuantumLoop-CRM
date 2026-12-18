@@ -1,16 +1,23 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { z } from "zod";
 import { TeamAttendancePage, type TeamTab } from "@/features/attendance/team-page";
-import { meQuery } from "@/lib/auth";
+import { meQuery, oversees } from "@/lib/auth";
 
-const TABS = ["today", "approvals", "register", "holidays", "settings"] as const satisfies readonly TeamTab[];
+const TABS = [
+  "today",
+  "locations",
+  "approvals",
+  "register",
+  "holidays",
+  "settings",
+] as const satisfies readonly TeamTab[];
 
 export const Route = createFileRoute("/_app/attendance/team")({
   validateSearch: z.object({ tab: z.enum(TABS).optional().catch(undefined) }),
-  // Team attendance is for managers.
+  // For people whose roles show them others' attendance.
   beforeLoad: async ({ context }) => {
     const me = await context.queryClient.ensureQueryData(meQuery);
-    if (me.user?.role !== "manager") throw redirect({ to: "/attendance" });
+    if (!oversees(me.user, "attendance")) throw redirect({ to: "/attendance" });
   },
   component: TeamRoute,
 });
