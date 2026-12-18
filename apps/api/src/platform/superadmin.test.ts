@@ -330,6 +330,20 @@ describe("managers and addresses", () => {
     expect(
       await status(platform(`/tenants/${t.id}/address`, { slug: "zen", domain: "not a domain" }, "PUT")),
     ).toBe(400);
+    // An address under the platform's own domain would be answered in place of whoever lives there:
+    // another company (acme), or the super admin site.
+    for (const domain of ["acme.localhost", "admin.localhost", "localhost", "x.y.localhost"])
+      expect(await status(platform(`/tenants/${t.id}/address`, { slug: "zenith", domain }, "PUT"))).toBe(400);
+    expect((await (await ask(origin(companies.acme!), "/api/auth/me")).json()).company.name).toBe("Acme");
+    // A company's own domain may well start with "admin.": it is still that company's CRM, and the
+    // super admin site is not there.
+    await json(`/tenants/${t.id}/address`, { slug: "zenith", domain: "admin.zenith.test" }, "PUT");
+    const theirs = "http://admin.zenith.test:5173";
+    expect((await (await ask(theirs, "/api/auth/me")).json()).company.name).toBe("Zenith");
+    expect(await status(ask(theirs, "/api/platform/me"))).toBe(404);
+    expect(await status(ask(ADMIN, "/api/platform/me"))).toBe(200);
+    await json(`/tenants/${t.id}/address`, { slug: "zenith", domain: "" }, "PUT");
+
     await json(`/tenants/${t.id}/address`, { slug: "zen", domain: "" }, "PUT");
     expect(await status(ask("http://zenith.localhost:5173", "/api/auth/me"))).toBe(404);
     expect((await (await ask("http://zen.localhost:5173", "/api/auth/me")).json()).company.name).toBe(

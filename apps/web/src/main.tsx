@@ -92,5 +92,7 @@ const show = (app: React.ReactNode) =>
     </StrictMode>,
   );
 // The super admin site is a separate app on its own address, downloaded only there.
-if (isAdminSite) import("./features/platform/platform-app").then(({ PlatformApp }) => show(<PlatformApp />));
-else show(<RouterProvider router={router} />);
+isAdminSite().then((admin) => {
+  if (admin) import("./features/platform/platform-app").then(({ PlatformApp }) => show(<PlatformApp />));
+  else show(<RouterProvider router={router} />);
+});

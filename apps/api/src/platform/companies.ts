@@ -6,6 +6,7 @@ import { and, count, desc, sql as dsql, eq, isNull, max } from "drizzle-orm";
 import { ZipFile } from "yazl";
 import { db, tenantSql } from "../db/client";
 import { activityLogs, roles, sessions, userRoles, users } from "../db/schema";
+import { env } from "../env";
 import { logActivity } from "../lib/audit";
 import { badRequest, conflict, found } from "../lib/errors";
 import { hashPassword } from "../lib/passwords";
@@ -209,6 +210,12 @@ export async function moveCompany(row: Row, input: { slug: string; domain: strin
     throw badRequest("Enter a domain such as crm.example.com.", {
       domain: "Enter a domain such as crm.example.com.",
     });
+  // An address under the platform's own domain is never a company's own: it would be answered in place of
+  // whichever company (or the super admin site) lives at that name.
+  if (domain && (domain === env.PLATFORM_DOMAIN || domain.endsWith(`.${env.PLATFORM_DOMAIN}`))) {
+    const message = `Addresses ending in ${env.PLATFORM_DOMAIN} are set with the short address. Enter the company's own domain here.`;
+    throw badRequest(message, { domain: message });
+  }
   if (slug === row.slug && domain === row.domain) return { row, changed: false };
   const clash = await control
     .select({ id: tenants.id })

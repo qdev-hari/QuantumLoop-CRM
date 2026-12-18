@@ -5,8 +5,24 @@ import { hc } from "hono/client";
 import type { Tone } from "@/components/ui/display";
 import { call, send } from "@/lib/api";
 
-/** The super admin site runs on its own address; a company's address never shows it. */
-export const isAdminSite = window.location.hostname.startsWith("admin.");
+/**
+ * Is this the super admin site? It runs at admin.<the platform's domain>, but a company may have a domain of
+ * its own that also starts with "admin.", so the name alone does not say. The server knows: only the super
+ * admin site answers at /api/platform, and a company's address says "not found" there.
+ */
+export async function isAdminSite(
+  hostname = window.location.hostname,
+  ask: () => Promise<number> = async () =>
+    (await fetch("/api/platform/me", { credentials: "same-origin" })).status,
+): Promise<boolean> {
+  if (!hostname.startsWith("admin.")) return false;
+  try {
+    return (await ask()) !== 404;
+  } catch {
+    // No connection: whichever app is shown will say so. The name is the best guess there is.
+    return true;
+  }
+}
 
 export const platform = hc<PlatformType>("/api/platform", {
   init: { credentials: "same-origin" },
