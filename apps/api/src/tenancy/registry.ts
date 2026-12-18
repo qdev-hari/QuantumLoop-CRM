@@ -4,7 +4,7 @@ import { isModuleKey, MODULE_KEYS } from "@crm/shared/access";
 import { asc } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { databaseUrl } from "../db/client";
+import { databaseUrl, withOwnConnections } from "../db/client";
 import { env } from "../env";
 import { runInTenant, type Tenant, type TenantStatus } from "./context";
 import * as schema from "./schema";
@@ -127,14 +127,18 @@ export function sameSite(origin: string, host: string) {
   }
 }
 
-/** Run work for each active company, a few at a time. One company's failure never stops the others. */
+/**
+ * Run work for each active company, a few at a time. One company's failure never stops the others. Each
+ * gets connections of its own for its turn and gives them back at the end of it, so going round every
+ * company costs four connections, not one for each.
+ */
 export async function forEachTenant(what: string, fn: (tenant: Tenant) => Promise<unknown>) {
   const queue = (await allTenants()).filter((t) => t.status === "active");
   const worker = async () => {
     for (let t = queue.shift(); t; t = queue.shift()) {
       const tenant = t;
       try {
-        await runInTenant(tenant, () => fn(tenant));
+        await runInTenant(tenant, () => withOwnConnections(() => fn(tenant)));
       } catch (err) {
         console.error(`${what} failed for ${tenant.slug}`, err);
       }

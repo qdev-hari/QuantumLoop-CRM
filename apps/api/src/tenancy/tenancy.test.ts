@@ -5,10 +5,10 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { ROLE_TEMPLATES } from "@crm/shared/access";
 import { COMPANY_TEMPLATES } from "@crm/shared/templates";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import postgres from "postgres";
 import { createSession, SESSION_COOKIE } from "../auth/sessions";
-import { databaseUrl, db } from "../db/client";
+import { databaseUrl, db, withOwnConnections } from "../db/client";
 import { leads, users } from "../db/schema";
 import { env } from "../env";
 import { registerJob, runJob } from "../jobs";
@@ -647,6 +647,67 @@ describe("a ready-made setup", () => {
     const strict = await ask(origin(companies.acme!), "/api/customize/tasks", { cookie: plain });
     expect((await strict.json()).strict).toBe(false);
   }, 30_000);
+});
+
+describe("connections", () => {
+  const pidNow = async () => (await db.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`))[0]!.pid;
+  /** Which of these connections the database server still has, once it has had a moment to close them. */
+  async function stillOpen(pids: number[]) {
+    const admin = postgres(databaseUrl("postgres"), { max: 1, onnotice: () => {} });
+    try {
+      for (let tries = 0; ; tries += 1) {
+        const rows = await admin<
+          { pid: number }[]
+        >`SELECT pid FROM pg_stat_activity WHERE pid = ANY(${pids})`;
+        if (!rows.length || tries === 20) return rows.map((r) => r.pid);
+        await new Promise((r) => setTimeout(r, 50));
+      }
+    } finally {
+      await admin.end();
+    }
+  }
+
+  test("a job's turn with a company uses connections of its own and gives them back at once", async () => {
+    const used: Record<string, number> = {};
+    registerJob({
+      name: "test-connections",
+      everyMinutes: 999_999,
+      run: async () => {
+        used[currentTenant().slug] = await pidNow();
+      },
+    });
+    await runJob("test-connections");
+    expect(Object.keys(used)).toEqual(expect.arrayContaining(["acme", "zenith"]));
+    // Going round every company each minute must not leave a connection open for each of them.
+    expect(await stillOpen(Object.values(used))).toEqual([]);
+    // A person's request uses the company's ordinary pool, which stays open for a while.
+    const ordinary = await runInTenant(companies.acme!, pidNow);
+    expect(Object.values(used)).not.toContain(ordinary);
+    expect(await stillOpen([ordinary])).toEqual([ordinary]);
+  });
+
+  test("work that outlives its turn carries on, on the company's ordinary pool", async () => {
+    let late: Promise<number> | undefined;
+    const during = await runInTenant(companies.acme!, () =>
+      withOwnConnections(async () => {
+        late = new Promise((r) => setTimeout(r, 50)).then(pidNow);
+        return pidNow();
+      }),
+    );
+    expect(await late).not.toBe(during);
+    expect(await stillOpen([during])).toEqual([]);
+    // And a turn for one company never serves another's queries.
+    const [mine, theirs] = await runInTenant(companies.acme!, () =>
+      withOwnConnections(async () => [
+        (await db.execute<{ db: string }>(sql`SELECT current_database() AS db`))[0]!.db,
+        await runInTenant(
+          companies.zenith!,
+          async () => (await db.execute<{ db: string }>(sql`SELECT current_database() AS db`))[0]!.db,
+        ),
+      ]),
+    );
+    expect([mine, theirs]).toEqual([companies.acme!.dbName, companies.zenith!.dbName]);
+  });
 });
 
 describe("deleting a company", () => {

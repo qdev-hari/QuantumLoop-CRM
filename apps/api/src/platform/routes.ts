@@ -11,7 +11,7 @@ import { createMiddleware } from "hono/factory";
 import { z } from "zod";
 import { onError } from "../app";
 import { cookieOptions } from "../auth/sessions";
-import { db } from "../db/client";
+import { db, withOwnConnections } from "../db/client";
 import { users } from "../db/schema";
 import { AppError, badRequest, conflict, found } from "../lib/errors";
 import { closeAllSockets } from "../lib/realtime";
@@ -92,13 +92,16 @@ const cookie = (expires?: Date) => ({ ...cookieOptions(expires), sameSite: "Stri
 async function usage(row: Row) {
   if (row.status !== "active" && row.status !== "suspended") return null;
   try {
-    const [people] = await runInTenant(toTenant(row), () =>
-      db
-        .select({ active: count(), lastLoginAt: max(users.lastLoginAt) })
-        .from(users)
-        .where(isNull(users.deactivatedAt)),
+    // On connections that are given back at once: the list asks this of every company in turn.
+    const { people, support } = await runInTenant(toTenant(row), () =>
+      withOwnConnections(async () => {
+        const [people] = await db
+          .select({ active: count(), lastLoginAt: max(users.lastLoginAt) })
+          .from(users)
+          .where(isNull(users.deactivatedAt));
+        return { people, support: await openGrant() };
+      }),
     );
-    const support = await runInTenant(toTenant(row), () => openGrant());
     const [size] = await control.execute<{ bytes: string }>(
       dsql`SELECT pg_database_size(${row.dbName}) AS bytes`,
     );
