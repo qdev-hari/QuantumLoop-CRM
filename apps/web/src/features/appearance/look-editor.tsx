@@ -28,6 +28,12 @@ import { BACKGROUNDS, type Background, backgroundById, backgroundCss } from "@/l
 import { type Theme, useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
+/** The quiet themes leave the sidebar in the page's own colours; the others colour it. */
+const THEME_GROUPS = [
+  { label: "Quiet", themes: THEMES.filter((t) => !t.look.sidebar) },
+  { label: "With a coloured sidebar", themes: THEMES.filter((t) => t.look.sidebar) },
+];
+
 export const same = (a: Appearance, b: Appearance) =>
   (Object.keys(STANDARD) as Array<keyof Appearance>).every((k) => a[k] === b[k]);
 
@@ -121,11 +127,24 @@ export function LookEditor({
       <div className="grid gap-4">
         <Panel>
           <PanelHeader title="Themes" description="One press sets everything below. Then change any part." />
-          <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-3 p-4 sm:grid-cols-[repeat(3,minmax(0,1fr))] xl:grid-cols-[repeat(5,minmax(0,1fr))]">
-            {THEMES.map((t) => (
-              <Choice key={t.id} name={t.name} chosen={same(look, t.look)} onClick={() => save(t.look)}>
-                <Sample look={t.look} mode={mode} />
-              </Choice>
+          <div className="grid gap-5 p-4">
+            {THEME_GROUPS.map((g) => (
+              <fieldset key={g.label} className="min-w-0">
+                <legend className="mb-2.5 text-[12.5px] font-semibold text-soft">{g.label}</legend>
+                <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-3 sm:grid-cols-[repeat(4,minmax(0,1fr))]">
+                  {g.themes.map((t) => (
+                    <Choice
+                      key={t.id}
+                      name={t.name}
+                      note={t.note}
+                      chosen={same(look, t.look)}
+                      onClick={() => save(t.look)}
+                    >
+                      <Sample look={t.look} mode={mode} />
+                    </Choice>
+                  ))}
+                </div>
+              </fieldset>
             ))}
           </div>
         </Panel>
@@ -259,11 +278,14 @@ export function LookEditor({
 
 function Choice({
   name,
+  note,
   chosen,
   onClick,
   children,
 }: {
   name: string;
+  /** A few words under the name. */
+  note?: string;
   chosen: boolean;
   onClick: () => void;
   children: React.ReactNode;
@@ -296,30 +318,52 @@ function Choice({
       >
         {name}
       </span>
+      {note && <span className="block truncate text-[12px] leading-[1.4] text-faint">{note}</span>}
     </button>
   );
 }
 
-/** A tiny page in this look. */
+/** A tiny page in this look: the rail, the menu beside it, and a card with a button. */
 function Sample({ look, mode }: { look: Appearance; mode: "light" | "dark" }) {
   const surface = surfaceOf(look).colors[mode];
   const ink = inkOf(look).colors[mode];
   const accent = accentOf(look).colors[mode];
-  const side = look.sidebar ? backgroundCss(backgroundById(look.background)) : surface.panel;
+  const bg = backgroundById(look.background);
+  const coloured = look.sidebar;
+  // As globals.css draws it: white over the background in light mode, a dark veil in dark mode.
+  const veil = !coloured
+    ? surface.panel
+    : mode === "dark"
+      ? "rgb(19 20 22 / 0.78)"
+      : `rgb(255 255 255 / ${bg.deep ? 0.07 : 0.5})`;
+  const onMenu = !coloured ? ink.soft : mode === "dark" || bg.panelInk === "light" ? "#ffffff" : "#16233a";
   return (
-    <span className="flex h-24" style={{ background: surface.canvas }}>
-      <span className="w-4 shrink-0" style={{ background: side }} />
+    <span className="flex h-[104px]" style={{ background: surface.canvas }}>
+      <span
+        className="flex w-[34%] max-w-[72px] shrink-0"
+        style={{ background: coloured ? backgroundCss(bg) : surface.tint }}
+      >
+        <span className="w-[28%] shrink-0" />
+        <span
+          className="grid min-w-0 flex-1 content-start gap-[5px] px-1.5 pt-3"
+          style={{ background: veil }}
+        >
+          <span className="block h-[5px] w-full rounded-full opacity-90" style={{ background: onMenu }} />
+          <span className="block h-[5px] w-3/4 rounded-full opacity-45" style={{ background: onMenu }} />
+          <span className="block h-[5px] w-4/5 rounded-full opacity-45" style={{ background: onMenu }} />
+        </span>
+      </span>
       <span className="min-w-0 flex-1 p-2">
         <span className="block h-full rounded-control p-2 shadow-card" style={{ background: surface.panel }}>
           <span
-            className="block truncate text-[14px] leading-tight font-bold"
+            className="block truncate text-[15px] leading-tight font-bold"
             style={{ color: ink.text, fontFamily: fontOf(look).stack }}
           >
             Aa
           </span>
           <span className="mt-1.5 block h-1 w-4/5 rounded-full" style={{ background: ink.soft }} />
           <span className="mt-1 block h-1 w-1/2 rounded-full" style={{ background: ink.faint }} />
-          <span className="mt-2 block h-2.5 w-8 rounded-sm" style={{ background: accent.fill }} />
+          <span className="mt-2.5 block h-3 w-9 rounded-[4px]" style={{ background: accent.fill }} />
         </span>
       </span>
     </span>

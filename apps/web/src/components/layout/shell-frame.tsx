@@ -9,6 +9,7 @@ import { Avatar } from "@/components/ui/display";
 import { Tip } from "@/components/ui/menu";
 import { useBackground, useSidebarGradient } from "@/lib/appearance";
 import type { Ink } from "@/lib/backgrounds";
+import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { BackgroundCanvas } from "./background-canvas";
 import { type Glyph, NavIcon } from "./nav-icons";
@@ -205,9 +206,11 @@ function Panel({
           className={`flex min-w-0 flex-1 items-center gap-2.5 rounded-control py-0.5 pr-1 transition-colors ${hoverTint}`}
         >
           <Avatar name={person.name} id={person.id} />
-          <span className="grid min-w-0 gap-[3px]">
-            <strong className="break-words text-[14px] font-bold leading-[1.5]">{person.name}</strong>
-            <span className="text-[12px] leading-[1.5] text-soft">{person.about}</span>
+          <span className="grid min-w-0 gap-px">
+            <strong className="truncate text-[14px] font-bold leading-[1.45]">{person.name}</strong>
+            <span title={person.about} className="line-clamp-2 text-[12px] leading-[1.4] text-soft">
+              {person.about}
+            </span>
           </span>
         </Link>
         <button
@@ -315,8 +318,18 @@ export function ShellFrame({
   const [drawer, setDrawer] = useState(false);
   const gradient = useSidebarGradient();
   const background = useBackground();
-  const railInk = gradient ? background.railInk : undefined;
-  const panelInk = gradient ? background.panelInk : undefined;
+  // In dark mode the background sits under a dark veil (globals.css), so both parts take white content.
+  const [theme] = useTheme();
+  const railInk = gradient ? (theme === "dark" ? "light" : background.railInk) : undefined;
+  const panelInk = gradient ? (theme === "dark" ? "light" : background.panelInk) : undefined;
+  const sidebar = gradient
+    ? {
+        "data-sidebar": "gradient",
+        "data-moving": background.kind === "gradient" || undefined,
+        "data-pale": background.railInk === "dark" || undefined,
+        "data-deep": background.deep || undefined,
+      }
+    : {};
   const wide = useWide();
   const reduce = useReducedMotion();
   const slide = reduce ? { duration: 0 } : { duration: 0.18, ease: "easeOut" as const };
@@ -336,7 +349,7 @@ export function ShellFrame({
       {/* Wide screens: fixed rail + panel */}
       <aside
         aria-label="Main navigation"
-        data-sidebar={gradient ? "gradient" : undefined}
+        {...sidebar}
         className={cn(
           "vt-sidebar fixed inset-y-0 left-0 z-50 hidden overflow-hidden transition-[width] duration-[180ms] ease-out nav:flex",
           collapsed ? "w-16" : "w-[280px]",
@@ -393,7 +406,7 @@ export function ShellFrame({
                   id="sidebar-drawer"
                   aria-label="Main navigation"
                   tabIndex={-1}
-                  data-sidebar={gradient ? "gradient" : undefined}
+                  {...sidebar}
                   className="fixed inset-y-0 left-0 z-50 flex w-[280px] max-w-full overflow-hidden outline-none nav:hidden"
                   initial={{ x: "-100%" }}
                   animate={{ x: 0 }}

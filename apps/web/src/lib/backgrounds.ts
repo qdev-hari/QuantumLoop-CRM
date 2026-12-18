@@ -1,7 +1,8 @@
 // Background choices for the sidebar (Appearance page). Generated from the
 // Neat gradient gallery (https://neat.rebase.pro/gradients/) plus the app's own gradient and solid
 // colours. railInk/panelInk: whether white ("light") or navy ("dark") content reads better on the
-// rail (background as it is) and on the module panel (50% white over it).
+// rail (background as it is) and on the menu beside it. The menu lays 50% white over the background,
+// unless the background is `deep`: dark all over, so the menu sits straight on it with white content.
 // The full Neat settings live in neat-presets.ts, loaded only when a gradient is drawn.
 
 export type BackgroundKind = "gradient" | "solid";
@@ -14,6 +15,8 @@ export type Background = {
   note: string;
   railInk: Ink;
   panelInk: Ink;
+  /** Dark enough everywhere for white text straight on it. */
+  deep?: boolean;
 };
 
 export const DEFAULT_BACKGROUND = "quantumloop";
@@ -162,6 +165,7 @@ export const BACKGROUNDS: Background[] = [
     note: "Near-black with a colour cast",
     railInk: "light",
     panelInk: "light",
+    deep: true,
   },
   {
     id: "firecms",
@@ -216,6 +220,7 @@ export const BACKGROUNDS: Background[] = [
     note: "Bronze on near-black",
     railInk: "light",
     panelInk: "light",
+    deep: true,
   },
   {
     id: "bubble-gum",
@@ -289,7 +294,8 @@ export const BACKGROUNDS: Background[] = [
     colors: ["#334155"],
     note: "Solid colour",
     railInk: "light",
-    panelInk: "dark",
+    panelInk: "light",
+    deep: true,
   },
   {
     id: "graphite",
@@ -298,7 +304,8 @@ export const BACKGROUNDS: Background[] = [
     colors: ["#1f2328"],
     note: "Solid colour",
     railInk: "light",
-    panelInk: "dark",
+    panelInk: "light",
+    deep: true,
   },
   {
     id: "black",
@@ -307,7 +314,8 @@ export const BACKGROUNDS: Background[] = [
     colors: ["#0b0b0d"],
     note: "Solid colour",
     railInk: "light",
-    panelInk: "dark",
+    panelInk: "light",
+    deep: true,
   },
   {
     id: "cream",
@@ -379,7 +387,8 @@ export const BACKGROUNDS: Background[] = [
     colors: ["#6b1220"],
     note: "Solid colour",
     railInk: "light",
-    panelInk: "dark",
+    panelInk: "light",
+    deep: true,
   },
   {
     id: "peach",
@@ -415,7 +424,8 @@ export const BACKGROUNDS: Background[] = [
     colors: ["#5a3a22"],
     note: "Solid colour",
     railInk: "light",
-    panelInk: "dark",
+    panelInk: "light",
+    deep: true,
   },
   {
     id: "lemon-yellow",
@@ -496,7 +506,8 @@ export const BACKGROUNDS: Background[] = [
     colors: ["#1f5f45"],
     note: "Solid colour",
     railInk: "light",
-    panelInk: "dark",
+    panelInk: "light",
+    deep: true,
   },
   {
     id: "aqua",
@@ -532,7 +543,8 @@ export const BACKGROUNDS: Background[] = [
     colors: ["#0b3954"],
     note: "Solid colour",
     railInk: "light",
-    panelInk: "dark",
+    panelInk: "light",
+    deep: true,
   },
   {
     id: "sky",
@@ -568,7 +580,8 @@ export const BACKGROUNDS: Background[] = [
     colors: ["#293358"],
     note: "Solid colour",
     railInk: "light",
-    panelInk: "dark",
+    panelInk: "light",
+    deep: true,
   },
   {
     id: "indigo",
@@ -577,7 +590,8 @@ export const BACKGROUNDS: Background[] = [
     colors: ["#3730a3"],
     note: "Solid colour",
     railInk: "light",
-    panelInk: "dark",
+    panelInk: "light",
+    deep: true,
   },
   {
     id: "lavender",
@@ -613,7 +627,8 @@ export const BACKGROUNDS: Background[] = [
     colors: ["#5b2a6e"],
     note: "Solid colour",
     railInk: "light",
-    panelInk: "dark",
+    panelInk: "light",
+    deep: true,
   },
 ];
 

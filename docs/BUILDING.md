@@ -168,7 +168,12 @@ cases as it does for leads.
 - `styles/globals.css` holds the standard colours. A person's own background, text, button colour and font
   come from fixed lists in `packages/shared/src/appearance.ts` and replace those variables, so use the
   variables (`bg-panel`, `text-soft`, `bg-primary`...) and never a colour of your own.
-- To add a choice, add it to a list there, in light and dark. The test refuses one that is hard to read.
+- To add a choice, add it to a list there, in light and dark. The test refuses one that is hard to read:
+  every text colour, the palest included, must reach 4.5:1 on every surface.
+- A theme (`THEMES`, same file) is a ready-made set of those choices. The standard look leaves the sidebar
+  in the page's own colours; a theme with `sidebar: true` puts a background from `lib/backgrounds.ts`
+  behind it. Mark a background `deep` only if white text reads straight on it: then the whole sidebar is
+  dark. `backgrounds.test.ts` checks every solid colour in light and in dark.
 - It is saved in `users.appearance` (null: standard). `index.html` draws it before anything loads.
 - The sidebar button switches light and dark only; the rest is on the Appearance page.
 - No hairlines: the line colours are transparent. Set things apart by surface, fill or space.

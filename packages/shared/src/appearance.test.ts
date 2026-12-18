@@ -37,10 +37,10 @@ describe("every mix can be read", () => {
           for (const i of INKS) {
             check(`${i.id} text`, i.colors[mode].text, 7);
             check(`${i.id} soft`, i.colors[mode].soft, 4.5);
-            // The app's own palest text is a little lighter than the rest, as it has always been.
-            const own = i.id === "standard" && (s.id === "standard" || mode === "dark");
-            const faint = i.id === "standard" && !own ? FAINT_ON_TINT : i.colors[mode].faint;
-            check(`${i.id} faint`, faint, own ? 2.9 : 3.5);
+            // The palest text is still text: hints, table headings and placeholders are read too.
+            const own = i.id === "standard" && s.id === "standard";
+            const faint = i.id === "standard" && !own ? FAINT_ON_TINT[mode] : i.colors[mode].faint;
+            check(`${i.id} faint`, faint, 4.5);
           }
           for (const a of ACCENTS) check(`${a.id} link`, a.colors[mode].ink, 4.5);
         }

@@ -18,9 +18,23 @@ const contrast = (a: number[], b: number[]) => {
 test("the menu reads well on every solid colour", () => {
   for (const b of BACKGROUNDS.filter((x) => x.kind === "solid")) {
     const rail = rgb(b.colors[0] as string);
-    const panel = rail.map((v) => (v + 255) / 2); // the panel lays 50% white over it
+    // The menu lays 50% white over it, or 7% where the colour is deep (globals.css).
+    const white = b.deep ? 0.07 : 0.5;
+    const panel = rail.map((v) => v * (1 - white) + 255 * white);
     expect(contrast(rail, rgb(INKS[b.railInk])), `${b.name} rail`).toBeGreaterThan(4);
-    expect(contrast(panel, rgb(INKS[b.panelInk])), `${b.name} panel`).toBeGreaterThan(4);
+    expect(contrast(panel, rgb(INKS[b.panelInk])), `${b.name} panel`).toBeGreaterThan(b.deep ? 6 : 4);
+    if (b.deep) expect(b.panelInk, `${b.name} is deep`).toBe("light");
+  }
+});
+
+test("in dark mode the menu reads on every solid colour under its veil", () => {
+  const under = (c: number[], veil: number[], a: number) => c.map((v, i) => v * (1 - a) + (veil[i] ?? 0) * a);
+  for (const b of BACKGROUNDS.filter((x) => x.kind === "solid")) {
+    const colour = rgb(b.colors[0] as string);
+    const rail = under(colour, [0, 0, 0], b.railInk === "dark" ? 0.62 : 0.3); // globals.css, [data-pale]
+    const panel = under(colour, [19, 20, 22], 0.78);
+    expect(contrast(rail, rgb(INKS.light)), `${b.name} rail`).toBeGreaterThan(4.5);
+    expect(contrast(panel, rgb(INKS.light)), `${b.name} panel`).toBeGreaterThan(7);
   }
 });
 

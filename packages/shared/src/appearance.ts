@@ -50,6 +50,54 @@ export const SURFACES: Surface[] = [
     },
   },
   {
+    id: "snow",
+    name: "Snow",
+    colors: {
+      light: { canvas: "#f6f6f7", panel: "#ffffff", tint: "#efeff1", raised: "#ffffff" },
+      dark: { canvas: "#0b0c0e", panel: "#141518", tint: "#1b1c20", raised: "#1e2024" },
+    },
+  },
+  {
+    id: "warm",
+    name: "Warm paper",
+    colors: {
+      light: { canvas: "#f7f6f3", panel: "#ffffff", tint: "#f1efea", raised: "#ffffff" },
+      dark: { canvas: "#191919", panel: "#202020", tint: "#282828", raised: "#2b2b2b" },
+    },
+  },
+  {
+    id: "mist",
+    name: "Mist",
+    colors: {
+      light: { canvas: "#f4f7fb", panel: "#ffffff", tint: "#ebf0f6", raised: "#ffffff" },
+      dark: { canvas: "#0a1726", panel: "#102236", tint: "#162b42", raised: "#193049" },
+    },
+  },
+  {
+    id: "slate",
+    name: "Slate",
+    colors: {
+      light: { canvas: "#f6f8fa", panel: "#ffffff", tint: "#eef1f4", raised: "#ffffff" },
+      dark: { canvas: "#0d1117", panel: "#161b22", tint: "#1c222b", raised: "#20262e" },
+    },
+  },
+  {
+    id: "arctic",
+    name: "Arctic",
+    colors: {
+      light: { canvas: "#eceff4", panel: "#fafbfc", tint: "#e5e9f0", raised: "#ffffff" },
+      dark: { canvas: "#1c2028", panel: "#252a34", tint: "#2a303b", raised: "#2d333f" },
+    },
+  },
+  {
+    id: "night",
+    name: "Night",
+    colors: {
+      light: { canvas: "#f3f3f9", panel: "#ffffff", tint: "#ebebf5", raised: "#ffffff" },
+      dark: { canvas: "#16161e", panel: "#1a1b26", tint: "#212332", raised: "#24283b" },
+    },
+  },
+  {
     id: "cream",
     name: "Cream",
     colors: {
@@ -96,8 +144,8 @@ export const INKS: Ink[] = [
     id: "standard",
     name: "Standard",
     colors: {
-      light: { text: "#16233a", soft: "#4a5b78", faint: "#7889a3" },
-      dark: { text: "#edeef0", soft: "#b3b6bd", faint: "#858992" },
+      light: { text: "#16233a", soft: "#4a5b78", faint: "#5f6f8a" },
+      dark: { text: "#edeef0", soft: "#b3b6bd", faint: "#8d919a" },
     },
   },
   {
@@ -112,40 +160,64 @@ export const INKS: Ink[] = [
     id: "grey",
     name: "Soft grey",
     colors: {
-      light: { text: "#33383f", soft: "#50565f", faint: "#6b727c" },
-      dark: { text: "#d5d8dd", soft: "#aeb2ba", faint: "#8b9099" },
+      light: { text: "#33383f", soft: "#50565f", faint: "#626872" },
+      dark: { text: "#d5d8dd", soft: "#aeb2ba", faint: "#999ea6" },
+    },
+  },
+  {
+    id: "charcoal",
+    name: "Charcoal",
+    colors: {
+      light: { text: "#37352f", soft: "#5f5d57", faint: "#696761" },
+      dark: { text: "#ebebe9", soft: "#b9b8b4", faint: "#9f9e97" },
+    },
+  },
+  {
+    id: "slate",
+    name: "Slate",
+    colors: {
+      light: { text: "#0a2540", soft: "#3f5165", faint: "#566779" },
+      dark: { text: "#e6edf5", soft: "#adbccb", faint: "#8f9fb1" },
+    },
+  },
+  {
+    id: "polar",
+    name: "Polar",
+    colors: {
+      light: { text: "#2e3440", soft: "#4c566a", faint: "#5a6478" },
+      dark: { text: "#eceff4", soft: "#c9d1de", faint: "#a3adbf" },
     },
   },
   {
     id: "brown",
     name: "Brown",
     colors: {
-      light: { text: "#3b2a1a", soft: "#5f4a36", faint: "#7f6953" },
-      dark: { text: "#f3e7d6", soft: "#c9b89f", faint: "#9a8a73" },
+      light: { text: "#3b2a1a", soft: "#5f4a36", faint: "#78624c" },
+      dark: { text: "#f3e7d6", soft: "#c9b89f", faint: "#ab9c86" },
     },
   },
   {
     id: "green",
     name: "Deep green",
     colors: {
-      light: { text: "#12382a", soft: "#35584a", faint: "#587869" },
-      dark: { text: "#dff3e8", soft: "#a9c9b8", faint: "#7c9b8b" },
+      light: { text: "#12382a", soft: "#35584a", faint: "#4d6d5e" },
+      dark: { text: "#dff3e8", soft: "#a9c9b8", faint: "#86a494" },
     },
   },
   {
     id: "blue",
     name: "Deep blue",
     colors: {
-      light: { text: "#0f2f63", soft: "#375283", faint: "#5c739d" },
-      dark: { text: "#dfeaff", soft: "#a9bde0", faint: "#8094b9" },
+      light: { text: "#0f2f63", soft: "#375283", faint: "#4f6792" },
+      dark: { text: "#dfeaff", soft: "#a9bde0", faint: "#8b9ec1" },
     },
   },
   {
     id: "plum",
     name: "Plum",
     colors: {
-      light: { text: "#3a1746", soft: "#5d3f68", faint: "#7f638d" },
-      dark: { text: "#f2e4f8", soft: "#c8b2d2", faint: "#9d88a7" },
+      light: { text: "#3a1746", soft: "#5d3f68", faint: "#785c86" },
+      dark: { text: "#f2e4f8", soft: "#c8b2d2", faint: "#ab97b4" },
     },
   },
 ];
@@ -156,8 +228,38 @@ export const ACCENTS: Accent[] = [
     name: "Standard",
     colors: {
       light: { fill: "#293358", ink: "#2f5fa8" },
+      dark: { fill: "#3b6fe0", ink: "#6ea8fe" },
+    },
+  },
+  {
+    // The app's first colours: navy buttons in light, red ones in dark.
+    id: "classic",
+    name: "Navy and red",
+    colors: {
+      light: { fill: "#293358", ink: "#2f5fa8" },
       dark: { fill: "#d8383e", ink: "#6ea8fe" },
     },
+  },
+  {
+    id: "indigo",
+    name: "Indigo",
+    colors: { light: { fill: "#5a62d6", ink: "#4a52c4" }, dark: { fill: "#5c63d8", ink: "#a3a9ff" } },
+  },
+  {
+    id: "violet",
+    name: "Violet blue",
+    colors: { light: { fill: "#5b4ff5", ink: "#5247e6" }, dark: { fill: "#5f55f7", ink: "#aaa4ff" } },
+  },
+  {
+    // Green for what is done, blue for where it leads.
+    id: "greenblue",
+    name: "Green and blue",
+    colors: { light: { fill: "#1a7f37", ink: "#0a5fc9" }, dark: { fill: "#218739", ink: "#6cb0ff" } },
+  },
+  {
+    id: "frost",
+    name: "Frost",
+    colors: { light: { fill: "#48699a", ink: "#42638f" }, dark: { fill: "#4d72a6", ink: "#8fc1d3" } },
   },
   {
     id: "blue",
@@ -265,93 +367,89 @@ export type CompanyTheme = {
   /** Null is light. */
   mode: "light" | "dark" | null;
 };
+/** A quiet sidebar in the app's own colours. The moving gradient is a choice (the Aurora theme). */
 export const STANDARD: Appearance = {
   surface: "standard",
   ink: "standard",
   accent: "standard",
   font: "standard",
-  sidebar: true,
+  sidebar: false,
   background: "quantumloop",
 };
 
-/** Ready-made looks: one press sets everything. Each works in light and in dark. */
-export const THEMES: Array<{ id: string; name: string; look: Appearance }> = [
-  { id: "standard", name: "Standard", look: STANDARD },
+/** Ready-made looks: one press sets everything. Each works in light and in dark. Those with
+    `sidebar` on colour the sidebar; the rest leave it in the page's own colours. */
+export const THEMES: Array<{ id: string; name: string; note: string; look: Appearance }> = [
+  { id: "standard", name: "Standard", note: "The app's own navy and blue", look: STANDARD },
   {
-    id: "ocean",
-    name: "Ocean",
+    id: "focus",
+    name: "Focus",
+    note: "Sharp neutrals, indigo actions",
     look: {
-      surface: "sky",
-      ink: "blue",
-      accent: "blue",
-      font: "standard",
-      sidebar: true,
-      background: "ocean",
-    },
-  },
-  {
-    id: "forest",
-    name: "Forest",
-    look: {
-      surface: "mint",
-      ink: "green",
-      accent: "green",
-      font: "nunito",
-      sidebar: true,
-      background: "forest",
-    },
-  },
-  {
-    id: "sunset",
-    name: "Sunset",
-    look: {
-      surface: "cream",
-      ink: "brown",
-      accent: "orange",
-      font: "open-sans",
-      sidebar: true,
-      background: "terracotta",
-    },
-  },
-  {
-    id: "rose",
-    name: "Rose",
-    look: {
-      surface: "blush",
-      ink: "plum",
-      accent: "rose",
-      font: "poppins",
-      sidebar: true,
-      background: "maroon",
-    },
-  },
-  {
-    id: "lavender",
-    name: "Lavender",
-    look: {
-      surface: "lavender",
-      ink: "plum",
-      accent: "purple",
-      font: "nunito",
-      sidebar: true,
-      background: "indigo",
-    },
-  },
-  {
-    id: "graphite",
-    name: "Graphite",
-    look: {
-      surface: "grey",
+      surface: "snow",
       ink: "black",
-      accent: "graphite",
+      accent: "indigo",
       font: "inter",
-      sidebar: true,
+      sidebar: false,
       background: "graphite",
     },
   },
   {
-    id: "classic",
-    name: "Classic",
+    id: "notebook",
+    name: "Notebook",
+    note: "Warm paper, soft charcoal",
+    look: {
+      surface: "warm",
+      ink: "charcoal",
+      accent: "blue",
+      font: "inter",
+      sidebar: false,
+      background: "cream",
+    },
+  },
+  {
+    id: "ledger",
+    name: "Ledger",
+    note: "Cool mist, deep slate, violet actions",
+    look: {
+      surface: "mist",
+      ink: "slate",
+      accent: "violet",
+      font: "standard",
+      sidebar: false,
+      background: "navy",
+    },
+  },
+  {
+    id: "workbench",
+    name: "Workbench",
+    note: "Crisp greys, green actions",
+    look: {
+      surface: "slate",
+      ink: "black",
+      accent: "greenblue",
+      font: "inter",
+      sidebar: false,
+      background: "slate",
+    },
+  },
+  {
+    id: "arctic",
+    name: "Arctic",
+    note: "Soft polar blues",
+    look: {
+      surface: "arctic",
+      ink: "polar",
+      accent: "frost",
+      font: "standard",
+      sidebar: false,
+      background: "slate",
+    },
+  },
+  {
+    id: "editorial",
+    name: "Editorial",
+    note: "Cream pages, a serif face",
     look: {
       surface: "cream",
       ink: "black",
@@ -364,6 +462,7 @@ export const THEMES: Array<{ id: string; name: string; look: Appearance }> = [
   {
     id: "clear",
     name: "Easy to read",
+    note: "Highest contrast, the clearest letters",
     look: {
       surface: "paper",
       ink: "black",
@@ -373,10 +472,114 @@ export const THEMES: Array<{ id: string; name: string; look: Appearance }> = [
       background: "white",
     },
   },
+  {
+    id: "aurora",
+    name: "Aurora",
+    note: "The moving QuantumLoop gradient",
+    look: {
+      surface: "standard",
+      ink: "standard",
+      accent: "standard",
+      font: "standard",
+      sidebar: true,
+      background: "quantumloop",
+    },
+  },
+  {
+    id: "midnight",
+    name: "Midnight",
+    note: "Blue-violet, at its best in dark",
+    look: {
+      surface: "night",
+      ink: "polar",
+      accent: "violet",
+      font: "inter",
+      sidebar: true,
+      background: "dark-mode",
+    },
+  },
+  {
+    id: "mulberry",
+    name: "Mulberry",
+    note: "A deep plum sidebar, green actions",
+    look: {
+      surface: "paper",
+      ink: "black",
+      accent: "green",
+      font: "standard",
+      sidebar: true,
+      background: "plum",
+    },
+  },
+  {
+    id: "ocean",
+    name: "Ocean",
+    note: "Sky blue with a deep-sea sidebar",
+    look: {
+      surface: "sky",
+      ink: "blue",
+      accent: "blue",
+      font: "standard",
+      sidebar: true,
+      background: "ocean",
+    },
+  },
+  {
+    id: "forest",
+    name: "Forest",
+    note: "Mint and pine, rounded letters",
+    look: {
+      surface: "mint",
+      ink: "green",
+      accent: "green",
+      font: "nunito",
+      sidebar: true,
+      background: "forest",
+    },
+  },
+  {
+    id: "sunset",
+    name: "Sunset",
+    note: "Cream and terracotta",
+    look: {
+      surface: "cream",
+      ink: "brown",
+      accent: "orange",
+      font: "open-sans",
+      sidebar: true,
+      background: "terracotta",
+    },
+  },
+  {
+    id: "rose",
+    name: "Rose",
+    note: "Blush with a maroon sidebar",
+    look: {
+      surface: "blush",
+      ink: "plum",
+      accent: "rose",
+      font: "poppins",
+      sidebar: true,
+      background: "maroon",
+    },
+  },
+  {
+    id: "lavender",
+    name: "Lavender",
+    note: "Soft purple with an indigo sidebar",
+    look: {
+      surface: "lavender",
+      ink: "plum",
+      accent: "purple",
+      font: "nunito",
+      sidebar: true,
+      background: "indigo",
+    },
+  },
 ];
 
-/** The standard palest text is too pale on a tinted background, so there it is a little darker. */
-export const FAINT_ON_TINT = "#64748f";
+/** The standard palest text is too pale on any other background, so there it is a little stronger. */
+export const FAINT_ON_TINT = { light: "#586782", dark: "#9a9da5" } as const;
 
 const pick = <T extends { id: string }>(list: T[], id: unknown): T =>
   list.find((x) => x.id === id) ?? list[0]!;
@@ -420,8 +623,7 @@ export function appearanceCss(a: Appearance): string {
       const i = inkOf(a).colors[mode];
       out.push(`--text:${i.text}`, `--text-soft:${i.soft}`, `--text-faint:${i.faint}`);
     }
-    if (a.ink === "standard" && a.surface !== "standard" && mode === "light")
-      out.push(`--text-faint:${FAINT_ON_TINT}`);
+    if (a.ink === "standard" && a.surface !== "standard") out.push(`--text-faint:${FAINT_ON_TINT[mode]}`);
     if (a.accent !== "standard") {
       const { fill, ink } = accentOf(a).colors[mode];
       out.push(
