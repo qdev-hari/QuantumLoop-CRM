@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { stateOfGstin } from "@crm/shared/enums";
 import { istToDate } from "@crm/shared/time";
 import { and, eq } from "drizzle-orm";
 import { db } from "../../db/client";
 import { activityLogs, companies, invoices } from "../../db/schema";
 import { client, makeUser, resetDb, type TestUser } from "../../test/helpers";
-import { clock, invoiceStem, nextFromExisting, splitLines } from "./service";
+import { invoiceBody } from "./schemas";
+import { clock, invoiceStem, nextFromExisting, readInvoiceForm, splitLines } from "./service";
 
 beforeEach(resetDb);
 const realNow = clock.now;
@@ -146,6 +148,39 @@ describe("form rules (_read_invoice_form)", () => {
     // An unlisted state is dropped on create (and so the invoice is INTRA).
     const odd = await detail(m, (await create(m, { shipState: "Atlantis" })).id);
     expect(odd.invoice).toMatchObject({ taxMode: "INTRA", shipState: "" });
+  });
+
+  test("the company's own state is the one its GSTIN names, and decides the tax", async () => {
+    const m = await makeUser("manager");
+    const settings = async () => (await client(m).json("GET", "/api/settings/company")).settings;
+    const mode = async (shipState: string) =>
+      (await detail(m, (await create(m, { shipState })).id)).invoice.taxMode;
+    // The first company's GSTIN is a Telangana one.
+    expect((await settings()).homeState).toBe("Telangana");
+    expect((await client(m).json("GET", "/api/invoices/next-number")).homeState).toBe("Telangana");
+
+    // A company registered in Maharashtra: sales there are within the state, Telangana is another.
+    await client(m).json("PUT", "/api/settings/company", { ...(await settings()), gstin: "27aabcu9603r1zm" });
+    expect((await settings()).homeState).toBe("Maharashtra");
+    expect(await mode("Maharashtra")).toBe("INTRA");
+    expect(await mode("Telangana")).toBe("INTER");
+    expect(await mode("Outside India")).toBe("INTER");
+    expect(await mode("")).toBe("INTRA");
+    const { id } = await create(m, { shipState: "Maharashtra" });
+    expect((await detail(m, id)).homeState).toBe("Maharashtra");
+    await client(m).json("PATCH", `/api/invoices/${id}`, body({ shipState: "Goa" }));
+    expect((await detail(m, id)).invoice).toMatchObject({ taxMode: "INTER", igstPct: 18, cgstPct: 0 });
+
+    // What the rule is made of.
+    expect(stateOfGstin("37ABCDE1234F1Z5")).toBe("Andhra Pradesh");
+    expect(stateOfGstin(" 99ABCDE1234F1Z5")).toBe("");
+    expect(stateOfGstin(null)).toBe("");
+    const form = (shipState: string, home: string) =>
+      readInvoiceForm(invoiceBody.parse(body({ shipState })), "", home).fields.taxMode;
+    expect(form("Kerala", "Kerala")).toBe("INTRA");
+    expect(form("Kerala", "Karnataka")).toBe("INTER");
+    // A company that has entered no GSTIN: its state is not known, so nothing is called inter-State.
+    expect(form("Kerala", "")).toBe("INTRA");
   });
 
   test("an unlisted legacy ship state survives an edit only if unchanged", async () => {

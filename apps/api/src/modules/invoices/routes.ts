@@ -18,6 +18,7 @@ import {
   DUPLICATE_NUMBER,
   defaultPrefix,
   getSettings,
+  homeState,
   invoiceSummary,
   isUniqueViolation,
   lockNumbering,
@@ -99,13 +100,17 @@ export const invoicesRoutes = router()
   // Offered when the form opens; the number is generated again on save if left blank.
   .get("/next-number", async (c) => {
     const settings = await getSettings(db);
-    return c.json({ invoiceNo: await nextInvoiceNo(db, settings.invoicePrefix) });
+    return c.json({
+      invoiceNo: await nextInvoiceNo(db, settings.invoicePrefix),
+      // The form shows which tax applies as the shipping state is chosen.
+      homeState: homeState(settings),
+    });
   })
 
   .post("/", v("json", invoiceBody), async (c) => {
     const user = c.get("user");
     const body = c.req.valid("json");
-    const { fields, items } = readInvoiceForm(body);
+    const { fields, items } = readInvoiceForm(body, "", homeState(await getSettings(db)));
     const result = await guardNumber(() =>
       transaction(async (tx) => {
         await assertCompany(tx, fields.companyId);
@@ -167,6 +172,7 @@ export const invoicesRoutes = router()
       /** The stored ship state is not one of the listed states (kept from before the list existed). */
       legacyShipState:
         !!row.invoice.shipState && !(INVOICE_STATES as readonly string[]).includes(row.invoice.shipState),
+      homeState: homeState(await getSettings(db)),
     });
   })
 
@@ -181,7 +187,11 @@ export const invoicesRoutes = router()
           (await tx.select().from(invoices).where(eq(invoices.id, id)).for("update"))[0],
           NOT_FOUND,
         );
-        const { fields, items } = readInvoiceForm(body, existing.shipState ?? "");
+        const { fields, items } = readInvoiceForm(
+          body,
+          existing.shipState ?? "",
+          homeState(await getSettings(tx)),
+        );
         await assertCompany(tx, fields.companyId);
         const invoiceNo = fields.invoiceNo || existing.invoiceNo;
         await assertNumberFree(tx, invoiceNo, id);

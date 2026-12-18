@@ -1,15 +1,12 @@
 // Invoice maths for the form's live summary. Mirrors apps/api/src/modules/invoices/service.ts
 // (readInvoiceForm + invoiceSummary), which mirror app.py _read_invoice_form and invoice_pdf.py.
+import { isInterState } from "@crm/shared/enums";
 import { inr } from "@/lib/utils";
 
 export const money = (n: number | null | undefined) => inr.format(Number.isFinite(n ?? 0) ? (n ?? 0) : 0);
 
 /** A percentage as the PDF prints it: 9, 18, 2.5 (Python's {:g}). */
 export const pct = (n: number) => `${Number.parseFloat(n.toFixed(3))}%`;
-
-/** Telangana (and no state) is intra-State: CGST + SGST. Any other state is inter-State: IGST. */
-export const isInterState = (state: string) =>
-  state.trim() !== "" && state.trim().toLowerCase() !== "telangana";
 
 /** Python float() of a typed value, or undefined. */
 export function parseNum(v: string | number | null | undefined): number | undefined {
@@ -21,16 +18,22 @@ export function parseNum(v: string | number | null | undefined): number | undefi
 
 type Line = { name: string; qty: string; rate: string; taxPct: string };
 
-/** The figures the server will store and the PDF will print, from the form as typed. */
-export function liveSummary(form: {
-  shipState: string;
-  cgstPct: string;
-  sgstPct: string;
-  igstPct: string;
-  receivedAmount: string;
-  items: Line[];
-}) {
-  const inter = isInterState(form.shipState);
+/**
+ * The figures the server will store and the PDF will print, from the form as typed. `homeState` is the
+ * state the company sells from: shipping to another one is inter-State (IGST), otherwise CGST + SGST.
+ */
+export function liveSummary(
+  form: {
+    shipState: string;
+    cgstPct: string;
+    sgstPct: string;
+    igstPct: string;
+    receivedAmount: string;
+    items: Line[];
+  },
+  homeState: string,
+) {
+  const inter = isInterState(form.shipState, homeState);
   // Blank header rates take the server defaults (`float(value or 9)`).
   const cgstPct = inter ? 0 : (parseNum(form.cgstPct) ?? 9);
   const sgstPct = inter ? 0 : (parseNum(form.sgstPct) ?? 9);

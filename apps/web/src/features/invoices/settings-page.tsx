@@ -1,3 +1,4 @@
+import { stateOfGstin } from "@crm/shared/enums";
 import { istParts } from "@crm/shared/time";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -112,7 +113,13 @@ export function CompanySettingsPage() {
                 )}
               </Field>
               <FormGrid cols={3}>
-                {text("gstin", "GSTIN", "15-character GSTIN", { upper: true })}
+                {text("gstin", "GSTIN", "15-character GSTIN", {
+                  upper: true,
+                  // Its first two digits name the state, which decides the tax on every invoice.
+                  hint: stateOfGstin(form.gstin)
+                    ? `You sell from ${stateOfGstin(form.gstin)}: invoices shipped to another state carry IGST.`
+                    : "Its first two digits say which state you sell from. Until it is entered, every invoice carries CGST + SGST.",
+                })}
                 {text("pan", "PAN", "10-character PAN", { upper: true })}
                 {text("website", "Website", "company.com")}
               </FormGrid>
