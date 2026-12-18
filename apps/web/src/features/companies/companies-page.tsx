@@ -6,7 +6,10 @@ import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/layout/app-shell";
 import { AnimatedList, ListItem } from "@/components/motion";
 import { Button } from "@/components/ui/button";
-import { EmptyState, Panel, Skeleton, StageBadge } from "@/components/ui/display";
+import { CompanyInitials, EmptyState, Panel, Skeleton, StageBadge } from "@/components/ui/display";
+
+export { CompanyInitials };
+
 import { Input, Select } from "@/components/ui/field";
 import { Segmented } from "@/components/ui/segmented";
 import { OwnerLabel } from "@/features/leads/lead-bits";
@@ -210,22 +213,6 @@ export function CompaniesPage() {
       </Panel>
       <CompanyFormDialog company={null} open={adding} onOpenChange={setAdding} />
     </>
-  );
-}
-
-export function CompanyInitials({ name, large }: { name: string; large?: boolean }) {
-  const words = name.split(/\s+/).filter(Boolean);
-  const text = ((words[0]?.[0] ?? "") + (words[1]?.[0] ?? "")).toUpperCase() || "?";
-  return (
-    <span
-      className={cn(
-        "grid shrink-0 place-items-center rounded-lg bg-accent-soft font-bold text-accent",
-        large ? "size-12 text-[15px]" : "size-9 text-[12.5px]",
-      )}
-      aria-hidden
-    >
-      {text}
-    </span>
   );
 }
 

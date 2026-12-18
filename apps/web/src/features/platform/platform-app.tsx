@@ -1,20 +1,34 @@
 // The super admin site: companies, plans and billing, announcements, help requests, super admins, the record
 // of what they did, and one's own account.
+import { timeAgo } from "@crm/shared/time";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Link2, LogOut, Plus } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Link2,
+  MoreHorizontal,
+  Plus,
+  UserCheck,
+  UserX,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { Toaster } from "sonner";
-import { PageHeader } from "@/components/layout/app-shell";
+import { type Glyph, NavIcon, QuantumLogo, RailMark } from "@/components/layout/nav-icons";
 import { OfflineNotice } from "@/components/layout/offline-notice";
+import { PageHeader, railButton, ShellFrame } from "@/components/layout/shell-frame";
+import { ThemeMenu } from "@/components/layout/theme-menu";
+import { AnimatedList, ListItem } from "@/components/motion";
 import { Button } from "@/components/ui/button";
 import { ConfirmHost, confirmAction } from "@/components/ui/confirm";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
-import { Badge, Panel, Skeleton } from "@/components/ui/display";
+import { Avatar, Badge, EmptyState, Panel } from "@/components/ui/display";
 import { Field, FormGrid, Input, Select } from "@/components/ui/field";
+import { Menu, MenuContent, MenuItem, MenuTrigger, TipProvider } from "@/components/ui/menu";
 import { call, errorMessage, setUnauthorizedHandler } from "@/lib/api";
+import { useOffline } from "@/lib/online";
 import { useOptimistic } from "@/lib/query";
 import { useTheme } from "@/lib/theme";
-import { cn } from "@/lib/utils";
 import { Account } from "./account";
 import { Announcements } from "./announcements";
 import {
@@ -29,7 +43,7 @@ import {
   tenantsQuery,
 } from "./api";
 import { BillingPage } from "./billing-page";
-import { detail, ShownOnce, when } from "./bits";
+import { ActivityRows, LoadingRows, SearchBox, ShownOnce } from "./bits";
 import { Companies } from "./companies";
 import { CompanyPage } from "./company-page";
 import { HelpList, HelpThread } from "./help";
@@ -37,18 +51,58 @@ import { Overview } from "./overview";
 import { Plans } from "./plans";
 import { Setup, SignIn } from "./sign-in";
 
-const PAGES = {
-  overview: "Overview",
-  companies: "Companies",
-  plans: "Plans",
-  billing: "Billing",
-  announcements: "Announcements",
-  help: "Help requests",
-  activity: "Activity",
-  admins: "Super admins",
-  account: "My account",
-} as const;
-type Page = keyof typeof PAGES;
+const MENU: Array<{
+  key: string;
+  label: string;
+  glyph: Glyph;
+  items: Array<{ to: Page; label: string; glyph: Glyph }>;
+}> = [
+  {
+    key: "platform",
+    label: "Platform",
+    glyph: "workspace",
+    items: [
+      { to: "overview", label: "Overview", glyph: "dashboard" },
+      { to: "companies", label: "Companies", glyph: "companies" },
+      { to: "help", label: "Help requests", glyph: "chat" },
+      { to: "announcements", label: "Announcements", glyph: "bell" },
+    ],
+  },
+  {
+    key: "billing",
+    label: "Billing",
+    glyph: "billing",
+    items: [
+      { to: "billing", label: "Payments", glyph: "invoices" },
+      { to: "plans", label: "Plans", glyph: "list" },
+    ],
+  },
+  {
+    key: "admin",
+    label: "Administration",
+    glyph: "admin",
+    items: [
+      { to: "account", label: "My account", glyph: "users" },
+      { to: "admins", label: "Super admins", glyph: "team" },
+      { to: "activity", label: "Activity", glyph: "logs" },
+    ],
+  },
+];
+type Page =
+  | "overview"
+  | "companies"
+  | "help"
+  | "announcements"
+  | "billing"
+  | "plans"
+  | "account"
+  | "admins"
+  | "activity";
+const PAGES = new Set(MENU.flatMap((s) => s.items.map((i) => i.to as string)));
+/** This site has no router: its pages are the part of the address after "#". */
+const HashLink = ({ to, ...rest }: React.ComponentProps<"a"> & { to: string }) => (
+  <a href={`#${to}`} {...rest} />
+);
 type At = { setup: string | null; page: Page; id: number | null };
 
 /** "#company/12", "#help/3" or a page's name. */
@@ -59,12 +113,13 @@ function readHash(): At {
   const id = rest && /^\d+$/.test(rest) ? Number(rest) : null;
   if (name === "company" && id) return { setup: null, page: "companies", id };
   if (name === "help" && id) return { setup: null, page: "help", id };
-  return { setup: null, page: (name in PAGES ? name : "overview") as Page, id: null };
+  return { setup: null, page: (PAGES.has(name) ? name : "overview") as Page, id: null };
 }
 
 export function PlatformApp() {
   const qc = useQueryClient();
   const [theme] = useTheme();
+  const offline = useOffline();
   const [at, setAt] = useState(readHash);
   const me = useQuery(adminMe);
   const admin = me.data?.admin;
@@ -105,72 +160,70 @@ export function PlatformApp() {
   else if (me.data && !admin) content = <SignIn />;
   else if (admin) {
     const open = waiting.data?.open ?? 0;
+    const sections = MENU.map((x) => ({
+      ...x,
+      badge: x.items.some((i) => i.to === "help") ? open : 0,
+      items: x.items.map((i) => ({
+        ...i,
+        badge: i.to === "help" ? open : 0,
+        active: at.page === i.to,
+        exact: at.page === i.to && !at.id,
+      })),
+    }));
     content = (
-      <div className="min-h-dvh">
-        <header className="border-b border-line bg-panel">
-          <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5">
-            <span className="mr-auto text-[15px] font-bold lg:mr-0">Super admin</span>
-            <nav
-              className="order-last -mx-1 flex w-full min-w-0 gap-0.5 overflow-x-auto pb-1 lg:order-none lg:mx-0 lg:w-auto lg:flex-1 lg:flex-wrap lg:pb-0"
-              aria-label="Super admin"
-            >
-              {(Object.entries(PAGES) as Array<[Page, string]>)
-                .filter(([key]) => key !== "account")
-                .map(([key, label]) => (
-                  <a
-                    key={key}
-                    href={`#${key}`}
-                    aria-current={at.page === key ? "page" : undefined}
-                    className={cn(
-                      "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control px-2.5 py-1.5 text-[13.5px] font-semibold no-underline",
-                      at.page === key
-                        ? "bg-accent-soft text-accent"
-                        : "text-soft hover:bg-panel-tint hover:text-ink",
-                    )}
-                  >
-                    {label}
-                    {key === "help" && open > 0 && (
-                      <span className="tabular grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[#e31e24] px-[5px] text-[10.5px] font-bold text-white">
-                        {open}
-                      </span>
-                    )}
-                  </a>
-                ))}
-            </nav>
-            <a
-              href="#account"
-              aria-current={at.page === "account" ? "page" : undefined}
-              className="text-[13px] font-semibold text-soft no-underline hover:text-ink"
-            >
-              {admin.name}
-            </a>
-            <Button variant="ghost" size="sm" onClick={logout}>
-              <LogOut /> Sign out
-            </Button>
-          </div>
-        </header>
-        <main className="mx-auto max-w-6xl px-4 py-6">
-          {at.page === "overview" && <Overview />}
-          {at.page === "companies" && (at.id ? <CompanyPage id={at.id} /> : <Companies />)}
-          {at.page === "plans" && <Plans />}
-          {at.page === "billing" && <BillingPage />}
-          {at.page === "announcements" && <Announcements />}
-          {at.page === "help" && (at.id ? <HelpThread id={at.id} /> : <HelpList />)}
-          {at.page === "activity" && <Activity />}
-          {at.page === "admins" && <Admins meId={admin.id} />}
-          {at.page === "account" && <Account />}
-        </main>
-      </div>
+      <ShellFrame
+        pathname={`${at.page}/${at.id ?? ""}`}
+        sections={sections}
+        current={sections.find((x) => x.items.some((i) => i.active)) ?? sections[0]!}
+        Link={HashLink}
+        home="overview"
+        mark={<RailMark />}
+        logo={<QuantumLogo />}
+        railFoot={
+          <ThemeMenu>
+            <button type="button" className={railButton} aria-label="Light or dark">
+              <NavIcon name="theme" />
+            </button>
+          </ThemeMenu>
+        }
+        person={{ id: admin.id, name: admin.name, about: "Super admin", to: "account" }}
+        onLogout={logout}
+        title="Super admin"
+        unread={open}
+      >
+        {at.page === "overview" && <Overview />}
+        {at.page === "companies" && (at.id ? <CompanyPage key={at.id} id={at.id} /> : <Companies />)}
+        {at.page === "plans" && <Plans />}
+        {at.page === "billing" && <BillingPage />}
+        {at.page === "announcements" && <Announcements />}
+        {at.page === "help" && (at.id ? <HelpThread key={at.id} id={at.id} /> : <HelpList />)}
+        {at.page === "activity" && <Activity />}
+        {at.page === "admins" && <Admins meId={admin.id} />}
+        {at.page === "account" && <Account />}
+      </ShellFrame>
     );
   }
 
   return (
-    <>
+    <TipProvider>
       {content}
       <OfflineNotice />
       <ConfirmHost />
-      <Toaster theme={theme} position="bottom-right" duration={5000} />
-    </>
+      <Toaster
+        theme={theme}
+        position="bottom-right"
+        visibleToasts={4}
+        duration={4500}
+        offset={{ bottom: offline ? 72 : 20 }}
+        mobileOffset={{ bottom: 76 }}
+        toastOptions={{
+          classNames: {
+            toast: "!rounded-lg !border-line !bg-raised !text-ink !shadow-pop !font-sans",
+            description: "!text-soft",
+          },
+        }}
+      />
+    </TipProvider>
   );
 }
 
@@ -223,36 +276,54 @@ function Admins({ meId }: { meId: number }) {
           </Button>
         }
       />
-      <Panel className="overflow-hidden">
-        {error && <p className="px-4 py-6 text-center text-danger">{errorMessage(error)}</p>}
-        <ul className="divide-y divide-line">
-          {data?.admins.map((a) => (
-            <li key={a.id} className="flex min-w-0 flex-wrap items-center gap-3 px-4 py-3">
-              <div className="min-w-0 flex-1 basis-64">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-bold">{a.name}</span>
-                  {a.id === meId && <Badge tone="accent">You</Badge>}
-                  {a.disabled && <Badge tone="danger">No access</Badge>}
-                  {!a.disabled && !a.ready && <Badge tone="warning">Setup not finished</Badge>}
+      <Panel>
+        {error ? (
+          <EmptyState title="The super admins could not be loaded">{errorMessage(error)}</EmptyState>
+        ) : !data ? (
+          <LoadingRows rows={2} />
+        ) : (
+          <AnimatedList className="divide-y divide-line">
+            {data.admins.map((a) => (
+              <ListItem key={a.id} className="flex min-w-0 items-center gap-3 px-4 py-3">
+                <Avatar name={a.name} id={a.id} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="truncate font-bold">{a.name}</span>
+                    {a.id === meId && <Badge>You</Badge>}
+                    {a.disabled && <Badge tone="danger">No access</Badge>}
+                    {!a.disabled && !a.ready && <Badge tone="warning">Setup not finished</Badge>}
+                  </div>
+                  <p className="mt-0.5 flex min-w-0 flex-wrap gap-x-3 text-[13px] text-soft">
+                    <span className="truncate">{a.email}</span>
+                    {a.lastLoginAt && (
+                      <span className="text-faint">Last sign-in {timeAgo(a.lastLoginAt)}</span>
+                    )}
+                  </p>
                 </div>
-                <p className="truncate text-[13px] text-soft">
-                  {a.email}
-                  {a.lastLoginAt && ` · last sign-in ${when(a.lastLoginAt)}`}
-                </p>
-              </div>
-              {a.id !== meId && !a.disabled && (
-                <Button variant="secondary" onClick={() => newLink(a)}>
-                  <Link2 /> New setup link
-                </Button>
-              )}
-              {a.id !== meId && (
-                <Button variant={a.disabled ? "secondary" : "danger"} onClick={() => change(a)}>
-                  {a.disabled ? "Restore access" : "Remove access"}
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
+                {a.id !== meId && (
+                  <Menu>
+                    <MenuTrigger asChild>
+                      <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${a.name}`}>
+                        <MoreHorizontal />
+                      </Button>
+                    </MenuTrigger>
+                    <MenuContent>
+                      {!a.disabled && (
+                        <MenuItem onSelect={() => void newLink(a)}>
+                          <Link2 /> New setup link
+                        </MenuItem>
+                      )}
+                      <MenuItem danger={!a.disabled} onSelect={() => void change(a)}>
+                        {a.disabled ? <UserCheck /> : <UserX />}
+                        {a.disabled ? "Restore access" : "Remove access"}
+                      </MenuItem>
+                    </MenuContent>
+                  </Menu>
+                )}
+              </ListItem>
+            ))}
+          </AnimatedList>
+        )}
       </Panel>
       {inviting && (
         <InviteDialog busy={invite.isPending} onInvite={invite.mutate} onClose={() => setInviting(false)} />
@@ -349,18 +420,17 @@ function Activity() {
         }
       />
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Input
-          aria-label="Search activity"
-          placeholder="Search"
+        <SearchBox
+          label="Search activity"
+          placeholder="Search action, company or person"
           value={typed}
-          onChange={(e) => setTyped(e.target.value)}
-          className="min-w-0 flex-1 basis-48"
+          onChange={setTyped}
         />
         <Select
           aria-label="Company"
           value={f.tenantId}
           onChange={(e) => set({ tenantId: e.target.value })}
-          placeholder="Every company"
+          placeholder="All companies"
           options={(tenants?.tenants ?? []).map((t) => ({ value: String(t.id), label: t.name }))}
           className="w-48"
         />
@@ -368,7 +438,7 @@ function Activity() {
           aria-label="Super admin"
           value={f.adminId}
           onChange={(e) => set({ adminId: e.target.value })}
-          placeholder="Everyone"
+          placeholder="All super admins"
           options={(admins?.admins ?? []).map((a) => ({ value: String(a.id), label: a.name }))}
           className="w-44"
         />
@@ -387,57 +457,39 @@ function Activity() {
           className="w-40"
         />
       </div>
-      <Panel className="overflow-hidden">
-        {error && <p className="px-4 py-6 text-center text-danger">{errorMessage(error)}</p>}
-        {!data && !error && (
-          <div className="p-4">
-            <Skeleton />
-          </div>
+      <Panel className="mt-4 overflow-hidden">
+        {error ? (
+          <EmptyState title="The activity could not be loaded">{errorMessage(error)}</EmptyState>
+        ) : !data ? (
+          <LoadingRows rows={8} />
+        ) : (
+          <ActivityRows entries={data.entries} empty="No activity matches these filters" />
         )}
-        {data && !data.entries.length && <p className="px-4 py-6 text-center text-soft">Nothing matches.</p>}
-        <ul className="divide-y divide-line">
-          {data?.entries.map((e) => (
-            <li key={e.id} className="flex min-w-0 flex-wrap gap-x-4 gap-y-0.5 px-4 py-2.5 text-[13.5px]">
-              <span className="tabular w-44 shrink-0 text-faint">{when(e.createdAt)}</span>
-              <span className="min-w-0 flex-1 basis-64 break-words">
-                <b>{e.adminName}</b> · {e.action}
-                {e.tenantName &&
-                  (e.tenantId ? (
-                    <>
-                      {" · "}
-                      <a href={`#company/${e.tenantId}`}>{e.tenantName}</a>
-                    </>
-                  ) : (
-                    ` · ${e.tenantName}`
-                  ))}
-                {detail(e.details) && <span className="block text-soft">{detail(e.details)}</span>}
-              </span>
-            </li>
-          ))}
-        </ul>
       </Panel>
       {data && pages > 1 && (
-        <div className="mt-3 flex items-center justify-end gap-2 text-[13px]">
-          <span className="tabular text-soft">
-            Page {f.page} of {pages} · {data.total} entries
+        <nav className="mt-4 flex items-center justify-end gap-2" aria-label="Pages">
+          <span className="mr-1 text-[13px] text-soft">
+            Page {f.page} of {pages}
           </span>
           <Button
-            size="sm"
             variant="secondary"
+            size="icon"
+            aria-label="Previous page"
             disabled={f.page <= 1}
             onClick={() => setF({ ...f, page: f.page - 1 })}
           >
-            Newer
+            <ChevronLeft />
           </Button>
           <Button
-            size="sm"
             variant="secondary"
+            size="icon"
+            aria-label="Next page"
             disabled={f.page >= pages}
             onClick={() => setF({ ...f, page: f.page + 1 })}
           >
-            Older
+            <ChevronRight />
           </Button>
-        </div>
+        </nav>
       )}
     </>
   );

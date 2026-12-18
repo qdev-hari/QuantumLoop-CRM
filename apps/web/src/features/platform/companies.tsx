@@ -1,21 +1,45 @@
 import { MODULE_REQUIRES, MODULES, type ModuleKey, withRequiredModules } from "@crm/shared/access";
 import { COMPANY_TEMPLATES, type CompanyTemplate, TEMPLATE_KEYS } from "@crm/shared/templates";
-import { shortDate } from "@crm/shared/time";
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink, Eye, Pause, Pencil, Play, Plus, RotateCcw, Trash2 } from "lucide-react";
+import {
+  Building2,
+  ExternalLink,
+  Eye,
+  MoreHorizontal,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  RotateCcw,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useMemo, useState } from "react";
-import { PageHeader } from "@/components/layout/app-shell";
+import { PageHeader } from "@/components/layout/shell-frame";
+import { AnimatedList, ListItem } from "@/components/motion";
 import { type Ask, AskDialog } from "@/components/ui/ask";
 import { Button } from "@/components/ui/button";
 import { confirmAction } from "@/components/ui/confirm";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
-import { Badge, Panel, Skeleton, type Tone } from "@/components/ui/display";
+import { Badge, CompanyInitials, EmptyState, Panel, type Tone } from "@/components/ui/display";
 import { Checkbox, Field, FormGrid, Input, Select, Textarea } from "@/components/ui/field";
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
+import { Segmented } from "@/components/ui/segmented";
 import { ApiError, call, errorMessage } from "@/lib/api";
 import { queryClient, useOptimistic } from "@/lib/query";
-import { formatDateTime } from "@/lib/utils";
-import { BILLING, billingLine, type Company, PLATFORM, plansQuery, platform, tenantsQuery } from "./api";
-import { ShownOnce } from "./bits";
+import { cn, formatDateTime, plural } from "@/lib/utils";
+import {
+  BILLING,
+  type Company,
+  day,
+  megabytes,
+  PLATFORM,
+  perPeriod,
+  plansQuery,
+  platform,
+  tenantsQuery,
+} from "./api";
+import { HEADS, LoadingRows, SearchBox, ShownOnce } from "./bits";
 
 const STATUS: Record<Company["status"], { label: string; tone: Tone }> = {
   active: { label: "Active", tone: "success" },
@@ -25,17 +49,6 @@ const STATUS: Record<Company["status"], { label: string; tone: Tone }> = {
 };
 const GROUPS = [...new Set(MODULES.map((m) => m.group))];
 const CHANGED = PLATFORM;
-const megabytes = (bytes: number) => `${Math.max(1, Math.round(bytes / 1_048_576))} MB`;
-const day = (iso: string) => shortDate(iso.slice(0, 10));
-
-/** "3 active users", or "3 of 50 active users" when the plan has a limit. */
-function people(t: Company) {
-  if (!t.usage) return null;
-  const { activeUsers } = t.usage;
-  if (t.maxUsers) return `${activeUsers} of ${t.maxUsers} active users`;
-  return `${activeUsers} active ${activeUsers === 1 ? "user" : "users"}`;
-}
-
 type Show = "all" | "active" | "suspended" | "due" | "trial" | "help";
 const SHOWS: Array<{ value: Show; label: string }> = [
   { value: "all", label: "All" },
@@ -52,6 +65,119 @@ function shows(t: Company, show: Show) {
   if (show === "help") return t.openHelp > 0;
   return true;
 }
+const address = (t: Pick<Company, "url">) => t.url.replace(/^https?:\/\//, "");
+
+/** Everything that can be done to a company, in one menu, with the dialogs it opens. */
+export function useCompanyActions() {
+  const [editing, setEditing] = useState<Company | "new" | null>(null);
+  const [pausing, setPausing] = useState<Company | null>(null);
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const act = useOptimistic({
+    mutationFn: ({ id, what }: { id: number; what: "resume" | "retry" | "keep" }) =>
+      call(platform.tenants[":id"][what].$post({ param: { id: String(id) } })),
+    invalidate: CHANGED,
+    success: (r) => r.message,
+  });
+  const resume = async (t: Company) => {
+    const ok = await confirmAction({
+      title: `Resume ${t.name}?`,
+      description: "Everyone there can sign in and work again.",
+      confirmLabel: "Resume",
+    });
+    if (ok) act.mutate({ id: t.id, what: "resume" });
+  };
+  const menu = (t: Company, inList = true) => (
+    <Menu>
+      <MenuTrigger asChild>
+        <Button
+          variant={inList ? "ghost" : "secondary"}
+          size={inList ? "icon-sm" : "icon"}
+          aria-label={`Actions for ${t.name}`}
+          loading={act.isPending && act.variables?.id === t.id}
+        >
+          <MoreHorizontal />
+        </Button>
+      </MenuTrigger>
+      <MenuContent>
+        {inList && (
+          <MenuItem onSelect={() => setEditing(t)}>
+            <Pencil /> Edit
+          </MenuItem>
+        )}
+        <MenuItem onSelect={() => window.open(t.url, "_blank", "noreferrer")}>
+          <ExternalLink /> Open its CRM
+        </MenuItem>
+        {t.status === "active" && t.usage?.supportUntil && (
+          <MenuItem onSelect={() => setAsk(visitAsk(t))}>
+            <Eye /> Look in
+          </MenuItem>
+        )}
+        {(t.status === "failed" || t.status === "creating") && (
+          <MenuItem onSelect={() => act.mutate({ id: t.id, what: "retry" })}>
+            <RotateCcw /> Try creating it again
+          </MenuItem>
+        )}
+        {!t.isPrimary && <MenuSeparator />}
+        {t.status === "active" && !t.isPrimary && (
+          <MenuItem onSelect={() => setPausing(t)}>
+            <Pause /> Pause
+          </MenuItem>
+        )}
+        {t.status === "suspended" && !t.deleteAfter && (
+          <MenuItem onSelect={() => void resume(t)}>
+            <Play /> Resume
+          </MenuItem>
+        )}
+        {t.deleteAfter ? (
+          <MenuItem onSelect={() => act.mutate({ id: t.id, what: "keep" })}>
+            <RotateCcw /> Keep it
+          </MenuItem>
+        ) : (
+          (t.status === "suspended" || t.status === "failed") &&
+          !t.isPrimary && (
+            <MenuItem danger onSelect={() => setAsk(deleteAsk(t))}>
+              <Trash2 /> Delete
+            </MenuItem>
+          )
+        )}
+      </MenuContent>
+    </Menu>
+  );
+  const dialogs = (
+    <>
+      {editing && (
+        <CompanyDialog company={editing === "new" ? null : editing} onClose={() => setEditing(null)} />
+      )}
+      <AskDialog ask={ask} onClose={() => setAsk(null)} />
+      {pausing && <PauseDialog company={pausing} onClose={() => setPausing(null)} />}
+    </>
+  );
+  return { menu, dialogs, edit: setEditing };
+}
+
+/** Why a company is not simply working: paused, waiting to be deleted, or not finished. */
+export function CompanyNotes({ t }: { t: Company }) {
+  return (
+    <>
+      {t.status === "suspended" && (
+        <p className="break-words text-[12.5px] text-warning">Paused: {t.suspendReason}</p>
+      )}
+      {t.deleteAfter && (
+        <p className="text-[12.5px] font-semibold text-danger">
+          Will be deleted for good on {formatDateTime(t.deleteAfter)}
+        </p>
+      )}
+      {t.lastError && (
+        <p className="break-words text-[12.5px] text-danger" role="alert">
+          {t.lastError}
+        </p>
+      )}
+    </>
+  );
+}
+
+const GRID =
+  "lg:grid lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1.3fr)_minmax(0,0.8fr)_minmax(0,1.8fr)_minmax(0,0.7fr)_minmax(0,0.9fr)_2rem] lg:items-center lg:gap-4";
 
 export function Companies() {
   const { data, error } = useQuery(tenantsQuery);
@@ -59,6 +185,7 @@ export function Companies() {
   const [q, setQ] = useState("");
   const [show, setShow] = useState<Show>("all");
   const [plan, setPlan] = useState("");
+  const all = data?.tenants ?? [];
   const list = useMemo(() => {
     const term = q.trim().toLowerCase();
     return (data?.tenants ?? []).filter(
@@ -68,199 +195,176 @@ export function Companies() {
         (!term || `${t.name} ${t.slug} ${t.adminEmail ?? ""} ${t.notes}`.toLowerCase().includes(term)),
     );
   }, [data, q, show, plan]);
-  const [editing, setEditing] = useState<Company | "new" | null>(null);
-  const [pausing, setPausing] = useState<Company | null>(null);
-  const [ask, setAsk] = useState<Ask | null>(null);
-
-  const act = useOptimistic({
-    mutationFn: ({ id, what }: { id: number; what: "resume" | "retry" | "keep" }) =>
-      call(platform.tenants[":id"][what].$post({ param: { id: String(id) } })),
-    invalidate: CHANGED,
-    success: (r) => r.message,
-  });
+  const { menu, dialogs, edit } = useCompanyActions();
+  const filtered = q || plan || show !== "all";
+  const clear = () => {
+    setQ("");
+    setPlan("");
+    setShow("all");
+  };
 
   return (
     <>
       <PageHeader
         title="Companies"
-        subtitle="Each company has its own database, files and address. You manage the account here. You see their records only if a manager there lets support in, and then view only."
+        subtitle="Each has its own database, files and address. You see their records only if a manager there lets support in."
         actions={
-          <Button onClick={() => setEditing("new")}>
+          <Button onClick={() => edit("new")}>
             <Plus /> New company
           </Button>
         }
       />
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Input
-          aria-label="Search companies"
-          placeholder="Search by name, address, email or note"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          className="min-w-0 flex-1 basis-64"
-        />
-        <Select
-          aria-label="Which companies"
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
+        <Segmented
+          label="Which companies"
           value={show}
-          onChange={(e) => setShow(e.target.value as Show)}
-          options={SHOWS}
-          className="w-44"
+          onChange={setShow}
+          className="justify-self-start"
+          options={SHOWS.map((s) => ({ ...s, count: all.filter((t) => shows(t, s.value)).length }))}
         />
-        <Select
-          aria-label="Plan"
-          value={plan}
-          onChange={(e) => setPlan(e.target.value)}
-          placeholder="Every plan"
-          options={(planData?.plans ?? []).map((p) => ({ value: String(p.id), label: p.name }))}
-          className="w-44"
-        />
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <SearchBox
+            label="Search companies"
+            placeholder="Search name, address, email or note"
+            value={q}
+            onChange={setQ}
+          />
+          <Select
+            aria-label="Filter by plan"
+            value={plan}
+            onChange={(e) => setPlan(e.target.value)}
+            placeholder="Plan: all"
+            options={(planData?.plans ?? []).map((p) => ({ value: String(p.id), label: p.name }))}
+            className="w-48"
+          />
+          {filtered && (
+            <Button variant="ghost" onClick={clear}>
+              <X /> Clear
+            </Button>
+          )}
+        </div>
       </div>
-      <Panel className="overflow-hidden">
+      <Panel className="mt-4 overflow-hidden">
+        <div className={cn(HEADS, GRID)} aria-hidden>
+          <span>Company</span>
+          <span>Status</span>
+          <span>Users</span>
+          <span>Plan</span>
+          <span className="text-right">Data</span>
+          <span>Since</span>
+          <span />
+        </div>
         {error ? (
-          <p className="px-4 py-6 text-center text-danger">{errorMessage(error)}</p>
+          <EmptyState title="The companies could not be loaded">{errorMessage(error)}</EmptyState>
         ) : !data ? (
-          <div className="grid gap-3 p-4">
-            <Skeleton />
-            <Skeleton />
-          </div>
+          <LoadingRows />
+        ) : !list.length ? (
+          <EmptyState
+            icon={<Building2 />}
+            title="No companies match"
+            action={
+              <Button variant="secondary" onClick={clear}>
+                Clear filters
+              </Button>
+            }
+          />
         ) : (
-          <ul className="divide-y divide-line">
-            {!list.length && <li className="px-4 py-6 text-center text-soft">No company matches.</li>}
+          <AnimatedList className="divide-y divide-line">
             {list.map((t) => (
-              <li key={t.id} className="flex min-w-0 flex-wrap items-start gap-3 px-4 py-3.5">
-                <div className="min-w-0 flex-1 basis-72">
-                  <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                    <a
-                      href={`#company/${t.id}`}
-                      className="min-w-0 truncate text-[15px] font-bold text-ink hover:underline"
-                    >
-                      {t.name}
-                    </a>
-                    <Badge tone={STATUS[t.status].tone}>{STATUS[t.status].label}</Badge>
-                    {t.isPrimary && <Badge tone="accent">Runs this platform</Badge>}
-                    {t.billing.state !== "none" && t.billing.state !== "paid" && (
-                      <Badge tone={BILLING[t.billing.state].tone}>{BILLING[t.billing.state].label}</Badge>
-                    )}
-                    {t.openHelp > 0 && (
-                      <Badge tone="warning">
-                        {t.openHelp} help {t.openHelp === 1 ? "request" : "requests"}
-                      </Badge>
-                    )}
-                  </div>
-                  <a
-                    href={t.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mt-0.5 inline-flex items-center gap-1 text-[13px] text-link hover:underline"
-                  >
-                    {t.url.replace(/^https?:\/\//, "")}
-                    <ExternalLink className="size-3.5" aria-hidden />
-                  </a>
-                  <p className="tabular mt-1 text-[13px] text-soft">
-                    {[
-                      people(t),
-                      `${t.modules.length} of ${MODULES.length} modules`,
-                      t.usage && megabytes(t.usage.bytes),
-                      t.usage?.lastLoginAt && `last sign-in ${day(t.usage.lastLoginAt)}`,
-                      `since ${day(t.createdAt)}`,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                  {billingLine(t.billing) && (
-                    <p className="tabular mt-0.5 text-[13px] text-soft">{billingLine(t.billing)}</p>
-                  )}
-                  {t.status === "suspended" && (
-                    <p className="mt-1 text-[13px] text-warning">Paused: {t.suspendReason}</p>
-                  )}
-                  {t.deleteAfter && (
-                    <p className="mt-1 text-[13px] font-semibold text-danger">
-                      Will be deleted for good on {formatDateTime(t.deleteAfter)}
-                    </p>
-                  )}
-                  {t.usage?.supportUntil && (
-                    <p className="mt-1 text-[13px] text-soft">
-                      Lets support look in until {formatDateTime(t.usage.supportUntil)}
-                    </p>
-                  )}
-                  {t.lastError && (
-                    <p className="mt-1 break-words text-[13px] text-danger" role="alert">
-                      {t.lastError}
-                    </p>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {(t.status === "failed" || t.status === "creating") && (
-                    <Button
-                      variant="secondary"
-                      loading={act.isPending}
-                      onClick={() => act.mutate({ id: t.id, what: "retry" })}
-                    >
-                      <RotateCcw /> Try again
-                    </Button>
-                  )}
-                  {t.status === "active" && t.usage?.supportUntil && (
-                    <Button variant="secondary" onClick={() => setAsk(visitAsk(t))}>
-                      <Eye /> Look in
-                    </Button>
-                  )}
-                  {t.deleteAfter ? (
-                    <Button
-                      variant="secondary"
-                      loading={act.isPending}
-                      onClick={() => act.mutate({ id: t.id, what: "keep" })}
-                    >
-                      <RotateCcw /> Keep it
-                    </Button>
-                  ) : (
-                    (t.status === "suspended" || t.status === "failed") &&
-                    !t.isPrimary && (
-                      <Button variant="ghost" onClick={() => setAsk(deleteAsk(t))}>
-                        <Trash2 /> Delete
-                      </Button>
-                    )
-                  )}
-                  {t.status === "active" && !t.isPrimary && (
-                    <Button variant="ghost" onClick={() => setPausing(t)}>
-                      <Pause /> Pause
-                    </Button>
-                  )}
-                  {t.status === "suspended" && !t.deleteAfter && (
-                    <Button
-                      variant="secondary"
-                      onClick={async () => {
-                        const ok = await confirmAction({
-                          title: `Resume ${t.name}?`,
-                          description: "Everyone there can sign in and work again.",
-                          confirmLabel: "Resume",
-                        });
-                        if (ok) act.mutate({ id: t.id, what: "resume" });
-                      }}
-                    >
-                      <Play /> Resume
-                    </Button>
-                  )}
-                  <Button variant="secondary" onClick={() => setEditing(t)}>
-                    <Pencil /> Edit
-                  </Button>
-                  <Button variant="secondary" asChild>
-                    <a href={`#company/${t.id}`}>Open</a>
-                  </Button>
-                </div>
-              </li>
+              <ListItem key={t.id} className="relative transition-colors hover:bg-panel-tint">
+                <CompanyRow t={t} menu={menu(t)} />
+              </ListItem>
             ))}
-          </ul>
+          </AnimatedList>
         )}
       </Panel>
-      {editing && (
-        <CompanyDialog company={editing === "new" ? null : editing} onClose={() => setEditing(null)} />
-      )}
-      <AskDialog ask={ask} onClose={() => setAsk(null)} />
-      {pausing && <PauseDialog company={pausing} onClose={() => setPausing(null)} />}
+      {dialogs}
     </>
   );
 }
 
-export { CompanyDialog, deleteAsk, PauseDialog, STATUS, visitAsk };
+function CompanyRow({ t, menu }: { t: Company; menu: React.ReactNode }) {
+  const link = (
+    <a
+      href={`#company/${t.id}`}
+      className="truncate font-bold after:absolute after:inset-0 after:content-[''] hover:text-link focus-visible:outline-none"
+    >
+      {t.name}
+    </a>
+  );
+  const badges = (
+    <>
+      {t.isPrimary && <Badge tone="accent">Runs this platform</Badge>}
+      {t.openHelp > 0 && <Badge tone="warning">{plural(t.openHelp, "help request")}</Badge>}
+    </>
+  );
+  const users = t.usage
+    ? t.maxUsers
+      ? `${t.usage.activeUsers} of ${t.maxUsers}`
+      : t.usage.activeUsers
+    : "—";
+  const b = t.billing;
+  const plan =
+    b.state === "none" ? (
+      <span className="text-faint">—</span>
+    ) : (
+      <span className="min-w-0">
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate">{b.planName ?? perPeriod(b.price, b.period)}</span>
+          <Badge tone={BILLING[b.state].tone}>{BILLING[b.state].label}</Badge>
+        </span>
+        {b.dueOn && (
+          <span className="block truncate text-[12.5px] text-soft">
+            {b.onTrial ? "Trial" : "Paid"} until {day(b.dueOn)}
+          </span>
+        )}
+      </span>
+    );
+  const status = <Badge tone={STATUS[t.status].tone}>{STATUS[t.status].label}</Badge>;
+  const actions = <div className="relative z-10">{menu}</div>;
+  return (
+    <>
+      <div className={cn("hidden px-4 py-2.5 text-[13.5px]", GRID)}>
+        <div className="flex min-w-0 items-center gap-3">
+          <CompanyInitials name={t.name} />
+          <div className="min-w-0">
+            <div className="flex min-w-0">{link}</div>
+            <p className="truncate text-[12.5px] text-soft">{address(t)}</p>
+            <CompanyNotes t={t} />
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          {status}
+          {badges}
+        </div>
+        <span className="tabular">{users}</span>
+        {plan}
+        <span className="tabular text-right text-soft">{t.usage ? megabytes(t.usage.bytes) : "—"}</span>
+        <span className="tabular text-soft">{day(t.createdAt)}</span>
+        {actions}
+      </div>
+      <div className="flex min-w-0 gap-3 px-4 py-3 text-[13.5px] lg:hidden">
+        <CompanyInitials name={t.name} />
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0">{link}</div>
+          <p className="truncate text-[13px] text-soft">{address(t)}</p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            {status}
+            {badges}
+          </div>
+          <div className="mt-1.5 grid gap-1 text-[12.5px] text-soft">
+            <span className="tabular">{users} active users</span>
+            {b.state !== "none" && plan}
+          </div>
+          <CompanyNotes t={t} />
+        </div>
+        {actions}
+      </div>
+    </>
+  );
+}
+
+export { STATUS };
 
 const refreshCompanies = () => {
   for (const queryKey of CHANGED) queryClient.invalidateQueries({ queryKey });

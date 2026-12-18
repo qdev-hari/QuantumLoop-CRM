@@ -1,10 +1,12 @@
 // Small pieces the super admin pages share.
-import { Copy } from "lucide-react";
+import { ArrowUpRight, Copy, ScrollText, Search, X } from "lucide-react";
 import { toast } from "sonner";
+import { AnimatedList, ListItem } from "@/components/motion";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
-import { Panel } from "@/components/ui/display";
-import { cn } from "@/lib/utils";
+import { Avatar, Badge, EmptyState, Panel, Skeleton } from "@/components/ui/display";
+import { Input } from "@/components/ui/field";
+import { cn, formatDateTime } from "@/lib/utils";
 
 export const copy = (text: string) =>
   navigator.clipboard.writeText(text).then(
@@ -69,7 +71,7 @@ export function Stat({
       <p className="text-[12.5px] font-semibold text-soft">{label}</p>
       <p
         className={cn(
-          "tabular mt-1 text-[24px] font-bold leading-tight",
+          "tabular mt-1 text-[26px] font-bold leading-tight tracking-[-0.01em]",
           tone === "danger" && "text-danger",
           tone === "warning" && "text-warning",
         )}
@@ -80,24 +82,16 @@ export function Stat({
     </>
   );
   return (
-    <Panel className="min-w-0 p-4">
-      {href ? (
-        <a href={href} className="block no-underline hover:opacity-80">
-          {body}
+    <Panel className={cn("relative min-w-0 p-4", href && "transition-colors hover:bg-panel-tint")}>
+      {body}
+      {href && (
+        <a href={href} className="absolute inset-0 rounded-panel">
+          <span className="sr-only">Open {label}</span>
         </a>
-      ) : (
-        body
       )}
     </Panel>
   );
 }
-
-export const when = (iso: string) =>
-  new Date(iso).toLocaleString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
 
 const LABELS: Record<string, string> = {
   name: "name",
@@ -122,3 +116,151 @@ export function detail(d: Record<string, unknown>) {
   if (typeof d.amount === "number") return `₹${d.amount.toLocaleString("en-IN")}`;
   return "";
 }
+
+export const when = formatDateTime;
+
+/** The line of small headings over a list, on wide screens. */
+export const HEADS = "hidden border-b border-line px-4 py-2.5 text-[12px] font-semibold text-faint";
+export const BACK = "inline-flex items-center gap-1 text-[13px] font-semibold text-soft hover:text-ink";
+
+export function SearchBox({
+  value,
+  onChange,
+  label,
+  placeholder,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  label: string;
+  placeholder: string;
+}) {
+  return (
+    <div className="relative min-w-0 flex-1 basis-56 md:max-w-md">
+      <Search
+        className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint"
+        aria-hidden
+      />
+      <Input
+        type="search"
+        aria-label={label}
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="pl-9 pr-9"
+      />
+      {value && (
+        <button
+          type="button"
+          onClick={() => onChange("")}
+          aria-label="Clear search"
+          className="absolute right-1 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-control text-soft hover:bg-panel-tint hover:text-ink"
+        >
+          <X className="size-4" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function LoadingRows({ rows = 5 }: { rows?: number }) {
+  return (
+    <ul aria-label="Loading" className="divide-y divide-line">
+      {Array.from({ length: rows }, (_, i) => (
+        <li key={i} className="flex items-center gap-3 px-4 py-3.5">
+          <Skeleton className="size-9 rounded-lg" />
+          <div className="grid flex-1 gap-2">
+            <Skeleton className="h-3.5 w-1/3" />
+            <Skeleton className="h-3 w-1/5" />
+          </div>
+          <Skeleton className="h-6 w-20 rounded-full" />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export type ActivityEntry = {
+  id: number;
+  adminId: number | null;
+  adminName: string;
+  action: string;
+  tenantId: number | null;
+  tenantName: string | null;
+  details: Record<string, unknown>;
+  createdAt: string;
+};
+const ACTIVITY_GRID =
+  "lg:grid lg:grid-cols-[10.5rem_minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,1.6fr)] lg:items-center lg:gap-4";
+
+/** What super admins did, drawn like a company's own activity log. */
+export function ActivityRows({ entries, empty }: { entries: ActivityEntry[]; empty: string }) {
+  if (!entries.length) return <EmptyState icon={<ScrollText />} title={empty} />;
+  return (
+    <>
+      <div className={cn(HEADS, ACTIVITY_GRID)} aria-hidden>
+        <span>Time</span>
+        <span>Super admin</span>
+        <span>Action</span>
+        <span>Company</span>
+        <span>Details</span>
+      </div>
+      <AnimatedList className="divide-y divide-line">
+        {entries.map((e) => {
+          const company =
+            e.tenantName && e.tenantId ? (
+              <a href={`#company/${e.tenantId}`} className="hover:text-link">
+                {e.tenantName}
+              </a>
+            ) : (
+              e.tenantName
+            );
+          return (
+            <ListItem key={e.id} className="px-4 py-3 text-[13.5px] lg:py-2.5">
+              <div className={cn("hidden", ACTIVITY_GRID)}>
+                <time dateTime={e.createdAt} className="tabular text-soft">
+                  {when(e.createdAt)}
+                </time>
+                <span className="flex min-w-0 items-center gap-2">
+                  <Avatar name={e.adminName} id={e.adminId} size="xs" />
+                  <span className="truncate">{e.adminName}</span>
+                </span>
+                <span className="min-w-0">
+                  <Badge tone="accent">{e.action}</Badge>
+                </span>
+                <span className="min-w-0 truncate text-soft">{company || "—"}</span>
+                <span className="min-w-0 break-words text-soft">{detail(e.details) || "—"}</span>
+              </div>
+              <div className="flex min-w-0 gap-3 lg:hidden">
+                <Avatar name={e.adminName} id={e.adminId} size="sm" className="mt-0.5" />
+                <div className="min-w-0 flex-1">
+                  <p className="min-w-0 break-words">
+                    <strong className="font-semibold">{e.adminName}</strong>{" "}
+                    <span className="text-soft">·</span>{" "}
+                    <span className="font-semibold text-accent">{e.action}</span>
+                  </p>
+                  {company && <p className="min-w-0 truncate text-[13px] text-soft">{company}</p>}
+                  {detail(e.details) && (
+                    <p className="min-w-0 break-words text-[13px] text-soft">{detail(e.details)}</p>
+                  )}
+                  <time dateTime={e.createdAt} className="tabular text-[12px] text-faint">
+                    {when(e.createdAt)}
+                  </time>
+                </div>
+              </div>
+            </ListItem>
+          );
+        })}
+      </AnimatedList>
+    </>
+  );
+}
+
+/** The link at the right of a panel's heading, as on the dashboard. */
+export const More = ({ href, children }: { href: string; children: React.ReactNode }) => (
+  <a
+    href={href}
+    className="inline-flex items-center gap-1 text-[13px] font-semibold text-soft hover:text-ink"
+  >
+    {children} <ArrowUpRight className="size-4" aria-hidden />
+  </a>
+);

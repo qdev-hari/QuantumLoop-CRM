@@ -1,17 +1,19 @@
 // Help requests from companies' managers, and the conversation about each.
+import { timeAgo } from "@crm/shared/time";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, CheckCheck, RotateCcw, Send } from "lucide-react";
+import { CheckCheck, ChevronLeft, LifeBuoy, RotateCcw, Send } from "lucide-react";
 import { useState } from "react";
-import { PageHeader } from "@/components/layout/app-shell";
+import { PageHeader } from "@/components/layout/shell-frame";
+import { AnimatedList, ListItem } from "@/components/motion";
 import { Button } from "@/components/ui/button";
-import { Badge, Panel, Skeleton, type Tone } from "@/components/ui/display";
+import { Badge, CompanyInitials, EmptyState, Panel, type Tone } from "@/components/ui/display";
 import { Textarea } from "@/components/ui/field";
 import { Segmented } from "@/components/ui/segmented";
 import { call, errorMessage } from "@/lib/api";
 import { useOptimistic } from "@/lib/query";
 import { cn } from "@/lib/utils";
 import { helpOneQuery, helpQuery, PLATFORM, platform } from "./api";
-import { when } from "./bits";
+import { BACK, LoadingRows, when } from "./bits";
 
 type Status = "open" | "answered" | "closed";
 export const HELP_STATUS: Record<Status, { label: string; tone: Tone }> = {
@@ -28,46 +30,49 @@ export function HelpList() {
       <PageHeader
         title="Help requests"
         subtitle="From companies' managers, sent from Help inside their CRM. They get a notification when you answer."
-        actions={
-          <Segmented
-            label="Which requests"
-            value={show}
-            onChange={setShow}
-            options={[
-              { value: "open", label: "Waiting", count: data?.open },
-              { value: "answered", label: "Answered" },
-              { value: "closed", label: "Closed" },
-              { value: "all", label: "All" },
-            ]}
-          />
-        }
       />
-      <Panel className="overflow-hidden">
-        {error && <p className="px-4 py-6 text-center text-danger">{errorMessage(error)}</p>}
-        {!data && !error && (
-          <div className="p-4">
-            <Skeleton />
-          </div>
-        )}
-        {data && !data.requests.length && <p className="px-4 py-6 text-center text-soft">None.</p>}
-        <ul className="divide-y divide-line">
-          {data?.requests.map((r) => (
-            <li key={r.id}>
-              <a
-                href={`#help/${r.id}`}
-                className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-2.5 no-underline hover:bg-panel-tint"
-              >
-                <span className="min-w-0 flex-1 basis-64">
-                  <span className="block truncate font-semibold text-ink">{r.subject}</span>
-                  <span className="block text-[12.5px] text-soft">
-                    {r.tenantName} · {r.userName} · {when(r.updatedAt)}
+      <Segmented
+        label="Which requests"
+        value={show}
+        onChange={setShow}
+        options={[
+          { value: "open", label: "Waiting", count: data?.open },
+          { value: "answered", label: "Answered" },
+          { value: "closed", label: "Closed" },
+          { value: "all", label: "All" },
+        ]}
+      />
+      <Panel className="mt-4 overflow-hidden">
+        {error ? (
+          <EmptyState title="The requests could not be loaded">{errorMessage(error)}</EmptyState>
+        ) : !data ? (
+          <LoadingRows />
+        ) : !data.requests.length ? (
+          <EmptyState
+            icon={<LifeBuoy />}
+            title={show === "open" ? "Nobody is waiting for an answer" : "No requests here"}
+          />
+        ) : (
+          <AnimatedList className="divide-y divide-line">
+            {data.requests.map((r) => (
+              <ListItem key={r.id}>
+                <a
+                  href={`#help/${r.id}`}
+                  className="flex min-w-0 items-center gap-3 px-4 py-3 transition-colors hover:bg-panel-tint"
+                >
+                  <CompanyInitials name={r.tenantName} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-bold">{r.subject}</span>
+                    <span className="block truncate text-[13px] text-soft">
+                      {r.tenantName} · {r.userName} · {timeAgo(r.updatedAt)}
+                    </span>
                   </span>
-                </span>
-                <Badge tone={HELP_STATUS[r.status].tone}>{HELP_STATUS[r.status].label}</Badge>
-              </a>
-            </li>
-          ))}
-        </ul>
+                  <Badge tone={HELP_STATUS[r.status].tone}>{HELP_STATUS[r.status].label}</Badge>
+                </a>
+              </ListItem>
+            ))}
+          </AnimatedList>
+        )}
       </Panel>
     </>
   );
@@ -90,19 +95,29 @@ export function HelpThread({ id }: { id: number }) {
     success: (r) => r.message,
   });
   if (error) return <p className="py-10 text-center text-danger">{errorMessage(error)}</p>;
-  if (!data) return <Skeleton />;
+  if (!data)
+    return (
+      <Panel className="overflow-hidden">
+        <LoadingRows />
+      </Panel>
+    );
   const r = data.request;
   return (
     <>
-      <a href="#help" className="mb-2 inline-flex items-center gap-1 text-[13px] text-link">
-        <ArrowLeft className="size-3.5" aria-hidden /> Help requests
-      </a>
       <PageHeader
+        back={
+          <a href="#help" className={BACK}>
+            <ChevronLeft className="size-4" /> Help requests
+          </a>
+        }
         title={r.subject}
         subtitle={
           <span className="flex flex-wrap items-center gap-2">
             <Badge tone={HELP_STATUS[r.status].tone}>{HELP_STATUS[r.status].label}</Badge>
-            <a href={`#company/${r.tenantId}`}>{r.tenantName}</a> · {r.userName}
+            <a href={`#company/${r.tenantId}`} className="text-link hover:underline">
+              {r.tenantName}
+            </a>
+            <span>· {r.userName}</span>
           </span>
         }
         actions={

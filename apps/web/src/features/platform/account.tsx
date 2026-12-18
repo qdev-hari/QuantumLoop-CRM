@@ -2,15 +2,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { KeyRound, LogOut, Smartphone } from "lucide-react";
 import { useState } from "react";
-import { PageHeader } from "@/components/layout/app-shell";
+import { PageHeader } from "@/components/layout/shell-frame";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
-import { Badge, Panel, PanelHeader, Skeleton } from "@/components/ui/display";
+import { Avatar, Badge, Panel, PanelHeader } from "@/components/ui/display";
 import { Field, FormGrid, Input } from "@/components/ui/field";
 import { ApiError, call, errorMessage } from "@/lib/api";
 import { useOptimistic } from "@/lib/query";
 import { accountQuery, adminMe, PLATFORM, platform } from "./api";
-import { when } from "./bits";
+import { LoadingRows, when } from "./bits";
 
 const codeInput = {
   inputMode: "numeric",
@@ -63,15 +63,28 @@ export function Account() {
     success: (r) => r.message,
   });
   if (error) return <p className="py-10 text-center text-danger">{errorMessage(error)}</p>;
-  if (!data) return <Skeleton />;
+  if (!data)
+    return (
+      <Panel className="overflow-hidden">
+        <LoadingRows rows={3} />
+      </Panel>
+    );
   return (
     <>
-      <PageHeader title="My account" subtitle={data.admin.email} />
+      <PageHeader
+        title={
+          <span className="flex min-w-0 items-center gap-3">
+            <Avatar name={data.admin.name} id={data.admin.id} size="lg" />
+            <span className="min-w-0 break-words">{data.admin.name}</span>
+          </span>
+        }
+        subtitle={data.admin.email}
+      />
       <div className="grid items-start gap-4 lg:grid-cols-[repeat(2,minmax(0,1fr))]">
         <Panel>
           <PanelHeader title="Name" description="Shown in the activity record and on help replies." />
           <form
-            className="flex flex-wrap gap-2 px-4 pb-4"
+            className="flex flex-wrap gap-2 p-4"
             onSubmit={(e) => {
               e.preventDefault();
               rename.mutate(name ?? data.admin.name);
@@ -94,7 +107,7 @@ export function Account() {
             title="Signing in"
             description="Your password and a code from your authenticator app."
           />
-          <div className="flex flex-wrap gap-2 px-4 pb-4">
+          <div className="flex flex-wrap gap-2 p-4">
             <Button variant="secondary" onClick={() => setPassword(true)}>
               <KeyRound /> Change password
             </Button>

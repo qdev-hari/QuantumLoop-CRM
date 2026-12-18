@@ -1,10 +1,15 @@
 // Billing across every company: who is due, and the payments written down.
 import { useQuery } from "@tanstack/react-query";
-import { PageHeader } from "@/components/layout/app-shell";
-import { Badge, Panel, PanelHeader, Skeleton } from "@/components/ui/display";
+import { Building2, IndianRupee } from "lucide-react";
+import { PageHeader } from "@/components/layout/shell-frame";
+import { AnimatedList, ListItem } from "@/components/motion";
+import { Badge, CompanyInitials, EmptyState, Panel, PanelHeader } from "@/components/ui/display";
 import { errorMessage } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import { BILLING, billingLine, day, overviewQuery, paymentsQuery, rupees, tenantsQuery } from "./api";
-import { Stat } from "./bits";
+import { LoadingRows, Stat } from "./bits";
+
+const TH = "px-4 py-2.5 text-left text-[12px] font-bold uppercase tracking-wide text-faint";
 
 export function BillingPage() {
   const overview = useQuery(overviewQuery);
@@ -14,10 +19,9 @@ export function BillingPage() {
   if (error) return <p className="py-10 text-center text-danger">{errorMessage(error)}</p>;
   if (!overview.data || !tenants.data || !paid.data)
     return (
-      <div className="grid gap-3">
-        <Skeleton />
-        <Skeleton />
-      </div>
+      <Panel className="overflow-hidden">
+        <LoadingRows />
+      </Panel>
     );
   const b = overview.data.billing;
   const order = ["overdue", "unpaid", "due_soon", "trial", "paid", "free", "none"];
@@ -37,54 +41,94 @@ export function BillingPage() {
         <Stat label="On trial" value={b.trials} />
       </div>
 
-      <Panel className="mt-4">
+      <Panel className="mt-4 overflow-hidden">
         <PanelHeader title="Companies" description="Overdue and due first." />
         {billed.length ? (
-          <ul className="divide-y divide-line">
+          <AnimatedList className="divide-y divide-line">
             {billed.map((t) => (
-              <li key={t.id}>
+              <ListItem key={t.id}>
                 <a
                   href={`#company/${t.id}`}
-                  className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-[13.5px] no-underline hover:bg-panel-tint"
+                  className="flex min-w-0 items-center gap-3 px-4 py-2.5 text-[13.5px] transition-colors hover:bg-panel-tint"
                 >
-                  <span className="min-w-0 basis-48 truncate font-semibold">{t.name}</span>
+                  <CompanyInitials name={t.name} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-bold">{t.name}</span>
+                    <span className="tabular block text-[12.5px] text-soft">
+                      {billingLine(t.billing)}
+                      {t.billing.autoPause && " · pauses when unpaid"}
+                    </span>
+                  </span>
                   <Badge tone={BILLING[t.billing.state].tone}>{BILLING[t.billing.state].label}</Badge>
-                  <span className="tabular min-w-0 flex-1 text-soft">{billingLine(t.billing)}</span>
-                  {t.billing.autoPause && (
-                    <span className="text-[12.5px] text-faint">pauses when unpaid</span>
-                  )}
                 </a>
-              </li>
+              </ListItem>
             ))}
-          </ul>
+          </AnimatedList>
         ) : (
-          <p className="px-4 pb-4 text-[13.5px] text-soft">
-            No company has a plan or price yet. Set one on a company's page.
-          </p>
+          <EmptyState icon={<Building2 />} title="No company has a plan yet">
+            Choose a plan or a price on a company's page.
+          </EmptyState>
         )}
       </Panel>
 
-      <Panel className="mt-4">
+      <Panel className="mt-4 overflow-hidden">
         <PanelHeader title="Payments" description="The latest 200." />
         {paid.data.payments.length ? (
-          <ul className="divide-y divide-line">
-            {paid.data.payments.map((p) => (
-              <li key={p.id} className="flex flex-wrap gap-x-3 gap-y-0.5 px-4 py-2 text-[13.5px]">
-                <span className="tabular w-24 shrink-0 text-soft">{day(p.paidOn)}</span>
-                <a href={`#company/${p.tenantId}`} className="min-w-0 basis-44 truncate font-semibold">
-                  {p.tenantName}
-                </a>
-                <span className="tabular w-24 font-semibold">{rupees(p.amount)}</span>
-                <span className="min-w-0 flex-1 text-soft">
-                  {[p.method, p.reference, `covers until ${day(p.coversUntil)}`, `by ${p.recordedBy}`]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <>
+            <table className="hidden w-full table-fixed text-[14px] sm:table">
+              <thead className="border-b border-line bg-panel-tint">
+                <tr>
+                  <th className={cn(TH, "w-[14%]")}>Paid on</th>
+                  <th className={TH}>Company</th>
+                  <th className={cn(TH, "w-[14%] text-right")}>Amount</th>
+                  <th className={cn(TH, "w-[18%]")}>Covers until</th>
+                  <th className={cn(TH, "hidden lg:table-cell")}>How</th>
+                  <th className={cn(TH, "hidden w-[16%] xl:table-cell")}>Recorded by</th>
+                </tr>
+              </thead>
+              <AnimatedList as="tbody" className="divide-y divide-line">
+                {paid.data.payments.map((p) => (
+                  <ListItem
+                    key={p.id}
+                    as="tr"
+                    className="group relative transition-colors hover:bg-panel-tint"
+                  >
+                    <td className="tabular truncate px-4 py-3 text-soft">{day(p.paidOn)}</td>
+                    <td className="truncate px-4 py-3 font-bold">
+                      <a href={`#company/${p.tenantId}`} className="after:absolute after:inset-0">
+                        {p.tenantName}
+                      </a>
+                    </td>
+                    <td className="tabular px-4 py-3 text-right font-semibold">{rupees(p.amount)}</td>
+                    <td className="tabular truncate px-4 py-3 text-soft">{day(p.coversUntil)}</td>
+                    <td className="hidden truncate px-4 py-3 text-soft lg:table-cell">
+                      {[p.method, p.reference].filter(Boolean).join(" · ") || "—"}
+                    </td>
+                    <td className="hidden truncate px-4 py-3 text-soft xl:table-cell">{p.recordedBy}</td>
+                  </ListItem>
+                ))}
+              </AnimatedList>
+            </table>
+            <ul className="divide-y divide-line sm:hidden">
+              {paid.data.payments.map((p) => (
+                <li key={p.id}>
+                  <a href={`#company/${p.tenantId}`} className="flex gap-3 px-4 py-3 text-[13.5px]">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-bold">{p.tenantName}</span>
+                      <span className="tabular block text-[12.5px] text-soft">
+                        {day(p.paidOn)} · covers until {day(p.coversUntil)}
+                      </span>
+                    </span>
+                    <span className="tabular font-semibold">{rupees(p.amount)}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </>
         ) : (
-          <p className="px-4 pb-4 text-[13.5px] text-soft">None yet.</p>
+          <EmptyState icon={<IndianRupee />} title="No payments yet">
+            Record one on a company's page.
+          </EmptyState>
         )}
       </Panel>
     </>

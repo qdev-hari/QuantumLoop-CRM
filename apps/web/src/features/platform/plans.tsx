@@ -1,16 +1,23 @@
 // Plans: what a company pays for. Changing one can update every company on it.
 import { MODULE_REQUIRES, MODULES, type ModuleKey, withRequiredModules } from "@crm/shared/access";
 import { useQuery } from "@tanstack/react-query";
-import { Archive, ArchiveRestore, Pencil, Plus } from "lucide-react";
+import { Archive, ArchiveRestore, Layers, MoreHorizontal, Pencil, Plus } from "lucide-react";
 import { useState } from "react";
-import { PageHeader } from "@/components/layout/app-shell";
+import { PageHeader } from "@/components/layout/shell-frame";
+import { AnimatedList, ListItem } from "@/components/motion";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
-import { Badge, Panel, Skeleton } from "@/components/ui/display";
+import { Badge, EmptyState, Panel } from "@/components/ui/display";
 import { Checkbox, Field, FormGrid, Input, Select, Textarea } from "@/components/ui/field";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { ApiError, call, errorMessage } from "@/lib/api";
 import { useOptimistic } from "@/lib/query";
+import { cn, plural } from "@/lib/utils";
 import { PLATFORM, type PlanRow, perPeriod, plansQuery, platform } from "./api";
+import { HEADS, LoadingRows } from "./bits";
+
+const GRID =
+  "lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,0.9fr)_minmax(0,0.7fr)_minmax(0,0.7fr)_minmax(0,0.8fr)_2rem] lg:items-center lg:gap-4";
 
 export function Plans() {
   const { data, error } = useQuery(plansQuery);
@@ -30,7 +37,7 @@ export function Plans() {
     <>
       <PageHeader
         title="Plans"
-        subtitle="What a company pays for: modules, a user limit, a price and a free trial. Prices are written down here; nobody is charged by card."
+        subtitle="What companies pay for. Prices are written down here; nobody is charged by card."
         actions={
           <Button onClick={() => setEditing("new")}>
             <Plus /> New plan
@@ -38,46 +45,99 @@ export function Plans() {
         }
       />
       <Panel className="overflow-hidden">
-        {error && <p className="px-4 py-6 text-center text-danger">{errorMessage(error)}</p>}
-        {!data && !error && (
-          <div className="p-4">
-            <Skeleton />
-          </div>
-        )}
-        {data && !data.plans.length && (
-          <p className="px-4 py-6 text-center text-soft">
-            No plans yet. Companies can still be made without one.
-          </p>
-        )}
-        <ul className="divide-y divide-line">
-          {data?.plans.map((p) => (
-            <li key={p.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-              <div className="min-w-0 flex-1 basis-72">
-                <p className="flex flex-wrap items-center gap-2">
-                  <span className="font-bold">{p.name}</span>
-                  {p.archivedAt && <Badge tone="neutral">No longer offered</Badge>}
-                </p>
-                <p className="tabular text-[13px] text-soft">
-                  {[
-                    perPeriod(p.price, p.period),
-                    p.maxUsers ? `up to ${p.maxUsers} users` : "any number of users",
-                    `${p.modules.length} modules`,
-                    p.trialDays ? `${p.trialDays}-day trial` : "no trial",
-                    `${p.companies} ${p.companies === 1 ? "company" : "companies"}`,
-                  ].join(" · ")}
-                </p>
-                {p.notes && <p className="text-[13px] text-soft">{p.notes}</p>}
-              </div>
-              <Button variant="ghost" onClick={() => archive.mutate(p)}>
-                {p.archivedAt ? <ArchiveRestore /> : <Archive />}{" "}
-                {p.archivedAt ? "Offer again" : "Stop offering"}
+        <div className={cn(HEADS, GRID)} aria-hidden>
+          <span>Plan</span>
+          <span>Price</span>
+          <span>Users</span>
+          <span>Modules</span>
+          <span>Trial</span>
+          <span>Companies</span>
+          <span />
+        </div>
+        {error ? (
+          <EmptyState title="The plans could not be loaded">{errorMessage(error)}</EmptyState>
+        ) : !data ? (
+          <LoadingRows />
+        ) : !data.plans.length ? (
+          <EmptyState
+            icon={<Layers />}
+            title="No plans yet"
+            action={
+              <Button onClick={() => setEditing("new")}>
+                <Plus /> New plan
               </Button>
-              <Button variant="secondary" onClick={() => setEditing(p)}>
-                <Pencil /> Edit
-              </Button>
-            </li>
-          ))}
-        </ul>
+            }
+          >
+            Companies can still be made without one.
+          </EmptyState>
+        ) : (
+          <AnimatedList className="divide-y divide-line">
+            {data.plans.map((p) => {
+              const menu = (
+                <Menu>
+                  <MenuTrigger asChild>
+                    <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${p.name}`}>
+                      <MoreHorizontal />
+                    </Button>
+                  </MenuTrigger>
+                  <MenuContent>
+                    <MenuItem onSelect={() => setEditing(p)}>
+                      <Pencil /> Edit
+                    </MenuItem>
+                    <MenuItem onSelect={() => archive.mutate(p)}>
+                      {p.archivedAt ? <ArchiveRestore /> : <Archive />}
+                      {p.archivedAt ? "Offer again" : "Stop offering"}
+                    </MenuItem>
+                  </MenuContent>
+                </Menu>
+              );
+              const name = (
+                <span className="min-w-0">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditing(p)}
+                      className="truncate text-left font-bold hover:text-link"
+                    >
+                      {p.name}
+                    </button>
+                    {p.archivedAt && <Badge>No longer offered</Badge>}
+                  </span>
+                  {p.notes && <span className="block truncate text-[12.5px] text-soft">{p.notes}</span>}
+                </span>
+              );
+              const users = p.maxUsers ? `Up to ${p.maxUsers}` : "No limit";
+              const trial = p.trialDays ? plural(p.trialDays, "day") : "None";
+              return (
+                <ListItem key={p.id} className="px-4 py-3 text-[13.5px]">
+                  <div className={cn("hidden", GRID)}>
+                    {name}
+                    <span className="tabular font-semibold">{perPeriod(p.price, p.period)}</span>
+                    <span className="tabular text-soft">{users}</span>
+                    <span className="tabular text-soft">{p.modules.length}</span>
+                    <span className="tabular text-soft">{trial}</span>
+                    <span className="tabular text-soft">{p.companies}</span>
+                    {menu}
+                  </div>
+                  <div className="flex min-w-0 items-start gap-3 lg:hidden">
+                    <div className="min-w-0 flex-1">
+                      {name}
+                      <p className="tabular mt-0.5 text-[13px] text-soft">
+                        {[
+                          perPeriod(p.price, p.period),
+                          `${users.toLowerCase()} users`,
+                          plural(p.modules.length, "module"),
+                          plural(p.companies, "company", "companies"),
+                        ].join(" · ")}
+                      </p>
+                    </div>
+                    {menu}
+                  </div>
+                </ListItem>
+              );
+            })}
+          </AnimatedList>
+        )}
       </Panel>
       {editing && <PlanDialog plan={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
     </>

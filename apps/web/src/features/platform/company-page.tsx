@@ -2,34 +2,22 @@
 // what super admins did to it. Never its records.
 import { addDays, todayIst } from "@crm/shared/time";
 import { useQuery } from "@tanstack/react-query";
-import {
-  ArrowLeft,
-  Download,
-  ExternalLink,
-  Eye,
-  KeyRound,
-  Pause,
-  Pencil,
-  Play,
-  Plus,
-  RotateCcw,
-  Trash2,
-  UserPlus,
-} from "lucide-react";
+import { ChevronLeft, Download, ExternalLink, KeyRound, Pencil, Plus, Trash2, UserPlus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { PageHeader } from "@/components/layout/app-shell";
+import { PageHeader } from "@/components/layout/shell-frame";
 import { type Ask, AskDialog } from "@/components/ui/ask";
 import { Button } from "@/components/ui/button";
 import { confirmAction } from "@/components/ui/confirm";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
-import { Badge, Facts, Panel, PanelHeader, Skeleton } from "@/components/ui/display";
+import { Avatar, Badge, CompanyInitials, Facts, Panel, PanelHeader } from "@/components/ui/display";
 import { Checkbox, Field, FormGrid, Input, Select } from "@/components/ui/field";
 import { ApiError, call, errorMessage } from "@/lib/api";
 import { queryClient, useOptimistic } from "@/lib/query";
 import {
   BILLING,
   billingLine,
+  type Company,
   type CompanyDetail,
   day,
   megabytes,
@@ -40,8 +28,9 @@ import {
   rupees,
   tenantQuery,
 } from "./api";
-import { detail, ShownOnce, Stat, when } from "./bits";
-import { CompanyDialog, deleteAsk, PauseDialog, STATUS, visitAsk } from "./companies";
+import { ActivityRows, BACK, LoadingRows, More, ShownOnce, Stat } from "./bits";
+import { CompanyNotes, STATUS, useCompanyActions } from "./companies";
+import { HELP_STATUS } from "./help";
 
 const refresh = () => queryClient.invalidateQueries({ queryKey: ["platform"] });
 type Tenant = CompanyDetail["tenant"];
@@ -49,116 +38,65 @@ type Once = { title: string; description: string; value: string; lines: string[]
 
 export function CompanyPage({ id }: { id: number }) {
   const { data, error } = useQuery(tenantQuery(id));
-  const [editing, setEditing] = useState(false);
-  const [pausing, setPausing] = useState(false);
-  const [ask, setAsk] = useState<Ask | null>(null);
+  const { menu, dialogs, edit } = useCompanyActions();
   const [once, setOnce] = useState<Once | null>(null);
   const [billing, setBilling] = useState(false);
-  const act = useOptimistic({
-    mutationFn: (what: "resume" | "retry" | "keep") =>
-      call(platform.tenants[":id"][what].$post({ param: { id: String(id) } })),
-    invalidate: PLATFORM,
-    success: (r) => r.message,
-  });
 
   if (error) return <p className="py-10 text-center text-danger">{errorMessage(error)}</p>;
   if (!data)
     return (
-      <div className="grid gap-3">
-        <Skeleton />
-        <Skeleton />
-      </div>
+      <Panel className="overflow-hidden">
+        <LoadingRows />
+      </Panel>
     );
   const t = data.tenant;
   const f = data.facts;
   const b = t.billing;
-  const asCompany = t as unknown as Parameters<typeof visitAsk>[0];
+  const asCompany: Company = { ...t, openHelp: data.help.filter((h) => h.status === "open").length };
 
   return (
     <>
-      <a href="#companies" className="mb-2 inline-flex items-center gap-1 text-[13px] text-link">
-        <ArrowLeft className="size-3.5" aria-hidden /> Companies
-      </a>
       <PageHeader
-        title={t.name}
+        back={
+          <a href="#companies" className={BACK}>
+            <ChevronLeft className="size-4" /> Companies
+          </a>
+        }
+        title={
+          <span className="flex min-w-0 items-center gap-3">
+            <CompanyInitials name={t.name} large />
+            <span className="min-w-0 break-words">{t.name}</span>
+          </span>
+        }
         subtitle={
-          <span className="flex flex-wrap items-center gap-2">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <Badge tone={STATUS[t.status].tone}>{STATUS[t.status].label}</Badge>
+            {t.isPrimary && <Badge tone="accent">Runs this platform</Badge>}
             {b.state !== "none" && <Badge tone={BILLING[b.state].tone}>{BILLING[b.state].label}</Badge>}
             <a
               href={t.url}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 text-link"
+              className="inline-flex min-w-0 items-center gap-1 text-link hover:underline"
             >
-              {t.url.replace(/^https?:\/\//, "")} <ExternalLink className="size-3.5" aria-hidden />
+              <span className="truncate">{t.url.replace(/^https?:\/\//, "")}</span>
+              <ExternalLink className="size-3.5 shrink-0" aria-hidden />
             </a>
           </span>
         }
         actions={
           <>
-            {(t.status === "failed" || t.status === "creating") && (
-              <Button variant="secondary" loading={act.isPending} onClick={() => act.mutate("retry")}>
-                <RotateCcw /> Try again
-              </Button>
-            )}
-            {t.status === "active" && t.usage?.supportUntil && (
-              <Button variant="secondary" onClick={() => setAsk(visitAsk(asCompany))}>
-                <Eye /> Look in
-              </Button>
-            )}
-            {t.status === "active" && !t.isPrimary && (
-              <Button variant="ghost" onClick={() => setPausing(true)}>
-                <Pause /> Pause
-              </Button>
-            )}
-            {t.status === "suspended" && !t.deleteAfter && (
-              <Button
-                variant="secondary"
-                onClick={async () => {
-                  if (
-                    await confirmAction({
-                      title: `Resume ${t.name}?`,
-                      description: "Everyone there can sign in and work again.",
-                      confirmLabel: "Resume",
-                    })
-                  )
-                    act.mutate("resume");
-                }}
-              >
-                <Play /> Resume
-              </Button>
-            )}
-            {t.deleteAfter ? (
-              <Button variant="secondary" loading={act.isPending} onClick={() => act.mutate("keep")}>
-                <RotateCcw /> Keep it
-              </Button>
-            ) : (
-              (t.status === "suspended" || t.status === "failed") &&
-              !t.isPrimary && (
-                <Button variant="ghost" onClick={() => setAsk(deleteAsk(asCompany))}>
-                  <Trash2 /> Delete
-                </Button>
-              )
-            )}
-            <Button variant="secondary" onClick={() => setEditing(true)}>
+            <Button onClick={() => edit(asCompany)}>
               <Pencil /> Edit
             </Button>
+            {menu(asCompany, false)}
           </>
         }
       />
-      {t.status === "suspended" && (
-        <p className="-mt-2 mb-3 text-[13.5px] text-warning">Paused: {t.suspendReason}</p>
-      )}
-      {t.deleteAfter && (
-        <p className="-mt-2 mb-3 text-[13.5px] font-semibold text-danger">
-          Will be deleted for good on {when(t.deleteAfter)}
-        </p>
-      )}
-      {t.lastError && (
-        <p className="-mt-2 mb-3 break-words text-[13.5px] text-danger" role="alert">
-          {t.lastError}
-        </p>
+      {(t.status === "suspended" || t.deleteAfter || t.lastError) && (
+        <div className="mb-4 grid gap-1 rounded-control bg-panel-tint px-3.5 py-2.5">
+          <CompanyNotes t={asCompany} />
+        </div>
       )}
 
       {f && (
@@ -187,7 +125,7 @@ export function CompanyPage({ id }: { id: number }) {
         {f && (
           <Panel>
             <PanelHeader title="People and records" description="Counts only. Their records stay theirs." />
-            <div className="px-4 pb-4">
+            <div className="p-4">
               <Facts
                 items={[
                   ...f.byRole.map((r) => [r.role, r.n] as const),
@@ -210,7 +148,7 @@ export function CompanyPage({ id }: { id: number }) {
                 </Button>
               }
             />
-            <div className="px-4 pb-4">
+            <div className="p-4">
               <Facts
                 items={[
                   ["Plan", b.planName ?? "None"],
@@ -235,7 +173,7 @@ export function CompanyPage({ id }: { id: number }) {
             title="A copy of all its data"
             description="Every table in one Excel file, and every uploaded file, in a zip. Passwords are left out. The company sees in its activity log that you took it."
           />
-          <div className="px-4 pb-4">
+          <div className="p-4">
             {data.canExport ? (
               <Button asChild variant="secondary">
                 <a href={`/api/platform/tenants/${t.id}/export`} onClick={() => setTimeout(refresh, 3000)}>
@@ -252,48 +190,34 @@ export function CompanyPage({ id }: { id: number }) {
         </Panel>
 
         <Panel>
-          <PanelHeader title="Help requests" actions={<a href="#help">All requests</a>} />
+          <PanelHeader title="Help requests" actions={<More href="#help">All requests</More>} />
           {data.help.length ? (
             <ul className="divide-y divide-line">
               {data.help.slice(0, 8).map((h) => (
                 <li key={h.id}>
                   <a
                     href={`#help/${h.id}`}
-                    className="flex gap-2 px-4 py-2 text-[13.5px] no-underline hover:bg-panel-tint"
+                    className="flex min-w-0 items-center gap-3 px-4 py-2.5 text-[13.5px] transition-colors hover:bg-panel-tint"
                   >
-                    <span className="min-w-0 flex-1 truncate">{h.subject}</span>
-                    <span className="text-soft">
-                      {h.status === "open" ? "Waiting" : h.status === "answered" ? "Answered" : "Closed"}
-                    </span>
+                    <span className="min-w-0 flex-1 truncate font-semibold">{h.subject}</span>
+                    <Badge tone={HELP_STATUS[h.status].tone}>{HELP_STATUS[h.status].label}</Badge>
                   </a>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="px-4 pb-4 text-[13px] text-soft">None.</p>
+            <p className="p-4 text-[13.5px] text-soft">None.</p>
           )}
         </Panel>
       </div>
 
-      <Panel className="mt-4">
-        <PanelHeader title="What super admins did" actions={<a href={`#activity`}>All activity</a>} />
-        <ul className="divide-y divide-line">
-          {data.history.map((e) => (
-            <li key={e.id} className="flex min-w-0 flex-wrap gap-x-4 gap-y-0.5 px-4 py-2 text-[13.5px]">
-              <span className="tabular w-44 shrink-0 text-faint">{when(e.createdAt)}</span>
-              <span className="min-w-0 flex-1 basis-64 break-words">
-                <b>{e.adminName}</b> · {e.action}
-                {detail(e.details) && <span className="text-soft"> · {detail(e.details)}</span>}
-              </span>
-            </li>
-          ))}
-        </ul>
+      <Panel className="mt-4 overflow-hidden">
+        <PanelHeader title="What super admins did" actions={<More href="#activity">All activity</More>} />
+        <ActivityRows entries={data.history} empty="Nothing yet" />
       </Panel>
 
-      {editing && <CompanyDialog company={asCompany} onClose={() => setEditing(false)} />}
-      {pausing && <PauseDialog company={asCompany} onClose={() => setPausing(false)} />}
+      {dialogs}
       {billing && <BillingDialog tenant={t} onClose={() => setBilling(false)} />}
-      <AskDialog ask={ask} onClose={() => setAsk(null)} />
       {once && <ShownOnce {...once} onClose={() => setOnce(null)} />}
     </>
   );
@@ -522,7 +446,7 @@ function Payments({ tenant, payments }: { tenant: Tenant; payments: CompanyDetai
           ))}
         </ul>
       ) : (
-        <p className="px-4 pb-4 text-[13px] text-soft">None yet.</p>
+        <p className="p-4 text-[13.5px] text-soft">None yet.</p>
       )}
       <AskDialog ask={ask} onClose={() => setAsk(null)} />
     </div>
@@ -624,7 +548,8 @@ function Managers({
       />
       <ul className="divide-y divide-line">
         {managers.map((m) => (
-          <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-[13.5px]">
+          <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-[13.5px]">
+            <Avatar name={m.name} id={m.id} />
             <div className="min-w-0 flex-1 basis-56">
               <p className="font-semibold">
                 {m.name} {m.deactivatedAt && <Badge tone="neutral">Deactivated</Badge>}
@@ -697,7 +622,7 @@ function Address({ tenant }: { tenant: Tenant }) {
           </Button>
         }
       />
-      <div className="px-4 pb-4">
+      <div className="p-4">
         <Facts
           items={[
             ["Address", tenant.slug],

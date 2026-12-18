@@ -246,3 +246,20 @@ export function Facts({
     </dl>
   );
 }
+
+/** A company's two letters in a tile, where a person would have a picture. */
+export function CompanyInitials({ name, large }: { name: string; large?: boolean }) {
+  const words = name.split(/\s+/).filter(Boolean);
+  const text = ((words[0]?.[0] ?? "") + (words[1]?.[0] ?? "")).toUpperCase() || "?";
+  return (
+    <span
+      className={cn(
+        "grid shrink-0 place-items-center rounded-lg bg-accent-soft font-bold text-accent",
+        large ? "size-12 text-[15px]" : "size-9 text-[12.5px]",
+      )}
+      aria-hidden
+    >
+      {text}
+    </span>
+  );
+}

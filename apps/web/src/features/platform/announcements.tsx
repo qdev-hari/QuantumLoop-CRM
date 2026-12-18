@@ -1,16 +1,19 @@
 // Announcements: a message at the top of the CRM, for every company or for some.
 import { useQuery } from "@tanstack/react-query";
-import { Megaphone, Pencil, Plus, Square } from "lucide-react";
+import { Megaphone, MoreHorizontal, Pencil, Plus, Square, TriangleAlert } from "lucide-react";
 import { useState } from "react";
-import { PageHeader } from "@/components/layout/app-shell";
+import { PageHeader } from "@/components/layout/shell-frame";
+import { AnimatedList, ListItem } from "@/components/motion";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
-import { Badge, Panel, Skeleton } from "@/components/ui/display";
+import { Badge, EmptyState, Panel } from "@/components/ui/display";
 import { Checkbox, Field, FormGrid, Input, Select, Textarea } from "@/components/ui/field";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { ApiError, call, errorMessage } from "@/lib/api";
 import { useOptimistic } from "@/lib/query";
+import { cn } from "@/lib/utils";
 import { type AnnouncementRow, announcementsQuery, PLATFORM, platform, tenantsQuery } from "./api";
-import { when } from "./bits";
+import { LoadingRows, when } from "./bits";
 
 type Row = AnnouncementRow;
 
@@ -42,52 +45,74 @@ export function Announcements() {
         }
       />
       <Panel className="overflow-hidden">
-        {error && <p className="px-4 py-6 text-center text-danger">{errorMessage(error)}</p>}
-        {!data && !error && (
-          <div className="p-4">
-            <Skeleton />
-          </div>
+        {error ? (
+          <EmptyState title="The announcements could not be loaded">{errorMessage(error)}</EmptyState>
+        ) : !data ? (
+          <LoadingRows />
+        ) : !data.announcements.length ? (
+          <EmptyState
+            icon={<Megaphone />}
+            title="No announcements yet"
+            action={
+              <Button onClick={() => setEditing("new")}>
+                <Plus /> New announcement
+              </Button>
+            }
+          />
+        ) : (
+          <AnimatedList className="divide-y divide-line">
+            {data.announcements.map((a) => {
+              const s = stateOf(a);
+              const warn = a.tone === "warning";
+              const Icon = warn ? TriangleAlert : Megaphone;
+              return (
+                <ListItem key={a.id} className="flex min-w-0 items-start gap-3 px-4 py-3">
+                  <span
+                    className={cn(
+                      "grid size-9 shrink-0 place-items-center rounded-lg [&_svg]:size-4",
+                      warn ? "bg-warning-soft text-warning" : "bg-accent-soft text-accent",
+                    )}
+                    aria-hidden
+                  >
+                    <Icon />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="min-w-0 break-words font-bold">{a.title}</span>
+                      <Badge tone={s.tone}>{s.label}</Badge>
+                    </p>
+                    {a.body && <p className="whitespace-pre-line break-words text-[13.5px]">{a.body}</p>}
+                    <p className="mt-0.5 text-[12.5px] text-soft">
+                      {when(a.startsAt)}
+                      {a.endsAt ? ` to ${when(a.endsAt)}` : ", until taken down"} ·{" "}
+                      {a.tenantIds
+                        ? a.tenantIds.map((id) => names.get(id) ?? `#${id}`).join(", ")
+                        : "every company"}{" "}
+                      · by {a.createdBy}
+                    </p>
+                  </div>
+                  {s.label !== "Ended" && (
+                    <Menu>
+                      <MenuTrigger asChild>
+                        <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${a.title}`}>
+                          <MoreHorizontal />
+                        </Button>
+                      </MenuTrigger>
+                      <MenuContent>
+                        <MenuItem onSelect={() => setEditing(a)}>
+                          <Pencil /> Edit
+                        </MenuItem>
+                        <MenuItem onSelect={() => end.mutate(a.id)}>
+                          <Square /> Take down
+                        </MenuItem>
+                      </MenuContent>
+                    </Menu>
+                  )}
+                </ListItem>
+              );
+            })}
+          </AnimatedList>
         )}
-        {data && !data.announcements.length && <p className="px-4 py-6 text-center text-soft">None yet.</p>}
-        <ul className="divide-y divide-line">
-          {data?.announcements.map((a) => {
-            const s = stateOf(a);
-            return (
-              <li key={a.id} className="flex flex-wrap items-start gap-3 px-4 py-3">
-                <Megaphone
-                  className={
-                    a.tone === "warning" ? "mt-0.5 size-4 text-warning" : "mt-0.5 size-4 text-accent"
-                  }
-                />
-                <div className="min-w-0 flex-1 basis-72">
-                  <p className="flex flex-wrap items-center gap-2">
-                    <span className="font-bold">{a.title}</span>
-                    <Badge tone={s.tone}>{s.label}</Badge>
-                  </p>
-                  {a.body && <p className="whitespace-pre-line text-[13.5px]">{a.body}</p>}
-                  <p className="mt-0.5 text-[12.5px] text-soft">
-                    {when(a.startsAt)}
-                    {a.endsAt ? ` to ${when(a.endsAt)}` : ", until taken down"} ·{" "}
-                    {a.tenantIds
-                      ? a.tenantIds.map((id) => names.get(id) ?? `#${id}`).join(", ")
-                      : "every company"}{" "}
-                    · by {a.createdBy}
-                  </p>
-                </div>
-                {s.label !== "Ended" && (
-                  <>
-                    <Button variant="ghost" onClick={() => end.mutate(a.id)}>
-                      <Square /> Take down
-                    </Button>
-                    <Button variant="secondary" onClick={() => setEditing(a)}>
-                      <Pencil /> Edit
-                    </Button>
-                  </>
-                )}
-              </li>
-            );
-          })}
-        </ul>
       </Panel>
       {editing && (
         <AnnouncementDialog row={editing === "new" ? null : editing} onClose={() => setEditing(null)} />
