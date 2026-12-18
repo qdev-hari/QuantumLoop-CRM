@@ -125,7 +125,14 @@ export async function buildTenant(id: number) {
     });
     await control
       .update(tenants)
-      .set({ status: "active", lastError: null, updatedAt: new Date() })
+      // An active company never carries a day to be deleted on (tenancy/deletion.ts).
+      .set({
+        status: "active",
+        lastError: null,
+        deleteAfter: null,
+        deleteReason: null,
+        updatedAt: new Date(),
+      })
       .where(eq(tenants.id, id));
   } catch (err) {
     console.error(`creating company ${row.slug} failed`, err);

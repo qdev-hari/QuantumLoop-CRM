@@ -684,4 +684,41 @@ describe("deleting a company", () => {
     expect((await ask(origin(companies.acme!), "/api/auth/me")).status).toBe(200);
     expect(JSON.stringify(await (await platform("/audit")).json())).toContain("Company deleted for good");
   }, 60_000);
+
+  test("a company marked for deletion is never made active with the mark still on it", async () => {
+    const made = await (await platform("/tenants", newCompany("halfway"))).json();
+    const id = made.tenant.id as number;
+    const row = async () => (await control.select().from(tenants).where(eq(tenants.id, id)))[0]!;
+    // Creating it failed, and someone chose to delete it rather than finish it.
+    await control.update(tenants).set({ status: "failed", lastError: "boom" }).where(eq(tenants.id, id));
+    await refreshTenants();
+    expect(
+      (await platform(`/tenants/${id}/delete`, { name: "Halfway", reason: "Never worked" })).status,
+    ).toBe(200);
+    // Finishing it now would leave a working company that the next pause deletes within the hour.
+    expect((await platform(`/tenants/${id}/retry`, {})).status).toBe(409);
+    expect((await row()).status).toBe("failed");
+    expect((await platform(`/tenants/${id}/keep`, {})).status).toBe(200);
+    expect((await (await platform(`/tenants/${id}/retry`, {})).json()).tenant.status).toBe("active");
+    expect((await row()).deleteAfter).toBeNull();
+
+    // However a mark came to be older than the pause, the purge takes it off instead of acting on it.
+    const longAgo = new Date(Date.now() - 30 * 86_400_000);
+    await platform(`/tenants/${id}/suspend`, { reason: "Not paid" });
+    await control
+      .update(tenants)
+      .set({ deleteAfter: longAgo, deleteReason: "Old" })
+      .where(eq(tenants.id, id));
+    expect(await purgeDeleted()).toBe(0);
+    expect(await row()).toMatchObject({ status: "suspended", deleteAfter: null, deleteReason: null });
+    const t = (await allTenants()).find((x) => x.slug === "halfway")!;
+    const admin = postgres(databaseUrl("postgres"), { max: 1, onnotice: () => {} });
+    const left = await admin`SELECT 1 FROM pg_database WHERE datname = ${t.dbName}`;
+    await admin.end();
+    expect(left).toHaveLength(1);
+
+    // Marked while paused, it goes after its week as before.
+    expect((await platform(`/tenants/${id}/delete`, { name: "Halfway", reason: "Left" })).status).toBe(200);
+    expect(await purgeDeleted(new Date(Date.now() + 8 * 86_400_000))).toBe(1);
+  }, 60_000);
 });

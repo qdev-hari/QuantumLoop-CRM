@@ -24,6 +24,23 @@ export async function purgeDeleted(now = new Date()) {
       // Only ever a database this app made for a company, never the first company's or another program's.
       if (t.isPrimary || t.status === "active" || !t.dbName.startsWith(dbNameFor("")))
         throw new Error(`"${t.dbName}" is not a database that may be deleted.`);
+      // The week counts from a pause. One paused only after it was marked had been working in between,
+      // so that mark is not an instruction to delete it now: it is taken off, and has to be given again.
+      const markedAt = t.deleteAfter!.getTime() - KEEP_DAYS * 86_400_000;
+      if (t.status === "suspended" && (t.suspendedAt?.getTime() ?? 0) > markedAt + 60_000) {
+        await control
+          .update(tenants)
+          .set({ deleteAfter: null, deleteReason: null, updatedAt: new Date() })
+          .where(eq(tenants.id, t.id));
+        await control.insert(platformAudit).values({
+          adminName: "System",
+          action: "Company kept",
+          tenantId: t.id,
+          tenantName: t.name,
+          details: { why: "It was paused after it was marked for deletion. Mark it again if it should go." },
+        });
+        continue;
+      }
       await dropClient(t.id);
       const admin = postgres(databaseUrl("postgres"), { max: 1, onnotice: () => {} });
       try {

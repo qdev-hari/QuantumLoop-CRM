@@ -341,24 +341,100 @@ describe("managers and addresses", () => {
 });
 
 describe("a copy of all the data", () => {
-  test("support takes one only when the company is paused or lets support in; managers take their own", async () => {
+  test("support takes one only when the company is paused; managers take their own", async () => {
     const t = companies.acme!;
     expect(await status(platform(`/tenants/${t.id}/export`))).toBe(409);
     const boss = await signInAs(t);
+    // Something of every kind a cell can hold, a long text, and a file.
+    const long = "x".repeat(40_000);
+    await runInTenant(t, async () => {
+      await db
+        .update(users)
+        .set({ territory: `=1+1 <b>&"quoted"\u0001`, bloodGroup: long })
+        .where(eq(users.id, 1));
+      await storage.put("task_files/plan.txt", new TextEncoder().encode("the plan"));
+      await storage.put("field_visit_photos/a.jpg", new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3]));
+    });
     const own = await ask(origin(t), "/api/company-export", { cookie: boss });
     expect(own.status).toBe(200);
     const zip = await JSZip.loadAsync(await own.arrayBuffer());
-    expect(Object.keys(zip.files)).toEqual(expect.arrayContaining(["data.xlsx", "README.txt"]));
+    expect(Object.keys(zip.files)).toEqual(
+      expect.arrayContaining(["data.xlsx", "README.txt", "files/task_files/plan.txt"]),
+    );
+    expect(await zip.file("files/task_files/plan.txt")!.async("string")).toBe("the plan");
+    expect([...(await zip.file("files/field_visit_photos/a.jpg")!.async("uint8array"))]).toEqual([
+      0xff, 0xd8, 0xff, 1, 2, 3,
+    ]);
     const sheet = await zip.file("data.xlsx")!.async("string");
     expect(sheet).not.toContain("argon2"); // no password hashes
 
+    // The workbook opens, and holds what the tables hold.
+    const ExcelJS = (await import("exceljs")).default;
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(await zip.file("data.xlsx")!.async("arraybuffer"));
+    const names = book.worksheets.map((w) => w.name);
+    expect(names).toEqual(expect.arrayContaining(["users", "roles", "activity_logs"]));
+    expect(names).not.toContain("sessions");
+    const people = book.getWorksheet("users")!;
+    const heading = (people.getRow(1).values as unknown[]).slice(1) as string[];
+    expect(heading).toEqual(expect.arrayContaining(["id", "name", "email", "territory"]));
+    expect(heading.some((h) => /password|token|secret|hash/i.test(h))).toBe(false);
+    const cell = (row: number, column: string) =>
+      people.getRow(row).getCell(heading.indexOf(column) + 1).value;
+    const first = [2, 3, 4].find((r) => cell(r, "id") === 1)!;
+    expect(cell(first, "email")).toBe("boss@acme.test");
+    // Text that looks like a formula is kept as text; what XML cannot carry is dropped.
+    expect(cell(first, "territory")).toBe(`'=1+1 <b>&"quoted"`);
+    expect(String(cell(first, "blood_group"))).toHaveLength(32_767);
+    const kinds = book.getWorksheet("roles")!;
+    const columns = (kinds.getRow(1).values as unknown[]).slice(1) as string[];
+    expect(kinds.getRow(2).getCell(columns.indexOf("is_preset") + 1).value).toBe(true);
+    expect(typeof kinds.getRow(2).getCell(columns.indexOf("id") + 1).value).toBe("number");
+    await runInTenant(t, () =>
+      db.update(users).set({ territory: null, bloodGroup: null }).where(eq(users.id, 1)),
+    );
+
+    // Letting support look in is not letting it take a copy: managers are told it can download nothing.
+    expect(await status(ask(origin(t), "/api/customize/support", { cookie: boss, body: { hours: 1 } }))).toBe(
+      200,
+    );
+    expect((await json(`/tenants/${t.id}`)).canExport).toBe(false);
+    expect(await status(platform(`/tenants/${t.id}/export`))).toBe(409);
+    expect(await status(ask(origin(t), "/api/customize/support", { cookie: boss, method: "DELETE" }))).toBe(
+      200,
+    );
+
     await json(`/tenants/${t.id}/suspend`, { reason: "Leaving" });
+    expect((await json(`/tenants/${t.id}`)).canExport).toBe(true);
     const taken = await platform(`/tenants/${t.id}/export`);
     expect(taken.status).toBe(200);
     expect(taken.headers.get("content-disposition")).toContain("acme-");
+    const theirs = await JSZip.loadAsync(await taken.arrayBuffer());
+    expect(Object.keys(theirs.files)).toEqual(
+      expect.arrayContaining(["data.xlsx", "files/task_files/plan.txt"]),
+    );
     await json(`/tenants/${t.id}/resume`, {});
     const log = (await json(`/tenants/${t.id}`)).history.map((h: { action: string }) => h.action);
     expect(log).toContain("Company data downloaded");
+  }, 60_000);
+
+  test("a download that is given up stops reading, and the next one still works", async () => {
+    const t = companies.acme!;
+    const boss = await signInAs(t);
+    const started = await ask(origin(t), "/api/company-export", { cookie: boss });
+    const reader = started.body!.getReader();
+    expect((await reader.read()).done).toBe(false);
+    await reader.cancel();
+    const again = await ask(origin(t), "/api/company-export", { cookie: boss });
+    const zip = await JSZip.loadAsync(await again.arrayBuffer());
+    expect(Object.keys(zip.files)).toContain("data.xlsx");
+    // Nothing is left holding a connection in the middle of a table.
+    await new Promise((r) => setTimeout(r, 200));
+    const admin = postgres(databaseUrl("postgres"), { max: 1, onnotice: () => {} });
+    const busy = await admin`SELECT count(*)::int AS n FROM pg_stat_activity
+      WHERE datname = ${t.dbName} AND state <> 'idle'`;
+    await admin.end();
+    expect(busy[0]!.n).toBe(0);
   }, 60_000);
 
   test("people who are not managers can't take one or ask for help", async () => {

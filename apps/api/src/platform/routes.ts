@@ -301,6 +301,9 @@ const signedIn = new Hono<Env>()
     const row = await tenantById(c.req.valid("param").id);
     const stuck = row.status === "creating" && Date.now() - row.updatedAt.getTime() > 2 * 60_000;
     if (row.status !== "failed" && !stuck) throw conflict("This company is not waiting to be finished.");
+    // Finishing it would leave an active company with a day to be deleted on: the next pause would
+    // remove its database at once, without the week it is owed.
+    if (row.deleteAfter) throw conflict("This company is waiting to be deleted. Keep it first.");
     await audit(c.get("admin"), "Company creation retried", row);
     const done = await buildTenant(row.id);
     if (done.status !== "active") throw new AppError(500, `It failed again: ${done.lastError}`);
@@ -468,7 +471,7 @@ const signedIn = new Hono<Env>()
       payments: await paymentsOf(row.id),
       help: await allRequests({ tenantId: row.id }),
       history: history.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
-      canExport: await mayExport(row),
+      canExport: mayExport(row),
     });
   })
 
@@ -640,14 +643,15 @@ const signedIn = new Hono<Env>()
 
   .get("/tenants/:id/export", v("param", idParam), async (c) => {
     const row = await tenantById(c.req.valid("param").id);
-    if (!(await mayExport(row)))
+    if (!mayExport(row))
       throw conflict(
-        "A copy can be taken when the company is paused, or while a manager there lets support in. Its managers can also download one themselves under Customise.",
+        "A copy can be taken when the company is paused. Its managers can download one themselves under Customise.",
       );
-    const { bytes, rows, files } = await runInTenant(toTenant(row), () => exportCompany());
+    const copy = await runInTenant(toTenant(row), () => exportCompany());
+    // Written down on both sides before any of it is sent.
     await recordExport(row, { id: null, name: `Platform support (${c.get("admin").name})` });
-    await audit(c.get("admin"), "Company data downloaded", row, { rows, files });
-    return new Response(bytes as unknown as BodyInit, {
+    await audit(c.get("admin"), "Company data downloaded", row, { tables: copy.tables, files: copy.files });
+    return new Response(copy.stream, {
       headers: {
         "Content-Type": "application/zip",
         "Content-Disposition": `attachment; filename="${row.slug}-${todayIst()}.zip"`,

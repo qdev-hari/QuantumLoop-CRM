@@ -43,6 +43,13 @@ export async function dropClient(tenantId: number) {
 
 export type Db = ReturnType<typeof createClient>["db"];
 
+/**
+ * The current company's own connection pool, for work that goes on after the request's code has
+ * returned (a download that is read from the database as it is sent). Take it while the company is
+ * still in force and keep hold of it: `db` cannot be used there.
+ */
+export const tenantSql = () => clientFor(currentTenant()).sql;
+
 /** The current company's database (tenancy/context.ts). Throws when no company is set. */
 export const db: Db = new Proxy({} as Db, {
   get(_target, prop) {

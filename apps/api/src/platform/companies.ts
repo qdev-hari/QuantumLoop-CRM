@@ -1,20 +1,23 @@
 // What a super admin can see and do about one company without reading its records: how big it is, who
-// manages it, its address, and, when it is leaving or a manager lets support in, a copy of all its data.
+// manages it, its address, and, once it is paused, a copy of all its data.
+import { createReadStream } from "node:fs";
+import type { Readable } from "node:stream";
 import { and, count, desc, sql as dsql, eq, isNull, max } from "drizzle-orm";
-import { db } from "../db/client";
+import { ZipFile } from "yazl";
+import { db, tenantSql } from "../db/client";
 import { activityLogs, roles, sessions, userRoles, users } from "../db/schema";
 import { logActivity } from "../lib/audit";
 import { badRequest, conflict, found } from "../lib/errors";
 import { closeAllSockets } from "../lib/realtime";
 import { storage } from "../lib/storage";
 import { isEmail } from "../lib/validate";
+import { type Cell, finished, MAX_CELL_TEXT, type Sheet, workbookStream } from "../lib/xlsx-stream";
 import { presetRole, setUserRoles } from "../modules/roles/service";
 import { TEMPORARY_DAYS, temporaryPassword } from "../modules/users/manage";
 import { assertSeat } from "../modules/users/seats";
 import { currentTenant, runInTenant } from "../tenancy/context";
 import { control, hostOnly, refreshTenants, slugProblem, toTenant } from "../tenancy/registry";
 import { tenants } from "../tenancy/schema";
-import { openGrant } from "../tenancy/support";
 
 type Row = typeof tenants.$inferSelect;
 
@@ -226,68 +229,127 @@ export async function moveCompany(row: Row, input: { slug: string; domain: strin
 // Never in a copy: what would let someone sign in as them, or reach their Google accounts.
 const SECRET = /password|token|secret|hash/i;
 const SKIPPED = new Set(["__drizzle_migrations", "sessions", "admin_login_attempts"]);
+/** Already packed tight: squeezing them again costs time and saves nothing. */
+const PACKED = /\.(jpe?g|png|webp|gif|pdf|zip|docx|xlsx|pptx)$/i;
+const ROWS_AT_A_TIME = 500;
+const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
-/** Every table as a sheet of one workbook, and every file, in one zip. */
+/**
+ * Every table as a sheet of one workbook, and every file, in one zip.
+ *
+ * Nothing is built up in memory or on disk: the zip is written as it is downloaded, each table read
+ * through a cursor and each file straight from its folder, so a company of any size costs the same
+ * few megabytes. Reading only starts when the download does. What happens after this returns runs
+ * outside the request, so everything it needs from the company in force is taken here.
+ */
 export async function exportCompany() {
-  const ExcelJS = (await import("exceljs")).default;
-  const JSZip = (await import("jszip")).default;
-  const wb = new ExcelJS.Workbook();
-  wb.creator = currentTenant().name;
-  const tables = await db.execute<{ name: string }>(
-    dsql`SELECT table_name AS name FROM information_schema.tables
-         WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name`,
-  );
-  let rows = 0;
+  const { name: company } = currentTenant();
+  const sql = tenantSql();
+  const tables = await sql<{ name: string }[]>`
+    SELECT table_name AS name FROM information_schema.tables
+    WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name`;
+  const columns = await sql<{ table: string; name: string }[]>`
+    SELECT table_name AS table, column_name AS name FROM information_schema.columns
+    WHERE table_schema = 'public' ORDER BY table_name, ordinal_position`;
+  const sheets: Sheet[] = [];
   for (const { name } of tables) {
     if (SKIPPED.has(name)) continue;
-    const cols = await db.execute<{ name: string }>(
-      dsql`SELECT column_name AS name FROM information_schema.columns
-           WHERE table_schema = 'public' AND table_name = ${name} ORDER BY ordinal_position`,
-    );
-    const keep = cols.map((c) => c.name).filter((c) => !SECRET.test(c));
+    const keep = columns.filter((c) => c.table === name && !SECRET.test(c.name)).map((c) => c.name);
     if (!keep.length) continue;
-    const data = await db.execute<Record<string, unknown>>(
-      dsql.raw(`SELECT ${keep.map((c) => `"${c}"`).join(", ")} FROM "${name}" ORDER BY 1`),
-    );
-    const sheet = wb.addWorksheet(name.slice(0, 31));
-    sheet.addRow(keep).font = { bold: true };
-    for (const r of data) {
-      sheet.addRow(
-        keep.map((c) => {
-          const v = r[c];
-          if (v === null || v === undefined) return null;
-          if (v instanceof Date || typeof v === "number" || typeof v === "boolean") return v;
-          const text = typeof v === "object" ? JSON.stringify(v) : String(v);
-          // A spreadsheet runs text that starts like a formula.
-          return /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
-        }),
-      );
-      rows += 1;
-    }
+    const query = `SELECT ${keep.map(quoted).join(", ")} FROM ${quoted(name)} ORDER BY 1`;
+    sheets.push({
+      name,
+      header: keep,
+      async *rows() {
+        for await (const batch of sql.unsafe<Record<string, unknown>[]>(query).cursor(ROWS_AT_A_TIME))
+          yield batch.map((r) =>
+            keep.map((c): Cell => {
+              const v = r[c];
+              if (v === null || v === undefined) return null;
+              if (v instanceof Date || typeof v === "number" || typeof v === "boolean") return v;
+              const text = typeof v === "object" ? JSON.stringify(v) : String(v);
+              // A spreadsheet runs text that starts like a formula.
+              return /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+            }),
+          );
+      },
+    });
   }
-  const zip = new JSZip();
-  zip.file("data.xlsx", new Uint8Array(await wb.xlsx.writeBuffer()));
-  const files = await storage.list();
-  for (const f of files) zip.file(`files/${f.key}`, await storage.file(f.key).arrayBuffer());
-  zip.file(
-    "README.txt",
-    [
-      `${currentTenant().name}: all data, ${new Date().toISOString()}`,
-      "",
-      "data.xlsx  one sheet for each table. Passwords and sign-in keys are left out.",
-      "files/     every uploaded file: photos, documents, logos.",
-    ].join("\r\n"),
+  const files = (await storage.list()).map((f) => ({ name: `files/${f.key}`, path: storage.pathFor(f.key) }));
+  const readme = [
+    `${company}: all data, ${new Date().toISOString()}`,
+    "",
+    "data.xlsx  one sheet for each table. Passwords and sign-in keys are left out. A table with more",
+    "           than a million rows goes on in a second sheet, and text longer than a cell can hold",
+    `           (${MAX_CELL_TEXT.toLocaleString("en-IN")} characters) is cut there.`,
+    "files/     every uploaded file: photos, documents, logos.",
+  ].join("\r\n");
+
+  const zip = new ZipFile();
+  const out = zip.outputStream as unknown as Readable;
+  let current: Readable | null = null;
+  let begun = false;
+  const pack = async () => {
+    zip.addBuffer(Buffer.from(readme), "README.txt");
+    current = workbookStream(sheets);
+    // A workbook is a zip already; squeezed all the same, since every unzipping tool reads that.
+    zip.addReadStream(current, "data.xlsx");
+    await finished(current);
+    for (const f of files) {
+      if (out.destroyed) return;
+      // Deleted while the copy was being made: it is left out, and the rest goes on.
+      const file = createReadStream(f.path);
+      const there = await new Promise<boolean>((ok) => {
+        file.once("open", () => ok(true));
+        file.once("error", () => ok(false));
+      });
+      if (!there) continue;
+      current = file;
+      zip.addReadStream(file, f.name, { compress: !PACKED.test(f.name) });
+      await finished(file);
+    }
+    zip.end();
+  };
+  let givenUp = false;
+  const stop = (err: unknown) => {
+    if (givenUp) return; // whoever asked went away: nothing went wrong
+    console.error(`a copy of ${company}'s data stopped part way`, err);
+    out.destroy(err instanceof Error ? err : new Error(String(err)));
+  };
+  zip.on("error", stop);
+  out.once("close", () => current?.destroy());
+  const pulled = out[Symbol.asyncIterator]();
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        if (!begun) {
+          begun = true;
+          pack().catch(stop);
+        }
+        try {
+          const next = await pulled.next();
+          if (next.done) controller.close();
+          else controller.enqueue(next.value);
+        } catch (err) {
+          controller.error(err);
+        }
+      },
+      // The download was given up: stop reading tables and files for it.
+      cancel() {
+        givenUp = true;
+        out.destroy();
+      },
+    },
+    { highWaterMark: 0 },
   );
-  const bytes = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
-  return { bytes, rows, files: files.length };
+  return { stream, tables: sheets.length, files: files.length };
 }
 
-/** A super admin may take a copy when the company is leaving (paused) or a manager there lets support in. */
-export async function mayExport(row: Row) {
-  if (row.status === "suspended") return true;
-  if (row.status !== "active") return false;
-  return !!(await runInTenant(toTenant(row), () => openGrant()));
-}
+/**
+ * A super admin may take a copy only when the company is paused (it is leaving, or has left). Letting
+ * support look in does not allow it: managers are told that a support visit can download nothing.
+ */
+export const mayExport = (row: Row) => row.status === "suspended";
 
 export async function recordExport(row: Row, by: { id: null; name: string }) {
   await runInTenant(toTenant(row), () =>

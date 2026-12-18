@@ -182,8 +182,7 @@ export function CompanyPage({ id }: { id: number }) {
               </Button>
             ) : (
               <p className="text-[13px] text-soft">
-                Possible when the company is paused, or while a manager there lets support in. Its managers
-                can download it themselves under Customise.
+                Possible when the company is paused. Its managers can download it themselves under Customise.
               </p>
             )}
           </div>

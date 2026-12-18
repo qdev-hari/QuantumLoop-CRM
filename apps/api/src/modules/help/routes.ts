@@ -42,9 +42,9 @@ export const helpRoutes = router()
     return c.json({ ok: true, message: "Closed." });
   });
 
-/** Everything the company has, for its managers. Recorded in its activity log. */
+/** Everything the company has, for its managers. Recorded in its activity log before any of it is sent. */
 export const exportRoutes = router().get("/", managerOnly, async (c) => {
-  const { bytes } = await exportCompany();
+  const copy = await exportCompany();
   await logActivity(
     db,
     c.get("user"),
@@ -55,7 +55,7 @@ export const exportRoutes = router().get("/", managerOnly, async (c) => {
     "A copy of everything",
   );
   const name = currentTenant().slug || "company";
-  return new Response(bytes as unknown as BodyInit, {
+  return new Response(copy.stream, {
     headers: {
       "Content-Type": "application/zip",
       "Content-Disposition": `attachment; filename="${name}-${todayIst()}.zip"`,
