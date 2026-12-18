@@ -31,14 +31,13 @@ const write = (key: string, value: string) => {
   }
 };
 
-/**
- * What someone sees who has chosen nothing, in a company that has chosen nothing: the standard look.
- * A sidebar background picked on this device, before looks were kept per person, still shows.
- */
+/** The standard look, with the sidebar background picked on this device before it was kept per person. */
 export function deviceStandard(): Appearance {
-  const picked = read("app-background");
-  if (!picked || read("sidebar-gradient") === "off") return STANDARD;
-  return cleanAppearance({ ...STANDARD, sidebar: true, background: picked });
+  return cleanAppearance({
+    ...STANDARD,
+    sidebar: read("sidebar-gradient") !== "off",
+    background: read("app-background") ?? STANDARD.background,
+  });
 }
 
 function stored(): Appearance {

@@ -367,20 +367,26 @@ export type CompanyTheme = {
   /** Null is light. */
   mode: "light" | "dark" | null;
 };
-/** A quiet sidebar in the app's own colours. The moving gradient is a choice (the Aurora theme). */
+/** The app's own colours, with the moving QuantumLoop gradient behind the sidebar. */
 export const STANDARD: Appearance = {
   surface: "standard",
   ink: "standard",
   accent: "standard",
   font: "standard",
-  sidebar: false,
+  sidebar: true,
   background: "quantumloop",
 };
 
 /** Ready-made looks: one press sets everything. Each works in light and in dark. Those with
-    `sidebar` on colour the sidebar; the rest leave it in the page's own colours. */
+    `sidebar` on colour the sidebar; the quiet ones leave it in the page's own colours. */
 export const THEMES: Array<{ id: string; name: string; note: string; look: Appearance }> = [
-  { id: "standard", name: "Standard", note: "The app's own navy and blue", look: STANDARD },
+  { id: "standard", name: "Standard", note: "Navy and blue, the moving gradient", look: STANDARD },
+  {
+    id: "calm",
+    name: "Calm",
+    note: "The standard colours, a plain sidebar",
+    look: { ...STANDARD, sidebar: false },
+  },
   {
     id: "focus",
     name: "Focus",
@@ -470,19 +476,6 @@ export const THEMES: Array<{ id: string; name: string; note: string; look: Appea
       font: "atkinson",
       sidebar: false,
       background: "white",
-    },
-  },
-  {
-    id: "aurora",
-    name: "Aurora",
-    note: "The moving QuantumLoop gradient",
-    look: {
-      surface: "standard",
-      ink: "standard",
-      accent: "standard",
-      font: "standard",
-      sidebar: true,
-      background: "quantumloop",
     },
   },
   {

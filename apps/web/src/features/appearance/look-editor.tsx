@@ -28,10 +28,10 @@ import { BACKGROUNDS, type Background, backgroundById, backgroundCss } from "@/l
 import { type Theme, useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
-/** The quiet themes leave the sidebar in the page's own colours; the others colour it. */
+/** Standard and the others that colour the sidebar, then the quiet ones that leave it plain. */
 const THEME_GROUPS = [
-  { label: "Quiet", themes: THEMES.filter((t) => !t.look.sidebar) },
   { label: "With a coloured sidebar", themes: THEMES.filter((t) => t.look.sidebar) },
+  { label: "Quiet", themes: THEMES.filter((t) => !t.look.sidebar) },
 ];
 
 export const same = (a: Appearance, b: Appearance) =>
