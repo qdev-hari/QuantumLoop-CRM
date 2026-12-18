@@ -1,7 +1,7 @@
 // Two real companies, each with its own database, built through the super admin API. Their user and
 // record ids are the same on purpose: any state or query that forgot the company would mix them up.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROLE_TEMPLATES } from "@crm/shared/access";
 import { COMPANY_TEMPLATES } from "@crm/shared/templates";
@@ -224,8 +224,11 @@ describe("one company cannot reach another", () => {
     runInTenant(companies.acme!, () => {
       expect(() => storage.exists(`../${companies.zenith!.id}/avatars/1.webp`)).toThrow();
     });
-    expect(existsSync(join(env.DATA_DIR, "tenants"))).toBe(true);
-    expect(readdirSync(join(env.DATA_DIR, "tenants")).length).toBe(2);
+    // Each in its own folder on disk. Other test files leave folders here too, so they are not counted.
+    for (const slug of ["acme", "zenith"])
+      expect(
+        readFileSync(join(env.DATA_DIR, "tenants", String(companies[slug]!.id), "avatars/1.webp"), "utf8"),
+      ).toBe(slug);
   });
 
   test("live updates reach only the same company", () => {
