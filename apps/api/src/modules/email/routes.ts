@@ -26,7 +26,6 @@ import {
   deliverSoon,
   designOf,
   explain,
-  logoFile,
   personValues,
   readSettings,
   type Settings,
@@ -34,6 +33,7 @@ import {
   transportFor,
 } from "./deliver";
 import { mailHost, PORTS } from "./host";
+import { emailLogo } from "./logo";
 import { linkTo } from "./queue";
 import { seal } from "./secrets";
 
@@ -301,7 +301,7 @@ export const emailRoutes = router()
           link: linkTo("/"),
         };
         const template = own?.template ?? event.template;
-        const subject = await sendOne(transport, s, { to, template, values }, await logoFile());
+        const subject = await sendOne(transport, s, { to, template, values }, await emailLogo());
         await db.insert(emailOutbox).values({
           kind: "test",
           toEmail: to,

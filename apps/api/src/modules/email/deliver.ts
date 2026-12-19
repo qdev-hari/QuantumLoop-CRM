@@ -14,10 +14,9 @@ import { db } from "../../db/client";
 import { emailOutbox, emailSettings, emailTemplates, users } from "../../db/schema";
 import { env } from "../../env";
 import { AppError } from "../../lib/errors";
-import { publicFile } from "../../lib/public-dir";
-import { storage } from "../../lib/storage";
 import { currentTenant, perTenant, runInTenant } from "../../tenancy/context";
 import { mailHost } from "./host";
+import { type EmailLogo, emailLogo } from "./logo";
 import { unseal } from "./secrets";
 
 export type Settings = typeof emailSettings.$inferSelect;
@@ -101,14 +100,6 @@ type Transport = Awaited<ReturnType<typeof transportFor>>;
 
 // ---------- one email ----------
 
-/** The company's logo, or for the first company the one that comes with the app. */
-export async function logoFile() {
-  const t = currentTenant();
-  const key = t.logo ? `branding/${t.logo}` : null;
-  const file = key && storage.exists(key) ? storage.file(key) : t.isPrimary ? publicFile("logo.png") : null;
-  return file ? Buffer.from(await file.arrayBuffer()) : null;
-}
-
 export const personValues = (name: string): EmailValues => ({
   person_name: name,
   first_name: name.trim().split(/\s+/)[0] ?? "",
@@ -122,13 +113,13 @@ export async function sendOne(
   transport: Transport,
   s: Settings,
   mail: { to: string; template: EmailTemplate; values: EmailValues },
-  logo: Buffer | null,
+  logo: EmailLogo | null,
 ) {
   const { subject, html, text } = renderEmail({
     template: mail.template,
     design: designOf(s),
     values: mail.values,
-    logo: logo ? "cid:logo" : null,
+    logo: logo?.src ?? null,
   });
   await transport.sendMail({
     from: { name: s.fromName || currentTenant().name, address: s.fromEmail },
@@ -140,8 +131,8 @@ export async function sendOne(
     // Out-of-office replies don't come back to a mailbox nobody reads.
     headers: { "Auto-Submitted": "auto-generated", "X-Auto-Response-Suppress": "All" },
     attachments:
-      logo && html.includes("cid:logo")
-        ? [{ filename: "logo.png", content: logo, cid: "logo", contentType: "image/png" }]
+      logo?.content && html.includes(logo.src)
+        ? [{ filename: false, content: logo.content, cid: "logo", contentType: "image/png" }]
         : [],
   });
   return subject;
@@ -195,7 +186,7 @@ async function run() {
     .where(and(eq(emailOutbox.status, "sending"), lt(emailOutbox.nextAt, minutesFromNow(-15))));
   const own = new Map((await db.select().from(emailTemplates)).map((t) => [t.kind, t.template]));
   let transport: Transport | null = null;
-  let logo: Buffer | null = null;
+  let logo: EmailLogo | null = null;
   let sent = 0;
   try {
     for (let i = 0; i < BATCHES; i += 1) {
@@ -224,7 +215,7 @@ async function run() {
         try {
           if (!transport) {
             transport = await transportFor(settings);
-            logo = await logoFile();
+            logo = await emailLogo();
           }
           const values = { ...row.values, ...personValues(person.name) };
           const subject = await sendOne(transport, settings, { to: person.email, template, values }, logo);

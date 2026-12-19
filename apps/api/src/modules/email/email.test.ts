@@ -20,6 +20,7 @@ import { notify } from "../notifications/service";
 import { queueDailyTasks } from "./daily";
 import { deliver } from "./deliver";
 import { isPrivate, mailHost } from "./host";
+import { emailLogo } from "./logo";
 
 // ---------- a mail server of our own ----------
 
@@ -229,7 +230,7 @@ describe("setting up", () => {
 });
 
 describe("sending", () => {
-  test("a task given to someone is emailed to them, with the logo inside", async () => {
+  test("a task given to someone is emailed to them", async () => {
     await assign(); // before it is on: nothing is kept for later
     expect(await outbox()).toHaveLength(0);
     await switchOn();
@@ -338,6 +339,17 @@ describe("sending", () => {
       failed: 0,
     });
   });
+});
+
+test("the logo is linked to, never attached, once the CRM is on the internet", async () => {
+  const live = await emailLogo("https://crm.example.com");
+  expect(live).toEqual({ src: "https://crm.example.com/api/auth/email-logo.png?v=app", content: null });
+  for (const here of ["http://localhost:5173", "https://acme.localhost", "https://127.0.0.1:5173"])
+    expect((await emailLogo(here))!.src).toBe("cid:logo");
+  // Mail services fetch it without signing in.
+  const res = await client().get("/api/auth/email-logo.png");
+  expect([res.status, res.headers.get("content-type")]).toEqual([200, "image/png"]);
+  expect([...new Uint8Array(await res.arrayBuffer()).slice(1, 4)]).toEqual([0x50, 0x4e, 0x47]);
 });
 
 describe("when it goes wrong", () => {

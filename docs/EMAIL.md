@@ -35,5 +35,8 @@ preview in the browser and the email itself come from the same function, so they
   and has to be typed again when the server or the user name changes, so it cannot be sent to another server.
 - In production the mail server must be on the public internet (`modules/email/host.ts`): a company must not
   reach this server's own network through it. The address that was checked is the one connected to.
-- The logo travels inside the email (`cid:logo`), so it still shows after the company changes its logo.
+- The logo is linked to, at an address that stays the same when the logo changes (`modules/email/logo.ts`).
+  Packed inside the email, Gmail would list it as an attachment. It is a PNG: Gmail and Outlook show no SVG
+  (one that is uploaded becomes a PNG in the browser). On a developer's computer, which mail services can't
+  reach, it does travel inside.
 - Pasted HTML is shown in a sandboxed frame and refused if it has scripts, forms or frames.
