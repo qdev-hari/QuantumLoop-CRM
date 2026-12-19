@@ -324,7 +324,7 @@ describe("sending", () => {
     await assign();
     await deliver();
     expect(words(inbox[1]!)).toContain("<section><p");
-    expect(words(inbox[1]!)).toContain("Bye</p></section>");
+    expect(words(inbox[1]!)).toMatch(/Bye<\/p>[\s\S]*Privacy Policy<\/a><\/p><\/section>/);
   });
 
   test("a test email goes to the address given", async () => {

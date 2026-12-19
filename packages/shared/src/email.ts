@@ -25,6 +25,7 @@ export const PLACES = {
   company_name: { label: "Company", sample: "Your company" },
   link: { label: "Link to open it", sample: "https://crm.example.com/tasks/1" },
   today: { label: "Today's date", sample: "19 Dec 2026" },
+  year: { label: "This year", sample: "2026" },
 } as const;
 export type PlaceKey = keyof typeof PLACES;
 export type EmailValues = Partial<Record<PlaceKey, string>>;
@@ -89,7 +90,7 @@ const standard = (over: Partial<EmailTemplate> = {}): EmailTemplate => ({
   html: null,
   ...over,
 });
-const COMMON: PlaceKey[] = ["first_name", "person_name", "title", "company_name", "link", "today"];
+const COMMON: PlaceKey[] = ["first_name", "person_name", "title", "company_name", "link", "today", "year"];
 const BY: PlaceKey[] = ["actor_name", "details"];
 const TASK: PlaceKey[] = [...BY, "item", "project", "priority", "due_date"];
 
@@ -364,6 +365,13 @@ export type EmailDesign = {
   font: EmailFont;
   signoff: string;
   footer: string;
+  /** Small print under the footer. Each is left out when blank. */
+  copyright: string;
+  /** Opens in Google Maps. */
+  address: string;
+  privacyUrl: string;
+  /** Rounded corners on the card and the button. */
+  rounded: boolean;
 };
 
 /** The standard design. QuantumLoop's own has its navy and red; another company's is plain navy. */
@@ -382,17 +390,31 @@ export const standardDesign = (own = false): EmailDesign => ({
   signoff: "Thank you,\nThe {{company_name}} Team",
   footer:
     "This email was sent to you because you use {{company_name}}'s CRM. You can choose which emails you get on your profile.",
+  copyright: "© {{year}} {{company_name}}",
+  address: own
+    ? "H.No: 1-4-214/26P, P No 26, Sangamitra Enclave, ECIL, Secunderabad, Hyderabad - 500062, Telangana"
+    : "",
+  privacyUrl: own ? "https://www.quantumloop.cloud" : "",
+  rounded: false,
 });
 
 const COLOUR = /^#[0-9a-f]{6}$/i;
-const SIGN_PLACES = { company_name: 1, first_name: 1, person_name: 1, today: 1 };
+const SIGN_PLACES = { company_name: 1, first_name: 1, person_name: 1, today: 1, year: 1 };
+const WEB = /^https?:\/\/[^\s"'<>]+\.[^\s"'<>]+$/i;
+/** "www.example.com" as people type it. */
+export const webAddress = (typed: string) => {
+  const s = typed.trim();
+  return s && !/^[a-z]+:/i.test(s) ? `https://${s}` : s;
+};
 export function designProblems(d: EmailDesign): Record<string, string> {
   const out: Record<string, string> = {};
   for (const k of ["page", "card", "text", "accent"] as const)
     if (!COLOUR.test(d[k])) out[k] = "Use a colour such as #272e54.";
   if (d.band && !COLOUR.test(d.band)) out.band = "Use a colour such as #e31e23, or leave it blank.";
   if (!(d.logoWidth >= 60 && d.logoWidth <= 400)) out.logoWidth = "Between 60 and 400.";
-  for (const k of ["signoff", "footer"] as const) {
+  if (d.privacyUrl && !WEB.test(webAddress(d.privacyUrl)))
+    out.privacyUrl = "Enter a web address, or leave it blank.";
+  for (const k of ["signoff", "footer", "copyright", "address"] as const) {
     const wrong = unknown(d[k], SIGN_PLACES);
     if (wrong.length) out[k] = `${named(wrong)} can't be used here.`;
     else if (d[k].length > 1000) out[k] = "Use at most 1000 characters.";
@@ -475,14 +497,15 @@ export function inkOn(colour: string) {
 /** The default design as HTML with its placeholders: what is sent, and what "start from it" copies. */
 export function defaultHtml(d: EmailDesign) {
   const font = EMAIL_FONTS[d.font].stack;
+  const corner = (at: string) => (d.rounded ? `border-radius:${at};` : "");
   const band = d.band
     ? `
           <tr>
             <td style="padding:0;font-size:0;line-height:0;">
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                 <tr>
-                  <td width="74%" height="6" bgcolor="${d.accent}" style="height:6px;border-radius:10px 0 0 0;">&nbsp;</td>
-                  <td width="26%" height="6" bgcolor="${d.band}" style="height:6px;border-radius:0 10px 0 0;">&nbsp;</td>
+                  <td width="74%" height="6" bgcolor="${d.accent}" style="height:6px;${corner("10px 0 0 0")}">&nbsp;</td>
+                  <td width="26%" height="6" bgcolor="${d.band}" style="height:6px;${corner("0 10px 0 0")}">&nbsp;</td>
                 </tr>
               </table>
             </td>
@@ -507,7 +530,7 @@ export function defaultHtml(d: EmailDesign) {
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${d.page}">
     <tr>
       <td class="outer" align="center" style="padding:32px 12px;">
-        <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" bgcolor="${d.card}" style="width:100%;max-width:600px;background:${d.card};border-radius:10px;">${band}
+        <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" bgcolor="${d.card}" style="width:100%;max-width:600px;background:${d.card};${corner("10px")}">${band}
           <tr>
             <td class="pad" align="${d.align}" style="padding:34px 44px 6px;">{{logo}}</td>
           </tr>
@@ -558,6 +581,13 @@ export function renderEmail(input: {
   const big = plain(t.highlight, values).replace(/\s+/g, " ").trim();
   const button = plain(t.button, values).trim();
   const ink = inkOn(d.accent);
+  const round = d.rounded ? "border-radius:7px;" : "";
+  const privacy = webAddress(d.privacyUrl);
+  const map = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(d.address)}`;
+  const small = (html: string) => `<p style="margin:0 0 8px;">${html}</p>`;
+  const under = (href: string, words: string, colour: string) =>
+    `<a href="${esc(href)}" style="color:${colour};text-decoration:underline;">${esc(words)}</a>`;
+  const copyright = plain(d.copyright, values);
   const blocks: Record<BlockKey, string> = {
     subject: esc(subject),
     snippet: esc([plain(t.intro, values), big].join(" ").replace(/\s+/g, " ").trim().slice(0, 140)),
@@ -575,10 +605,17 @@ export function renderEmail(input: {
     outro,
     button:
       button && link
-        ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" ${d.align === "center" ? 'align="center" ' : ""}style="margin:8px 0 28px;${d.align === "center" ? "margin-left:auto;margin-right:auto;" : ""}"><tr><td bgcolor="${d.accent}" style="border-radius:7px;"><a href="${esc(link)}" style="display:inline-block;padding:12px 24px;font-family:${font};font-size:15px;font-weight:bold;line-height:1.2;color:${ink};text-decoration:none;border-radius:7px;">${esc(button)}</a></td></tr></table>`
+        ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" ${d.align === "center" ? 'align="center" ' : ""}style="margin:8px 0 28px;${d.align === "center" ? "margin-left:auto;margin-right:auto;" : ""}"><tr><td bgcolor="${d.accent}" style="${round}"><a href="${esc(link)}" style="display:inline-block;padding:12px 24px;font-family:${font};font-size:15px;font-weight:bold;line-height:1.2;color:${ink};text-decoration:none;${round}">${esc(button)}</a></td></tr></table>`
         : "",
     signoff: paragraphs(d.signoff, values, ""),
-    footer: paragraphs(d.footer, values, ""),
+    footer: [
+      paragraphs(d.footer, values, ""),
+      copyright && small(esc(copyright)),
+      d.address.trim() && small(under(map, d.address.trim(), "#1155cc")),
+      privacy && small(under(privacy, "Privacy Policy", "#253138")),
+    ]
+      .filter(Boolean)
+      .join("\n"),
   };
   const layout = t.html ?? (d.mode === "html" ? d.html : defaultHtml(d));
   // One pass: a value that itself looks like a placeholder is never filled in again.
@@ -594,6 +631,7 @@ export function renderEmail(input: {
     button && link ? `${button}: ${link}` : "",
     plain(d.signoff, values),
     plain(d.footer, values),
+    [copyright, d.address.trim(), privacy && `Privacy Policy: ${privacy}`].filter(Boolean).join("\n"),
   ]
     .filter(Boolean)
     .join("\n\n");

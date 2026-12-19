@@ -74,8 +74,8 @@ describe("drawing", () => {
 
   test("no button without words for it or a link", () => {
     expect(draw({}).html).toContain('href="https://x.test/t/1"');
-    expect(draw({ button: "" }).html).not.toContain("href=");
-    expect(draw({}, { link: "" }).html).not.toContain("href=");
+    expect(draw({ button: "" }).html).not.toContain("x.test/t/1");
+    expect(draw({}, { link: "" }).html).not.toContain("Open the task");
   });
 
   test("without a logo the company's name stands there; switched off, nothing does", () => {
@@ -132,7 +132,24 @@ describe("what can be saved", () => {
     expect(Object.keys(wrong).sort()).toEqual(["accent", "footer", "logoWidth"]);
   });
 
+  test("the small print: year, address on a map and privacy link, each only when there is one", () => {
+    const out = draw({}, { year: "2026" }, { address: "1 Main Road, A&B", privacyUrl: "www.acme.test/p" });
+    expect(out.html).toContain("© 2026 Acme");
+    expect(out.html).toContain("query=1%20Main%20Road%2C%20A%26B");
+    expect(out.html).toContain('href="https://www.acme.test/p"');
+    expect(out.text).toContain("1 Main Road, A&B\nPrivacy Policy: https://www.acme.test/p");
+    const bare = draw({}, {}, { address: "", privacyUrl: "", copyright: "" });
+    expect(bare.html).not.toMatch(/Privacy|maps/);
+    for (const bad of ["javascript:alert(1)", "not a link", 'https://x.test/"onclick="'])
+      expect(designProblems({ ...design, privacyUrl: bad }).privacyUrl).toBeDefined();
+  });
+
+  test("corners are square unless asked for", () => {
+    expect(draw({}).html).not.toContain("border-radius");
+    expect(draw({}, {}, { rounded: true }).html).toContain("border-radius");
+  });
+
   test("only the first company's own design has its colours and name", () => {
-    expect(JSON.stringify(standardDesign())).not.toMatch(/e31e23|272e54|quantumloop/i);
+    expect(JSON.stringify(standardDesign())).not.toMatch(/e31e23|272e54|quantumloop|Sangamitra/i);
   });
 });

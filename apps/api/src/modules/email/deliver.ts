@@ -114,6 +114,7 @@ export const personValues = (name: string): EmailValues => ({
   first_name: name.trim().split(/\s+/)[0] ?? "",
   company_name: currentTenant().name,
   today: longDate(todayIst()),
+  year: todayIst().slice(0, 4),
 });
 
 /** Returns the subject it went out with. */

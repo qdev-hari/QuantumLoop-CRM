@@ -166,6 +166,11 @@ export function DesignTab({ setup }: { setup: EmailSetup }) {
                   .
                 </p>
               </div>
+              <Checkbox
+                label="Rounded corners"
+                checked={draft.rounded}
+                onChange={(e) => set({ rounded: e.target.checked })}
+              />
               <FormGrid className="items-start">
                 <Field label="Logo width" hint="In pixels." error={errors.logoWidth}>
                   {(p) => (
@@ -218,7 +223,7 @@ export function DesignTab({ setup }: { setup: EmailSetup }) {
                   />
                 )}
               </Field>
-              <Field label="Footer" hint="Add your address here if you like." error={errors.footer}>
+              <Field label="Footer" error={errors.footer}>
                 {(p) => (
                   <Textarea
                     {...p}
@@ -226,6 +231,33 @@ export function DesignTab({ setup }: { setup: EmailSetup }) {
                     value={draft.footer}
                     onChange={(e) => set({ footer: e.target.value })}
                   />
+                )}
+              </Field>
+              <FormGrid className="items-start">
+                <Field label="Copyright line" hint="{{year}} stays up to date." error={errors.copyright}>
+                  {(p) => (
+                    <Input
+                      {...p}
+                      value={draft.copyright}
+                      onChange={(e) => set({ copyright: e.target.value })}
+                    />
+                  )}
+                </Field>
+                <Field label="Privacy policy link" hint="Blank: not shown." error={errors.privacyUrl}>
+                  {(p) => (
+                    <Input
+                      {...p}
+                      inputMode="url"
+                      placeholder="www.example.com/privacy"
+                      value={draft.privacyUrl}
+                      onChange={(e) => set({ privacyUrl: e.target.value })}
+                    />
+                  )}
+                </Field>
+              </FormGrid>
+              <Field label="Address" hint="Opens in Google Maps. Blank: not shown." error={errors.address}>
+                {(p) => (
+                  <Input {...p} value={draft.address} onChange={(e) => set({ address: e.target.value })} />
                 )}
               </Field>
             </div>

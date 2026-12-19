@@ -190,7 +190,7 @@ export function SendingTab({ setup }: { setup: EmailSetup }) {
             <Button type="submit" loading={save.isPending} disabled={!dirty && !!smtp.checkedAt}>
               {dirty || !smtp.host ? "Save and check" : "Check again"}
             </Button>
-            <Status smtp={smtp} />
+            {dirty ? <p className="text-[13px] text-soft">Not saved yet.</p> : <Status smtp={smtp} />}
           </div>
         </form>
       </Panel>

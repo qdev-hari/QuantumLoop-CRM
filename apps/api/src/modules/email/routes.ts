@@ -7,6 +7,7 @@ import {
   emailEvent,
   sampleValues,
   templateProblems,
+  webAddress,
 } from "@crm/shared/email";
 import { isTime } from "@crm/shared/time";
 import { count, desc, eq, inArray } from "drizzle-orm";
@@ -125,6 +126,10 @@ const designInput = z.object({
   font: z.enum(Object.keys(EMAIL_FONTS) as [EmailFont, ...EmailFont[]]),
   signoff: str(5000),
   footer: str(5000),
+  copyright: line(1000),
+  address: line(1000),
+  privacyUrl: line(500).transform(webAddress),
+  rounded: z.boolean(),
 });
 
 function refuse(problems: Record<string, string>) {
