@@ -15,6 +15,7 @@ import { chatRoutes } from "./modules/chat/routes";
 import { companiesRoutes, contactsRoutes } from "./modules/companies/routes";
 import { customizeRoutes } from "./modules/customize/routes";
 import { dashboardRoutes } from "./modules/dashboard/routes";
+import { emailRoutes } from "./modules/email/routes";
 import { fieldRoutes } from "./modules/field/routes";
 import { filesRoutes } from "./modules/files/routes";
 import { announcementsRoutes, exportRoutes, helpRoutes } from "./modules/help/routes";
@@ -61,6 +62,7 @@ const protectedApi = new Hono<AppEnv>()
   .route("/branches", branchesRoutes)
   .route("/customize", customizeRoutes)
   .route("/profiles", profileRoutes)
+  .route("/email", emailRoutes)
   .route("/calendar", calendarRoutes)
   .route("/dashboard", dashboardRoutes)
   .route("/leads", leadsRoutes)

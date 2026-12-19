@@ -13,6 +13,7 @@ import { passwordWork, verifyPassword } from "../lib/passwords";
 import { storage } from "../lib/storage";
 import { isEmail, v } from "../lib/validate";
 import { logoKey, pictureUrl } from "../modules/customize/routes";
+import { logoFile } from "../modules/email/logo";
 import { findByLogin, TEMPORARY_DAYS } from "../modules/users/manage";
 import { currentTenant } from "../tenancy/context";
 import { redeemTicket } from "../tenancy/support";
@@ -102,6 +103,17 @@ export const authRoutes = new Hono<AppEnv>()
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "public, max-age=31536000, immutable",
       },
+    });
+  })
+
+  // The logo as emails show it, at an address that never changes (modules/email/logo.ts).
+  .get("/email-logo.png", (c) => {
+    const file = logoFile();
+    if (!file) throw notFound();
+    return c.body(file.stream(), 200, {
+      "Content-Type": "image/png",
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "public, max-age=3600",
     });
   })
 

@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 export const GLYPHS = {
   workspace: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   calendar: "M3 5h18v16H3z M3 10h18 M7 3v4 M17 3v4 M7 14h3 M14 14h3",
+  mail: "M3 5h18v14H3z M3 7l9 6 9-6",
   chat: "M4 4h16v12H10l-5 4v-4H4z M7 8h10 M7 12h6",
   sales: "M3 4h18l-7 8v6l-4 2v-8z",
   billing: "M3 6h18v13H3z M3 10h18 M6 15h4",

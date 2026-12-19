@@ -31,6 +31,7 @@ describe("navigation", () => {
       "/branches",
       "/roles",
       "/customize",
+      "/email-notifications",
       "/help",
       "/activity-logs",
     ]);

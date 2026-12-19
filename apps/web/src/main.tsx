@@ -8,6 +8,7 @@ import { queryClient } from "./lib/query";
 import { routeTree } from "./routeTree.gen";
 import "./styles/globals.css";
 import "./styles/motion.css";
+import "./styles/switch.css";
 
 const router = createRouter({
   routeTree,
