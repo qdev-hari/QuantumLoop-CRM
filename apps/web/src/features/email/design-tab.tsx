@@ -69,7 +69,11 @@ export function DesignTab({ setup }: { setup: EmailSetup }) {
   );
   const own = draft.mode === "html";
 
-  const colour = (key: "page" | "card" | "text" | "accent" | "band", label: string, hint?: string) => (
+  const colour = (
+    key: "page" | "card" | "text" | "accent" | "band" | "buttonColour",
+    label: string,
+    hint?: string,
+  ) => (
     <Field label={label} hint={hint} error={errors[key]}>
       {(p) => (
         <div className="flex items-center gap-2">
@@ -207,7 +211,12 @@ export function DesignTab({ setup }: { setup: EmailSetup }) {
                     )}
                   </Field>
                 )}
-                {colour("accent", "Main colour", "The button and the highlighted line.")}
+                {colour(
+                  "accent",
+                  "Main colour",
+                  own ? "The highlighted line." : "The highlighted line and the top band.",
+                )}
+                {colour("buttonColour", "Button colour", "Its words turn white or navy, whichever reads.")}
                 {!own && colour("band", "Second colour in the top band", "Blank for no band.")}
                 {!own && colour("text", "Text")}
                 {!own && colour("card", "Card")}

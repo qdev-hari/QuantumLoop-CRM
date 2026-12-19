@@ -97,6 +97,13 @@ describe("drawing", () => {
     expect(htmlProblem(defaultHtml(design))).toBeNull();
   });
 
+  test("the button has a colour of its own", () => {
+    const out = draw({}, { item: "X" }, { accent: "#111111", band: "#222222", buttonColour: "#ffe08a" });
+    expect(out.html).toContain('<td bgcolor="#ffe08a"');
+    expect(out.html.match(/#ffe08a/g)).toHaveLength(1);
+    expect(out.html).toContain("color:#16233a;text-decoration:none");
+  });
+
   test("button words read on any colour", () => {
     expect([inkOn("#272e54"), inkOn("#ffe08a"), inkOn("#e31e23")]).toEqual(["#ffffff", "#16233a", "#ffffff"]);
   });

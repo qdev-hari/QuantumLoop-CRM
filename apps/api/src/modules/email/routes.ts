@@ -122,6 +122,7 @@ const designInput = z.object({
   card: colour,
   text: colour,
   accent: colour,
+  buttonColour: colour,
   band: colour,
   font: z.enum(Object.keys(EMAIL_FONTS) as [EmailFont, ...EmailFont[]]),
   signoff: str(5000),

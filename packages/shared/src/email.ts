@@ -359,7 +359,9 @@ export type EmailDesign = {
   page: string;
   card: string;
   text: string;
+  /** The highlighted line and the band along the top. */
   accent: string;
+  buttonColour: string;
   /** A second colour in the band along the top. Blank: no band. */
   band: string;
   font: EmailFont;
@@ -385,6 +387,7 @@ export const standardDesign = (own = false): EmailDesign => ({
   card: "#ffffff",
   text: "#253138",
   accent: own ? "#272e54" : "#293358",
+  buttonColour: own ? "#272e54" : "#293358",
   band: own ? "#e31e23" : "",
   font: "sans",
   signoff: "Thank you,\nThe {{company_name}} Team",
@@ -408,7 +411,7 @@ export const webAddress = (typed: string) => {
 };
 export function designProblems(d: EmailDesign): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const k of ["page", "card", "text", "accent"] as const)
+  for (const k of ["page", "card", "text", "accent", "buttonColour"] as const)
     if (!COLOUR.test(d[k])) out[k] = "Use a colour such as #272e54.";
   if (d.band && !COLOUR.test(d.band)) out.band = "Use a colour such as #e31e23, or leave it blank.";
   if (!(d.logoWidth >= 60 && d.logoWidth <= 400)) out.logoWidth = "Between 60 and 400.";
@@ -580,7 +583,7 @@ export function renderEmail(input: {
   const outro = paragraphs(t.outro, values, "");
   const big = plain(t.highlight, values).replace(/\s+/g, " ").trim();
   const button = plain(t.button, values).trim();
-  const ink = inkOn(d.accent);
+  const ink = inkOn(d.buttonColour);
   const round = d.rounded ? "border-radius:7px;" : "";
   const privacy = webAddress(d.privacyUrl);
   const map = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(d.address)}`;
@@ -605,7 +608,7 @@ export function renderEmail(input: {
     outro,
     button:
       button && link
-        ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" ${d.align === "center" ? 'align="center" ' : ""}style="margin:8px 0 28px;${d.align === "center" ? "margin-left:auto;margin-right:auto;" : ""}"><tr><td bgcolor="${d.accent}" style="${round}"><a href="${esc(link)}" style="display:inline-block;padding:12px 24px;font-family:${font};font-size:15px;font-weight:bold;line-height:1.2;color:${ink};text-decoration:none;${round}">${esc(button)}</a></td></tr></table>`
+        ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" ${d.align === "center" ? 'align="center" ' : ""}style="margin:8px 0 28px;${d.align === "center" ? "margin-left:auto;margin-right:auto;" : ""}"><tr><td bgcolor="${d.buttonColour}" style="${round}"><a href="${esc(link)}" style="display:inline-block;padding:12px 24px;font-family:${font};font-size:15px;font-weight:bold;line-height:1.2;color:${ink};text-decoration:none;${round}">${esc(button)}</a></td></tr></table>`
         : "",
     signoff: paragraphs(d.signoff, values, ""),
     footer: [
