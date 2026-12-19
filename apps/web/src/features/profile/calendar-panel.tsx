@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { confirmAction } from "@/components/ui/confirm";
 import { Badge, Panel, PanelHeader } from "@/components/ui/display";
+import { Checkbox } from "@/components/ui/field";
 import { api, call } from "@/lib/api";
 import { useOptimistic } from "@/lib/query";
 
@@ -72,17 +73,13 @@ export function CalendarPanel() {
       title: "Disconnect Google Calendar?",
       description: "The CRM stops updating your Google calendar.",
       body: (
-        <label className="flex items-start gap-2 text-[14px]">
-          <input
-            type="checkbox"
-            defaultChecked
-            className="mt-0.5 size-4 accent-[var(--color-primary)]"
-            onChange={(e) => {
-              removeCalendar = e.target.checked;
-            }}
-          />
-          <span>Also delete the QuantumLoop CRM calendar and its events from Google</span>
-        </label>
+        <Checkbox
+          defaultChecked
+          label="Also delete the QuantumLoop CRM calendar and its events from Google"
+          onChange={(e) => {
+            removeCalendar = e.target.checked;
+          }}
+        />
       ),
       confirmLabel: "Disconnect",
       danger: true,

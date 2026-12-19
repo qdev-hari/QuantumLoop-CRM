@@ -106,19 +106,17 @@ export function Field({
   );
 }
 
+/** On or off, drawn as a switch (styles/switch.css). It is still a checkbox, to forms and screen readers. */
 export const Checkbox = forwardRef<
   HTMLInputElement,
   Omit<React.InputHTMLAttributes<HTMLInputElement>, "type"> & { label?: React.ReactNode }
 >(({ className, label, id, ...props }, ref) => {
   const auto = useId();
   const box = (
-    <input
-      ref={ref}
-      id={id ?? auto}
-      type="checkbox"
-      className={cn("size-[18px] shrink-0 cursor-pointer rounded accent-[var(--accent)]", className)}
-      {...props}
-    />
+    <span className={cn("face-switch", className)}>
+      <input ref={ref} id={id ?? auto} type="checkbox" {...props} />
+      <span className="face-switch-track" aria-hidden />
+    </span>
   );
   if (!label) return box;
   return (
