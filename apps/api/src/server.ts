@@ -1,24 +1,15 @@
-import { existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join } from "node:path";
 import { Hono } from "hono";
 import { serveStatic, upgradeWebSocket, websocket } from "hono/bun";
 import { api } from "./app";
 import { env } from "./env";
 import { startJobs } from "./jobs";
+import { publicDir } from "./lib/public-dir";
 import { liveSocketHandler } from "./modules/notifications/socket";
 import { ensurePresetRoles } from "./modules/roles/service";
 import { platformApi } from "./platform/routes";
 import { tenancy } from "./tenancy/middleware";
 import { adminOrigin, forEachTenant } from "./tenancy/registry";
-
-function publicDir() {
-  const candidates = [
-    process.env.PUBLIC_DIR,
-    join(dirname(process.execPath), "public"),
-    resolve(import.meta.dir, "../../web/dist"),
-  ].filter(Boolean) as string[];
-  return candidates.find((d) => existsSync(join(d, "index.html"))) ?? null;
-}
 
 export function buildServer() {
   const root = new Hono();

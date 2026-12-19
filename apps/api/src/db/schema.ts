@@ -4,6 +4,7 @@
 import { REACHES } from "@crm/shared/access";
 import type { Appearance } from "@crm/shared/appearance";
 import type { LayoutItem } from "@crm/shared/dashboard";
+import type { EmailDesign, EmailTemplate, EmailValues, SmtpSecurity } from "@crm/shared/email";
 import { ROLES, VISIT_STATUSES } from "@crm/shared/enums";
 import type { ClosedAs, CustomValues, RecordConfig, VisitRules } from "@crm/shared/records";
 import { type SQL, sql } from "drizzle-orm";
@@ -76,6 +77,8 @@ export const users = pgTable(
     mustChangePassword: boolean("must_change_password").notNull().default(false),
     // How they chose to see the app; null for the standard look.
     appearance: jsonb("appearance").$type<Appearance>(),
+    // Emails this person doesn't want, by kind (shared/email.ts).
+    emailOff: text("email_off").array().notNull().default(sql`'{}'::text[]`),
     // When their last live connection closed (shown as "last seen").
     lastSeenAt: ts("last_seen_at"),
   },
@@ -1082,6 +1085,65 @@ export const attendanceSettings = pgTable("attendance_settings", {
   location: boolean("location").notNull().default(false),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
+
+// ---------- Email notifications (docs/EMAIL.md) ----------
+
+/** One row: how this company sends email. Off until the connection has worked and a manager switches it on. */
+export const emailSettings = pgTable("email_settings", {
+  id: integer("id").primaryKey().default(1),
+  enabled: boolean("enabled").notNull().default(false),
+  host: text("host").notNull().default(""),
+  port: integer("port").notNull().default(587),
+  security: text("security").$type<SmtpSecurity>().notNull().default("starttls"),
+  username: text("username").notNull().default(""),
+  // Encrypted (modules/email/secrets.ts). Never sent to a browser.
+  passwordSealed: text("password_sealed"),
+  fromName: text("from_name").notNull().default(""),
+  fromEmail: text("from_email").notNull().default(""),
+  replyTo: text("reply_to").notNull().default(""),
+  /** When the daily list of tasks goes out, HH:MM in India. */
+  dailyAt: text("daily_at").notNull().default("09:00"),
+  /** Null: the standard design. */
+  design: jsonb("design").$type<EmailDesign>(),
+  /** When the mail server last accepted these settings. Null: never, or not since they changed. */
+  checkedAt: ts("checked_at"),
+  lastError: text("last_error"),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+
+/** What a company changed about one email. No row: the standard one. */
+export const emailTemplates = pgTable("email_templates", {
+  kind: text("kind").primaryKey(),
+  enabled: boolean("enabled").notNull(),
+  template: jsonb("template").$type<EmailTemplate>(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+
+export const emailOutbox = pgTable(
+  "email_outbox",
+  {
+    id: id(),
+    kind: text("kind").notNull(),
+    userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }),
+    /** Where it went. Looked up when it is sent, so a changed address is used. */
+    toEmail: text("to_email"),
+    values: jsonb("values").$type<EmailValues>().notNull(),
+    subject: text("subject"),
+    // waiting | sending | sent | failed
+    status: text("status").notNull().default("waiting"),
+    attempts: integer("attempts").notNull().default(0),
+    nextAt: ts("next_at").notNull().defaultNow(),
+    lastError: text("last_error"),
+    /** For what goes once a day. */
+    day: day("day"),
+    createdAt: createdAt(),
+    sentAt: ts("sent_at"),
+  },
+  (t) => [
+    index("email_outbox_waiting").on(t.nextAt).where(sql`${t.status} in ('waiting', 'sending')`),
+    uniqueIndex("email_outbox_daily").on(t.userId, t.kind, t.day).where(sql`${t.day} IS NOT NULL`),
+  ],
+);
 
 // ---------- Google Calendar sync ----------
 

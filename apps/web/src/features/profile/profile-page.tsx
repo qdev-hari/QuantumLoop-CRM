@@ -15,6 +15,7 @@ import { useMe } from "@/lib/auth";
 import { DIRECTORY_KEY, presenceLabel } from "@/lib/people";
 import { useOptimistic } from "@/lib/query";
 import { formatDateTime, formatDay } from "@/lib/utils";
+import { MyEmails } from "../email/my-emails";
 import { CalendarPanel } from "./calendar-panel";
 import { PasswordForm } from "./password-form";
 
@@ -245,6 +246,7 @@ export function ProfilePage({ id }: { id: number }) {
           </div>
         </Panel>
       )}
+      {mine && <MyEmails />}
       {mine && <CalendarPanel />}
       {mine && <Sessions />}
       {editing && <EditDialog profile={p} onClose={() => setEditing(false)} invalidate={keys} />}

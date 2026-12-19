@@ -145,6 +145,12 @@ cases as it does for leads.
   That work runs after the request's code has returned, so it cannot use `db` or `currentTenant()`.
 - Development only: `DEV_ADMIN_CODE` is a super admin code that always works. `env.ts` refuses it in production.
 
+## Email
+
+Read `docs/EMAIL.md`. In short: send through `notify()`, and list the notification's `kind` in `EMAIL_EVENTS`
+(`packages/shared/src/email.ts`) to make it an email too. Never send one directly, and never put a borrower's
+details in its values (`modules/email/queue.ts`).
+
 ## Dashboards and reports
 
 - **Widgets** are listed in `packages/shared/src/dashboard.ts` with the module, permission and level each
