@@ -905,6 +905,17 @@ describe("the company's own setup", () => {
     await as("Vani").json("PATCH", `/api/cases/${id}`, { address: "Moved away" });
     expect((await detail(id)).case.pin).toBeNull();
   });
+
+  test("visits go to the case's address, and those still to be made follow it", async () => {
+    const id = await newCase();
+    const made = await newVisit(id, { address: "Somewhere typed by hand" });
+    const planned = await newVisit(id, { assigneeId: p.Kiran!.id });
+    const where = async (v: number) => (await as("Vani").json("GET", `/api/cases/visits/${v}`)).visit.address;
+    expect(await where(made)).toBe("12-3, Benz Circle");
+    await start(made);
+    await as("Vani").json("PATCH", `/api/cases/${id}`, { address: "4-5, Moghalrajpuram" });
+    expect([await where(made), await where(planned)]).toEqual(["12-3, Benz Circle", "4-5, Moghalrajpuram"]);
+  });
 });
 
 describe("general tasks", () => {

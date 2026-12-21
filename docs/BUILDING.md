@@ -93,6 +93,7 @@ cases as it does for leads.
   borrower and, if set, the notice rule.
 - **Anyone working on a case may add a visit of their own** (`scheduleVisit`); sending someone else needs
   `cases.manage`. The case's manager is told.
+- **A visit goes to the case's address**; nobody types one. Editing it moves the visits still to be made.
 - **Visit photos** come from the camera only, while the visit is under way, by the person making it. Once
   submitted they cannot be added to or removed. A visit rule can ask for one; without it a reason is given.
 - **The outcome decides what a visit's form asks** (`outcomeAsks` in `shared/records.ts`, by the option's key,

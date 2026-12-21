@@ -103,7 +103,10 @@ export const NAV: NavSection[] = [
     label: "Recovery",
     glyph: "pin",
     railBadge: "cases",
-    items: [{ to: "/cases", label: "Cases", glyph: "list", badge: "cases", module: "cases" }],
+    items: [
+      { to: "/cases", label: "Cases", glyph: "list", badge: "cases", module: "cases" },
+      { to: "/cases/lenders", label: "Lenders", glyph: "companies", module: "cases", managerOnly: true },
+    ],
   },
   {
     key: "billing",
@@ -155,7 +158,7 @@ export function navFor(
     (!i.module || viewer.modules.includes(i.module));
   // Records go by the names the company gave them.
   const named = (i: NavItem) => {
-    const own = i.module && names?.[i.module];
+    const own = i.module && i.to !== "/cases/lenders" && names?.[i.module];
     if (!own) return i;
     return { ...i, label: i.module === "leads" ? i.label.replace("Leads", own.Many) : own.Many };
   };
@@ -166,6 +169,7 @@ export function isActive(item: NavItem, pathname: string) {
   if (item.exact) return pathname === item.to;
   if (item.to === "/leads")
     return pathname === "/leads" || (pathname.startsWith("/leads/") && pathname !== "/leads/kanban");
+  if (item.to === "/cases" && pathname === "/cases/lenders") return false;
   const prefixes = item.match ?? [item.to];
   return prefixes.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }

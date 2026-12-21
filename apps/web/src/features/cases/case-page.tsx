@@ -91,7 +91,6 @@ export function CasePage() {
         {
           id: c.id,
           number: c.number,
-          address: String(data.values.address ?? ""),
           assigneeId: c.assigneeId,
           priority: (data.values.priority as string | null) ?? null,
         },

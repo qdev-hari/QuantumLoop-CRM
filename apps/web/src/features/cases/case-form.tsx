@@ -100,9 +100,7 @@ export function CaseForm({
         action={
           me.role === "manager" && (
             <Button asChild>
-              <Link to="/customize" search={{ tab: "visits", record: "case" }}>
-                Add lenders
-              </Link>
+              <Link to="/cases/lenders">Add lenders</Link>
             </Button>
           )
         }

@@ -121,7 +121,7 @@ const when = (v: Pick<VisitRow, "day" | "timeFrom" | "timeTo">) =>
 export async function scheduleVisit(
   me: CurrentUser,
   caseId: number,
-  input: Plan & { assigneeId: number; priority: string | null; address: string; instructions: string },
+  input: Plan & { assigneeId: number; priority: string | null; instructions: string },
 ) {
   return transaction(async (tx) => {
     const config = await caseConfig(tx);
@@ -152,8 +152,9 @@ export async function scheduleVisit(
     await assertNotOnLeave(tx, person, input.day);
     const windowReason = checkPlan(input, await visitRules(tx));
     const [borrower] = await tx.select().from(borrowers).where(eq(borrowers.id, row.borrowerId));
-    const address = clean(input.address) || borrower!.address || "";
-    if (!address) throw badRequest("Enter the address to visit.", { address: "Enter the address to visit." });
+    // Always the case's address. Correcting it there corrects the visits still to be made (service.ts).
+    const address = borrower!.address?.trim();
+    if (!address) throw badRequest("This case has no address yet. Add it to the case first.");
     if (borrower!.noVisitUntil && input.day <= borrower!.noVisitUntil)
       throw badRequest(`No visits until ${longDate(borrower!.noVisitUntil)}: ${borrower!.noVisitReason}.`);
     const [visit] = await tx

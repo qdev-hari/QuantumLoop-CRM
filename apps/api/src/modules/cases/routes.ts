@@ -869,7 +869,6 @@ export const casesRoutes = router()
           .max(120)
           .nullish()
           .transform((s) => s || null),
-        address: text(),
         instructions: text(2000),
       }),
     ),

@@ -300,6 +300,17 @@ export async function updateCase(me: CurrentUser, id: number, input: CaseInput) 
       .update(borrowers)
       .set({ ...theirs, name, ...(moved ? { lat: null, lng: null, pinnedBy: null, pinnedAt: null } : {}) })
       .where(eq(borrowers.id, borrower!.id));
+    // Visits still to be made go to the new address. One made or under way keeps where it was.
+    if (moved && typeof theirs.address === "string" && theirs.address)
+      await tx
+        .update(caseVisits)
+        .set({ address: theirs.address })
+        .where(
+          and(
+            eq(caseVisits.status, "scheduled"),
+            sql`${caseVisits.caseId} IN (SELECT c.id FROM ${cases} c WHERE c.borrower_id = ${borrower!.id})`,
+          ),
+        );
     await tx
       .update(cases)
       .set({ ...own, custom, lenderId, branchId, noticeOn, updatedAt: new Date() })
