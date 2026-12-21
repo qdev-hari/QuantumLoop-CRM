@@ -1,7 +1,7 @@
 // Board: one column per status, drag a card to change its status (templates/tasks_board.html).
 // On phones one column is shown at a time, chosen with a status switch.
 
-import { firstStage, isFinished, movesFrom, stageLabel } from "@crm/shared/records";
+import { closedAs, firstStage, isFinished, movesFrom, stageLabel } from "@crm/shared/records";
 import {
   DndContext,
   type DragEndEvent,
@@ -45,10 +45,14 @@ export function BoardView() {
   const [dragging, setDragging] = useState<Nested | null>(null);
   const config = useSetup("task");
   const first = firstStage(config);
-  // Given up and cancelled ones only take a column while there are any.
+  // Given up and cancelled ones only take a column while there are any. While finished tasks are hidden,
+  // their column comes up during a drag, to drop a task on.
   const statuses = config.stages
     .filter(
-      (s) => s.kind === "open" || (showClosed && (s.kind === "won" || top.some((t) => t.status === s.key))),
+      (s) =>
+        s.kind === "open" ||
+        (s.kind === "won" && (showClosed || !!dragging)) ||
+        (showClosed && top.some((t) => t.status === s.key)),
     )
     .map((s) => s.key);
   const [phoneColumn, setPhoneColumn] = useState<string>(first);
@@ -101,6 +105,7 @@ export function BoardView() {
                 key={col.status}
                 status={col.status}
                 tasks={col.tasks}
+                uncounted={!showClosed && !!closedAs(config, col.status)}
                 hiddenOnPhone={col.status !== (statuses.includes(phoneColumn) ? phoneColumn : first)}
                 projectFilter={filters.project ?? null}
                 onAdd={() => newTask({ status: col.status })}
@@ -120,6 +125,7 @@ export function BoardView() {
 function Column({
   status,
   tasks,
+  uncounted,
   hiddenOnPhone,
   projectFilter,
   onAdd,
@@ -127,6 +133,8 @@ function Column({
 }: {
   status: string;
   tasks: Nested[];
+  /** Its tasks are hidden, so it has no number to give. */
+  uncounted: boolean;
   hiddenOnPhone: boolean;
   projectFilter: number | null;
   onAdd: () => void;
@@ -136,7 +144,7 @@ function Column({
   return (
     <section
       ref={setNodeRef}
-      aria-label={`${status}, ${tasks.length} tasks`}
+      aria-label={uncounted ? status : `${status}, ${tasks.length} tasks`}
       className={cn(
         "flex w-full min-w-0 shrink-0 flex-col rounded-panel border border-line bg-panel-tint/60 transition-colors duration-150 sm:w-72 sm:snap-start 2xl:w-80",
         hiddenOnPhone && "hidden sm:flex",
@@ -145,7 +153,7 @@ function Column({
     >
       <header className="flex h-11 items-center gap-2 px-3">
         <StatusBadge status={status} />
-        <span className="tabular text-[12.5px] font-bold text-faint">{tasks.length}</span>
+        {!uncounted && <span className="tabular text-[12.5px] font-bold text-faint">{tasks.length}</span>}
         <button
           type="button"
           onClick={onAdd}

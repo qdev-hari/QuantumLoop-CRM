@@ -86,7 +86,11 @@ export function ListView() {
         <span>{findField(config, "dueDate")?.label}</span>
         <span>{isShown(config, "priority") && findField(config, "priority")?.label}</span>
       </div>
-      {term && !shown && <EmptyState title="No tasks match your search." />}
+      {term && !shown && (
+        <EmptyState title={showClosed ? "No tasks match your search." : "No open tasks match your search."}>
+          {!showClosed && "Turn on Show finished to search those too."}
+        </EmptyState>
+      )}
       <LayoutGroup>
         {groups.map((g) => {
           const isFolded = folded.has(g.status);
