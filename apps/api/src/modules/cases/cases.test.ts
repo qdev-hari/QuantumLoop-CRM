@@ -15,6 +15,7 @@ import {
   notifications,
   recordFiles,
 } from "../../db/schema";
+import { storage } from "../../lib/storage";
 import { client, makeUser, resetDb, type TestUser } from "../../test/helpers";
 import { clearUnusedFiles } from "../files/service";
 import { sendCaseReminders } from "./jobs";
@@ -450,6 +451,108 @@ describe("at the door", () => {
         (e) => String(e.cause ?? e),
       ),
     ).toContain("cannot be changed");
+  });
+
+  test("an outcome about money says how much, and whether it was all of it", async () => {
+    const id = await newCase({ assigneeId: p.Farah!.id });
+    const visit = await newVisit(id);
+    await start(visit);
+    const paid = (over: object = {}) => ({
+      outcome: "Payment Reported",
+      paid: { amount: 20_000, extent: "partial", day: today, reference: "UTR 412345678901", ...over },
+    });
+    const fields = async (body: Record<string, unknown>) => {
+      const res = await submit(visit, body);
+      return [res.status, Object.keys((await res.json()).error?.fields ?? {})];
+    };
+    expect(await fields({ outcome: "Payment Reported" })).toEqual([400, ["paidAmount"]]);
+    expect(await fields({ outcome: "Payment Commitment Recorded" })).toEqual([400, ["promiseAmount"]]);
+    expect(await fields(paid({ amount: 0 }))).toEqual([400, ["paidAmount"]]);
+    // All of the 50,000 due is not a part of it.
+    expect(await fields(paid({ amount: 50_000 }))).toEqual([400, ["paidAmount"]]);
+    expect(await fields(paid({ extent: "some" }))).toEqual([400, ["paid.extent"]]);
+    expect(await status(submit(visit, paid()))).toBe(200);
+    const d = await detail(id);
+    expect(d.payments[0]).toMatchObject({
+      kind: "reported",
+      amount: 20_000,
+      extent: "partial",
+      visitId: visit,
+    });
+    expect(d.events.map((e: { detail: string }) => e.detail)).toContainEqual(
+      expect.stringContaining("₹20,000 on"),
+    );
+    // On the case itself, the same question.
+    await as("Vani").json("POST", `/api/cases/${id}/payments`, {
+      kind: "reported",
+      amount: 30_000,
+      extent: "full",
+      day: today,
+    });
+    expect((await detail(id)).payments[0]).toMatchObject({ amount: 30_000, extent: "full" });
+  });
+
+  test("the visit shows what was promised, paid and said before", async () => {
+    const id = await newCase({ assigneeId: p.Farah!.id });
+    const first = await newVisit(id);
+    await start(first);
+    await submit(first, {
+      outcome: "Payment Commitment Recorded",
+      remark: "Will pay after the harvest.",
+      promise: { amount: 8000, day: addDays(today, 5) },
+    });
+    const second = await newVisit(id, { assigneeId: p.Kiran!.id });
+    const seen = await as("Kiran").json("GET", `/api/cases/visits/${second}`);
+    expect(seen.case).toMatchObject({ number: "C-000001", amountDue: 50_000 });
+    expect(seen.payments).toMatchObject([{ kind: "promise", amount: 8000, status: "open" }]);
+    expect(seen.past[0]).toMatchObject({
+      outcome: "Payment Commitment Recorded",
+      remark: "Will pay after the harvest.",
+      assigneeName: "Farah",
+    });
+    // Once their visit is over and the case isn't theirs, it is no longer theirs to see.
+    await start(second, HOME, "", "Kiran");
+    await submit(second, { clientId: "c2" }, "Kiran");
+    const after = await as("Kiran").json("GET", `/api/cases/visits/${second}`);
+    expect([after.payments, after.borrower.phone, after.can.photo]).toEqual([[], null, false]);
+  });
+
+  test("a photo of the borrower, for the people working on the case", async () => {
+    const id = await newCase({ assigneeId: p.Farah!.id });
+    const path = `/api/cases/${id}/borrower-photo`;
+    const send = (who: string, bytes = [0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]) => {
+      const form = new FormData();
+      form.set("photo", new File([new Uint8Array(bytes)], "x.jpg"));
+      return as(who).post(path, form);
+    };
+    expect(await status(as("Farah").get(path))).toBe(404);
+    expect(await status(send("Farah", [1, 2, 3, 4, 5]))).toBe(400); // not a picture
+    expect(await status(send("Kiran"))).toBe(404);
+    expect(await status(send("Audra"))).toBe(400); // sees the case, does not work on it
+    expect(await status(send("Farah"))).toBe(200);
+    const [b] = await db.select().from(borrowers);
+    expect(storage.exists(`borrowers/${b!.photo}`)).toBe(true);
+    const got = await as("Vani").get(path);
+    expect([got.status, got.headers.get("cache-control")]).toEqual([200, "private, no-store"]);
+    expect(await status(as("Kiran").get(path))).toBe(404);
+    const visit = await newVisit(id, { assigneeId: p.Kiran!.id });
+    const seen = await as("Kiran").json("GET", `/api/cases/visits/${visit}`);
+    expect([seen.borrower.photo, seen.can.photo]).toEqual([b!.photo, true]);
+    expect(await status(as("Kiran").get(path))).toBe(200); // while they have a visit there
+    // A new one takes the place of the old, and neither stays behind.
+    // Files go just after the change is saved.
+    const gone = async (file: string) => {
+      for (let i = 0; i < 40 && storage.exists(`borrowers/${file}`); i += 1) await Bun.sleep(25);
+      expect(storage.exists(`borrowers/${file}`)).toBe(false);
+    };
+    expect(await status(send("Vani"))).toBe(200);
+    await gone(b!.photo!);
+    const next = (await db.select().from(borrowers))[0]!.photo!;
+    expect(await status(as("Vani").delete(path))).toBe(200);
+    await gone(next);
+    expect((await detail(id)).case.photo).toBeNull();
+    const events = (await detail(id)).events.map((e: { event: string }) => e.event);
+    for (const e of ["Added", "Changed", "Removed"]) expect(events).toContain(`Borrower Photo ${e}`);
   });
 
   test("distance", () => {

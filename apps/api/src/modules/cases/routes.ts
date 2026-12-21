@@ -24,7 +24,7 @@ import {
 } from "../../db/schema";
 import { changesIn, logActivity } from "../../lib/audit";
 import { router } from "../../lib/context";
-import { AppError, badRequest, conflict, forbidden, found } from "../../lib/errors";
+import { AppError, badRequest, conflict, forbidden, found, notFound } from "../../lib/errors";
 import { attachment } from "../../lib/pdf";
 import { countInt, outer } from "../../lib/sqlx";
 import { storage } from "../../lib/storage";
@@ -42,6 +42,7 @@ import { assignable, caseFor, mayOnCase, mayWork, visibleCase, visibleCases, wor
 import {
   assertOpen,
   assignCase,
+  borrowerPhotoKey,
   capabilities,
   changed,
   createCase,
@@ -49,6 +50,7 @@ import {
   moveCase,
   pauseVisits,
   record,
+  setBorrowerPhoto,
   setPin,
   updateCase,
   visitRules,
@@ -84,6 +86,8 @@ const time = z
   .max(5)
   .nullish()
   .transform((s) => s || null);
+
+const extent = z.enum(["full", "partial"]).nullish();
 
 const caseBody = z
   .object({
@@ -307,14 +311,33 @@ export const casesRoutes = router()
         outcome: caseVisits.outcome,
         failReason: caseVisits.failReason,
         remark: caseVisits.remark,
+        assigneeName: assignee.name,
       })
       .from(caseVisits)
+      .leftJoin(assignee, eq(assignee.id, caseVisits.assigneeId))
       .where(and(eq(caseVisits.caseId, row.id), sql`${caseVisits.status} IN ('completed', 'unsuccessful')`))
       .orderBy(desc(caseVisits.endedAt))
       .limit(5);
     // After a visit is over, whoever made it keeps the visit but not the borrower's contact details,
     // unless the case is still theirs.
     const contact = live || manage || row.assigneeId === me.id;
+    // What was promised and paid before, to have at hand during the visit.
+    const payments = contact
+      ? await db
+          .select({
+            id: casePayments.id,
+            kind: casePayments.kind,
+            status: casePayments.status,
+            amount: casePayments.amount,
+            extent: casePayments.extent,
+            day: casePayments.day,
+          })
+          .from(casePayments)
+          .where(eq(casePayments.caseId, row.id))
+          .orderBy(desc(casePayments.id))
+          .limit(20)
+      : [];
+    const works = await mayWork(db, me, row.id);
     const photos = await db
       .select({ id: caseVisitPhotos.id, createdAt: caseVisitPhotos.createdAt })
       .from(caseVisitPhotos)
@@ -329,6 +352,7 @@ export const casesRoutes = router()
       },
       case: {
         id: row.id,
+        number: caseNumber(row.id),
         stage: row.stage,
         reference: row.reference,
         amountDue: row.amountDue,
@@ -349,7 +373,9 @@ export const casesRoutes = router()
         pin: contact && borrower!.lat !== null ? { lat: borrower!.lat, lng: borrower!.lng! } : null,
         noVisitUntil: borrower!.noVisitUntil,
         noVisitReason: borrower!.noVisitReason,
+        photo: contact ? borrower!.photo : null,
       },
+      payments,
       past: past.filter((p) => p.id !== visit.id),
       photos,
       rules,
@@ -359,6 +385,7 @@ export const casesRoutes = router()
         change: manage && visit.status === "scheduled",
         correct: close && !live && visit.status !== "cancelled" && (!mine || me.role === "manager"),
         openCase: contact || me.role === "manager",
+        photo: works && !closedStages(config).includes(row.stage),
       },
     });
   })
@@ -394,7 +421,14 @@ export const casesRoutes = router()
           .nullable()
           .default(null),
         paid: z
-          .object({ amount: z.number(), day, channel: text(100), reference: text(100), note: text(1000) })
+          .object({
+            amount: z.number(),
+            extent,
+            day,
+            channel: text(100),
+            reference: text(100),
+            note: text(1000),
+          })
           .nullable()
           .default(null),
       }),
@@ -733,6 +767,7 @@ export const casesRoutes = router()
         noticeOn: row.noticeOn,
         noVisitUntil: borrower!.noVisitUntil,
         noVisitReason: borrower!.noVisitReason,
+        photo: borrower!.photo,
         pin: borrower!.lat !== null ? { lat: borrower!.lat, lng: borrower!.lng! } : null,
         closedAt: row.closedAt,
         closeReason: row.closeReason,
@@ -759,6 +794,40 @@ export const casesRoutes = router()
         createdAt: f.createdAt,
       })),
       can,
+    });
+  })
+  .post(
+    "/:id/borrower-photo",
+    v("param", idParam),
+    bodyLimit({
+      maxSize: PHOTO_MAX_BYTES + 64 * 1024,
+      onError: () => {
+        throw new AppError(413, "That photo is too large.");
+      },
+    }),
+    async (c) => {
+      const photo = (await c.req.formData()).get("photo");
+      if (!(photo instanceof File) || !photo.size) throw badRequest("Choose a photo.");
+      const bytes = new Uint8Array(await photo.arrayBuffer());
+      return c.json(await setBorrowerPhoto(c.get("user"), c.req.valid("param").id, bytes));
+    },
+  )
+  .delete("/:id/borrower-photo", v("param", idParam), async (c) =>
+    c.json(await setBorrowerPhoto(c.get("user"), c.req.valid("param").id, null)),
+  )
+  .get("/:id/borrower-photo", v("param", idParam), async (c) => {
+    const row = await visibleCase(db, c.get("user"), c.req.valid("param").id);
+    const [b] = await db
+      .select({ photo: borrowers.photo, mime: borrowers.photoMime })
+      .from(borrowers)
+      .where(eq(borrowers.id, row.borrowerId));
+    if (!b?.photo || !storage.exists(borrowerPhotoKey(b.photo))) throw notFound("There is no photo.");
+    return new Response(storage.file(borrowerPhotoKey(b.photo)), {
+      headers: {
+        "Content-Type": b.mime ?? "image/jpeg",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
+      },
     });
   })
   .post("/:id/seen", v("param", idParam), async (c) => {
@@ -849,6 +918,7 @@ export const casesRoutes = router()
       z.object({
         kind: z.enum(["promise", "reported"]),
         amount: z.number(),
+        extent,
         day,
         channel: text(100),
         reference: text(100),

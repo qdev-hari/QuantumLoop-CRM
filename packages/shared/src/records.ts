@@ -799,6 +799,24 @@ export const firstStage = (c: RecordConfig) => c.stages[0]!.key;
 export const optionLabel = (list: Option[], key: string | null | undefined) =>
   list.find((o) => o.key === key)?.label ?? key ?? "";
 
+/**
+ * What a visit's outcome is about, so its form asks for that and nothing else. By key, which stays when a
+ * company renames an outcome; one of its own adding asks nothing in particular.
+ */
+export type OutcomeAsk = "paid" | "promise" | "followUp";
+const OUTCOME_ASKS: Record<string, OutcomeAsk> = {
+  "Payment Reported": "paid",
+  "Payment Commitment Recorded": "promise",
+  "Borrower Requested Callback": "followUp",
+  "Meeting Rescheduled": "followUp",
+};
+export const outcomeAsks = (key: string | null | undefined): OutcomeAsk | null =>
+  (key && Object.hasOwn(OUTCOME_ASKS, key) && OUTCOME_ASKS[key]) || null;
+
+/** How much of what is due a reported payment was. Older ones don't say. */
+export const PAID_EXTENTS = { full: "Full payment", partial: "Partial payment" } as const;
+export type PaidExtent = keyof typeof PAID_EXTENTS;
+
 /** The options to offer: those in use, plus the one the record already has. */
 export const offered = (list: Option[], current: string | null | undefined) => {
   const out = list.filter((o) => !o.off || o.key === current).map((o) => ({ value: o.key, label: o.label }));

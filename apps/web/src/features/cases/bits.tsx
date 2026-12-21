@@ -36,6 +36,18 @@ export function PlaceBadge({ check, metres }: { check: string | null; metres: nu
   );
 }
 
+const PAY_STATUS: Record<string, [label: string, tone: Tone]> = {
+  open: ["Waiting", "blue"],
+  kept: ["Kept", "success"],
+  broken: ["Broken", "danger"],
+  unverified: ["Not verified", "warning"],
+  verified: ["Verified", "success"],
+  rejected: ["Could not verify", "danger"],
+};
+/** Where a promise or a reported payment stands. */
+export const payStatus = (status: string): [label: string, tone: Tone] =>
+  PAY_STATUS[status] ?? [status, "neutral"];
+
 export const shortDay = (day: string) =>
   day === todayIst()
     ? "Today"

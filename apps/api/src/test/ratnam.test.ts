@@ -248,7 +248,8 @@ test("UAT-07 to 09: a visit is made, needs its answers, and only notes money", a
   expect((await submit({ status: "completed", outcome: "Borrower Contacted" })).status).toBe(400);
   const card = { amount: 500, day: today, reference: "4111 1111 1111 1111" };
   const done = { status: "completed", outcome: "Payment Commitment Recorded", remark: "Will pay on Friday." };
-  expect((await submit({ ...done, paid: card })).status).toBe(400); // UAT-09: never a card number
+  const promise = { amount: 5000, day: tomorrow };
+  expect((await submit({ ...done, promise, paid: card })).status).toBe(400); // UAT-09: never a card number
   const res = await submit({
     ...done,
     promise: { amount: 5000, day: tomorrow },

@@ -1,7 +1,16 @@
 // One case: its details, visits, payments, follow-ups, files and history. Buttons come from the server's
 // `can`, and the server checks each action again.
 
-import { findStage, isClosed, isFinished, movesFrom, offered, optionLabel } from "@crm/shared/records";
+import {
+  findStage,
+  isClosed,
+  isFinished,
+  movesFrom,
+  offered,
+  optionLabel,
+  PAID_EXTENTS,
+  type PaidExtent,
+} from "@crm/shared/records";
 import { addDays, todayIst } from "@crm/shared/time";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
@@ -23,7 +32,7 @@ import { type Ask, AskDialog } from "@/components/ui/ask";
 import { Button } from "@/components/ui/button";
 import { confirmAction } from "@/components/ui/confirm";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { Badge, Facts, Panel, PanelHeader, StageBadge, type Tone } from "@/components/ui/display";
+import { Badge, Facts, Panel, PanelHeader, StageBadge } from "@/components/ui/display";
 import { Input, Select } from "@/components/ui/field";
 import { FileButton, RecordDetails } from "@/features/customize/record-fields";
 import { byDueAndPriority, DueLabel, TaskLink, StatusBadge as TaskStatusBadge } from "@/features/tasks/bits";
@@ -43,12 +52,14 @@ import {
   mapsLink,
   moveFollowUpAsk,
   PlaceBadge,
+  payStatus,
   scheduleAsk,
   shortDay,
   usePriorities,
   VisitStatus,
   whenText,
 } from "./bits";
+import { BorrowerPhoto } from "./borrower-photo";
 import { CaseForm } from "./case-form";
 import { type CaseDetail, caseOptionsQuery, caseQuery } from "./queries";
 
@@ -507,15 +518,6 @@ function Tasks({ detail: { case: c, tasks, can } }: Pick<Part, "detail">) {
   );
 }
 
-const PAY_STATUS: Record<string, [string, Tone]> = {
-  open: ["Waiting", "blue"],
-  kept: ["Kept", "success"],
-  broken: ["Broken", "danger"],
-  unverified: ["Not verified", "warning"],
-  verified: ["Verified", "success"],
-  rejected: ["Could not verify", "danger"],
-};
-
 function Payments({ detail: { case: c, payments, can }, ask }: Part) {
   const add = (kind: "promise" | "reported") => {
     const promise = kind === "promise";
@@ -524,8 +526,20 @@ function Payments({ detail: { case: c, payments, can }, ask }: Part) {
       submit: "Record",
       invalidate: ["cases"],
       note: <MoneyReminder />,
-      errorKeys: { promiseDay: "day", paidDay: "day" },
+      errorKeys: { promiseDay: "day", paidDay: "day", promiseAmount: "amount", paidAmount: "amount" },
       fields: [
+        ...(promise
+          ? []
+          : [
+              {
+                key: "extent",
+                label: "Full or partial",
+                type: "select" as const,
+                required: true,
+                empty: "Choose",
+                options: Object.entries(PAID_EXTENTS).map(([value, label]) => ({ value, label })),
+              },
+            ]),
         { key: "amount", label: "Amount (₹)", type: "money", required: true },
         {
           key: "day",
@@ -550,6 +564,7 @@ function Payments({ detail: { case: c, payments, can }, ask }: Part) {
             json: {
               kind,
               amount: Number(v.amount!.replace(/[₹,\s]/g, "")) || 0,
+              extent: (v.extent as PaidExtent) || null,
               day: v.day!,
               channel: v.channel ?? "",
               reference: v.reference ?? "",
@@ -600,7 +615,7 @@ function Payments({ detail: { case: c, payments, can }, ask }: Part) {
       {!payments.length && <Empty>None recorded.</Empty>}
       <ul className="divide-y divide-line">
         {payments.map((p) => {
-          const [label, tone] = PAY_STATUS[p.status] ?? [p.status, "neutral" as Tone];
+          const [label, tone] = payStatus(p.status);
           const promise = p.kind === "promise";
           return (
             <li key={p.id} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5">
@@ -609,7 +624,13 @@ function Payments({ detail: { case: c, payments, can }, ask }: Part) {
                   {formatMoney(p.amount)} {promise ? "promised by" : "reported paid on"} {shortDay(p.day)}
                 </p>
                 <p className="break-words text-[12.5px] text-soft">
-                  {[p.channel, p.reference, p.note, p.byName && `noted by ${p.byName}`]
+                  {[
+                    p.extent && PAID_EXTENTS[p.extent],
+                    p.channel,
+                    p.reference,
+                    p.note,
+                    p.byName && `noted by ${p.byName}`,
+                  ]
                     .filter(Boolean)
                     .join(" · ")}
                 </p>
@@ -728,8 +749,9 @@ function BorrowerPanel({ detail: { case: c, values, can }, ask }: Part) {
   const address = String(values.address ?? "");
   return (
     <Panel>
-      <PanelHeader title="Borrower's place" />
+      <PanelHeader title="Borrower" />
       <div className="grid gap-3 p-4 text-[14px]">
+        <BorrowerPhoto caseId={c.id} name={c.borrowerName} photo={c.photo} canChange={can.work} />
         <p className="break-words">{address || <span className="text-faint">No address</span>}</p>
         <p className="text-[12.5px] text-soft">
           {c.pin

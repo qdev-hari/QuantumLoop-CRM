@@ -148,6 +148,13 @@
       "when": 1797682513336,
       "tag": "0020_email_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797839538327,
+      "tag": "0021_borrower_photo_paid_extent",
+      "breakpoints": true
     }
   ]
 }

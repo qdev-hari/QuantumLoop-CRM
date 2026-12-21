@@ -8,6 +8,9 @@ import {
   metresLabel,
   offered,
   optionLabel,
+  outcomeAsks,
+  PAID_EXTENTS,
+  type PaidExtent,
   PLACE_CHECKS,
   type PlaceCheck,
   type VisitRules,
@@ -395,7 +398,16 @@ export type Result = {
   pinHere: boolean;
   followUp: { day: string; reason: string } | null;
   promise: { amount: number; day: string; note: string } | null;
-  paid: { amount: number; day: string; channel: string; reference: string; note: string } | null;
+  paid: Paid | null;
+};
+type Paid = {
+  amount: number;
+  /** Null from a phone that still has the screens from before this was asked. */
+  extent?: PaidExtent | null;
+  day: string;
+  channel: string;
+  reference: string;
+  note: string;
 };
 
 export async function submitVisit(me: CurrentUser, id: number, r: Result) {
@@ -419,6 +431,17 @@ export async function submitVisit(me: CurrentUser, id: number, r: Result) {
       throw badRequest("Choose why it failed.", { failReason: "Choose why it failed." });
     if (!done && r.failReason === "Other" && !remark)
       throw badRequest("Write what happened.", { remark: "Write what happened." });
+
+    // An outcome about money says how much, or the office has nothing to check.
+    const asks = done ? outcomeAsks(r.outcome) : null;
+    if (asks === "paid" && !r.paid) {
+      const message = "Enter how much they paid.";
+      throw badRequest(message, { paidAmount: message });
+    }
+    if (asks === "promise" && !r.promise) {
+      const message = "Enter how much they promised, and by when.";
+      throw badRequest(message, { promiseAmount: message });
+    }
 
     const rules = await visitRules(tx);
     const [photos] = await tx
@@ -632,10 +655,10 @@ export async function correctVisit(
 // ---------- promises, payments and follow-ups ----------
 
 const rupees = (n: number) => `₹${n.toLocaleString("en-IN")}`;
-function amountOf(n: number) {
+function amountOf(n: number, field: string) {
   const amount = Math.round(n * 100) / 100;
   if (!Number.isFinite(amount) || amount <= 0 || amount >= 1e12)
-    throw badRequest("Enter the amount.", { amount: "Enter the amount." });
+    throw badRequest("Enter the amount.", { [field]: "Enter the amount." });
   return amount;
 }
 
@@ -648,7 +671,7 @@ export async function addPromise(
   remind: boolean,
   today = todayIst(clock.now()),
 ) {
-  const amount = amountOf(p.amount);
+  const amount = amountOf(p.amount, "promiseAmount");
   if (!isIsoDate(p.day) || p.day < today)
     throw badRequest("Enter the day they promised to pay by, from today on.", {
       promiseDay: "Enter a day from today on.",
@@ -679,10 +702,14 @@ export async function addPaid(
   me: CurrentUser,
   row: CaseRow,
   visitId: number | null,
-  p: { amount: number; day: string; channel: string; reference: string; note: string },
+  p: Paid,
   today = todayIst(clock.now()),
 ) {
-  const amount = amountOf(p.amount);
+  const amount = amountOf(p.amount, "paidAmount");
+  if (p.extent === "partial" && row.amountDue && amount >= row.amountDue) {
+    const message = `That is all of the ${rupees(row.amountDue)} due. Choose Full payment, or check the amount.`;
+    throw badRequest(message, { paidAmount: message });
+  }
   if (!isIsoDate(p.day) || p.day > today)
     throw badRequest("Enter the day they say they paid, up to today.", {
       paidDay: "Enter a day up to today.",
@@ -697,13 +724,21 @@ export async function addPaid(
     kind: "reported",
     status: "unverified",
     amount,
+    extent: p.extent ?? null,
     day: p.day,
     channel: clean(p.channel, 100) || null,
     reference: clean(p.reference, 100) || null,
     note: clean(p.note, 1000) || null,
     createdBy: me.id,
   });
-  await record(tx, me, row.id, "Payment Reported", `${rupees(amount)} on ${longDate(p.day)}, not verified`);
+  const extent = p.extent ? `, ${PAID_EXTENTS[p.extent].toLowerCase()}` : "";
+  await record(
+    tx,
+    me,
+    row.id,
+    "Payment Reported",
+    `${rupees(amount)} on ${longDate(p.day)}${extent}, not verified`,
+  );
 }
 
 /** A manager checks what was reported; the person who reported it never verifies it themself. */

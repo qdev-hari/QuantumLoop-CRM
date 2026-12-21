@@ -6,7 +6,7 @@ import type { Appearance } from "@crm/shared/appearance";
 import type { LayoutItem } from "@crm/shared/dashboard";
 import type { EmailDesign, EmailTemplate, EmailValues, SmtpSecurity } from "@crm/shared/email";
 import { ROLES, VISIT_STATUSES } from "@crm/shared/enums";
-import type { ClosedAs, CustomValues, RecordConfig, VisitRules } from "@crm/shared/records";
+import type { ClosedAs, CustomValues, PaidExtent, RecordConfig, VisitRules } from "@crm/shared/records";
 import { type SQL, sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -1320,6 +1320,9 @@ export const borrowers = pgTable(
     // Not to be visited until then: a bereavement, a wedding, an emergency.
     noVisitUntil: day("no_visit_until"),
     noVisitReason: text("no_visit_reason"),
+    // To recognise them at a visit. A file in the company's borrowers folder.
+    photo: text("photo"),
+    photoMime: text("photo_mime"),
     createdAt: createdAt(),
   },
   (t) => [index("borrowers_name_lower").on(sql`lower(${t.name})`)],
@@ -1457,6 +1460,8 @@ export const casePayments = pgTable(
     visitId: integer("visit_id").references(() => caseVisits.id, { onDelete: "set null" }),
     kind: text("kind").notNull(), // promise | reported
     amount: money("amount").notNull(),
+    // reported: full | partial, or null when nobody said.
+    extent: text("extent").$type<PaidExtent>(),
     day: day("day").notNull(),
     channel: text("channel"),
     reference: text("reference"),
@@ -1472,6 +1477,7 @@ export const casePayments = pgTable(
   (t) => [
     index("case_payments_case").on(t.caseId),
     check("case_payments_amount_check", sql`${t.amount} > 0`),
+    check("case_payments_extent_check", sql`${t.extent} IN ('full', 'partial')`),
     check(
       "case_payments_status_check",
       sql`(${t.kind} = 'promise' AND ${t.status} IN ('open', 'kept', 'broken')) OR (${t.kind} = 'reported' AND ${t.status} IN ('unverified', 'verified', 'rejected'))`,

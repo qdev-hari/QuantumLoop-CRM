@@ -41,8 +41,10 @@ import {
 import { changesIn, logActivity } from "../../lib/audit";
 import type { CurrentUser } from "../../lib/context";
 import { badRequest, conflict } from "../../lib/errors";
+import { isJpeg, reencodePhoto } from "../../lib/images";
 import { broadcast } from "../../lib/realtime";
 import { sameText } from "../../lib/sqlx";
+import { storage } from "../../lib/storage";
 import { afterCommit, transaction } from "../../lib/tx";
 import { caseConfig, cleanBuiltIn, cleanCustom, taskConfig } from "../customize/service";
 import { tieFiles } from "../files/service";
@@ -53,6 +55,7 @@ import {
   type CaseRow,
   caseFor,
   mayOnCase,
+  mayWork,
   visibleCase,
 } from "./policy";
 
@@ -577,6 +580,47 @@ export async function setPin(
     .set({ lat: pin?.lat ?? null, lng: pin?.lng ?? null, pinnedBy: me.id, pinnedAt: new Date() })
     .where(eq(borrowers.id, row.borrowerId));
   await record(tx, me, row.id, pin ? "Address Place Saved" : "Address Place Removed", how);
+}
+
+export const borrowerPhotoKey = (file: string) => `borrowers/${file}`;
+
+/** A picture to recognise the borrower by, from anyone working on the case. Null takes it away. */
+export async function setBorrowerPhoto(me: CurrentUser, id: number, jpeg: Uint8Array | null) {
+  if (jpeg && !isJpeg(jpeg)) throw badRequest("That picture could not be read. Choose another.");
+  const allowed = async (tx: Tx) => {
+    const row = await visibleCase(tx, me, id, true);
+    if (!(await mayWork(tx, me, id)))
+      throw badRequest("Only people working on this case can change the photo.");
+    if (jpeg) assertOpen(await caseConfig(tx), row);
+    return row;
+  };
+  await transaction(allowed); // before spending time on the picture
+  const photo = jpeg && (await reencodePhoto(jpeg)); // also removes what the phone wrote into the file
+  const file = photo && `${crypto.randomUUID()}${photo.ext}`;
+  if (photo && file) await storage.put(borrowerPhotoKey(file), photo.bytes);
+  try {
+    return await transaction(async (tx) => {
+      const row = await allowed(tx);
+      const [had] = await tx
+        .select({ photo: borrowers.photo })
+        .from(borrowers)
+        .where(eq(borrowers.id, row.borrowerId))
+        .for("update");
+      await tx
+        .update(borrowers)
+        .set({ photo: file, photoMime: photo?.mime ?? null })
+        .where(eq(borrowers.id, row.borrowerId));
+      const old = had?.photo;
+      if (old) afterCommit(() => void storage.delete(borrowerPhotoKey(old)));
+      if (old || file)
+        await record(tx, me, id, `Borrower Photo ${file ? (old ? "Changed" : "Added") : "Removed"}`, "");
+      changed();
+      return { ok: true, message: file ? "Photo saved." : "Photo removed." };
+    });
+  } catch (err) {
+    if (file) await storage.delete(borrowerPhotoKey(file));
+    throw err;
+  }
 }
 
 export async function pauseVisits(me: CurrentUser, id: number, until: string | null, reason: string) {
