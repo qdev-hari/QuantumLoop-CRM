@@ -160,7 +160,7 @@ export function CustomizePage({ tab: askedTab, record }: { tab?: Tab; record?: R
                   { value: "lists", label: RECORD_INFO[type].lists.length ? "Names and lists" : "Names" },
                 ] as const)
               : []),
-            ...(type === "case" ? ([{ value: "visits", label: "Lenders and visits" }] as const) : []),
+            ...(type === "case" ? ([{ value: "visits", label: "Visit rules" }] as const) : []),
             { value: "company", label: "Company" },
           ]}
         />

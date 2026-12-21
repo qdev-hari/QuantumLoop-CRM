@@ -1,6 +1,14 @@
 // A visit on the phone of the person making it: where to go, start on arrival, then what happened. What
 // they type stays on the phone until it has been sent, so a lost connection costs nothing.
-import { MAX_VISIT_PHOTOS, metresLabel, offered, optionLabel } from "@crm/shared/records";
+import {
+  MAX_VISIT_PHOTOS,
+  metresLabel,
+  offered,
+  optionLabel,
+  outcomeAsks,
+  PAID_EXTENTS,
+  type PaidExtent,
+} from "@crm/shared/records";
 import { addDays, todayIst } from "@crm/shared/time";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
@@ -20,7 +28,7 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/app-shell";
 import { type Ask, AskDialog } from "@/components/ui/ask";
 import { Button } from "@/components/ui/button";
-import { Facts, Panel, PanelHeader } from "@/components/ui/display";
+import { Badge, Facts, Panel, PanelHeader } from "@/components/ui/display";
 import { Checkbox, Field, FormGrid, Input, Select, Textarea } from "@/components/ui/field";
 import { Segmented } from "@/components/ui/segmented";
 import { ApiError, api, call, errorMessage } from "@/lib/api";
@@ -28,16 +36,18 @@ import { useMe } from "@/lib/auth";
 import { useLocationFix } from "@/lib/location";
 import { queryClient } from "@/lib/query";
 import { useSetup } from "@/lib/setup";
-import { formatDateTime, formatDay, formatMoney } from "@/lib/utils";
+import { formatDateTime, formatDay, formatMoney, plural } from "@/lib/utils";
 import {
   cancelVisitAsk,
   changeVisitAsk,
   MoneyReminder,
   mapsLink,
   PlaceBadge,
+  payStatus,
   VisitStatus,
   whenText,
 } from "./bits";
+import { BorrowerPhoto } from "./borrower-photo";
 import { caseOptionsQuery, type VisitDetail, visitQuery } from "./queries";
 import { TakePhotos, VisitPhotos } from "./visit-photos";
 
@@ -135,18 +145,7 @@ export function VisitPage() {
               {c.instructions && <p className="whitespace-pre-wrap text-soft">{c.instructions}</p>}
             </div>
           )}
-          <Facts
-            items={[
-              ["Lender", c.lenderName],
-              ["Amount due", formatMoney(c.amountDue)],
-              ...(c.loanCategory ? ([["Loan", c.loanCategory]] as const) : []),
-              ...(c.mandateRef ? ([["Authorisation letter", c.mandateRef]] as const) : []),
-              ...(b.guarantorName
-                ? ([["Guarantor", [b.guarantorName, b.guarantorPhone].filter(Boolean).join(", ")]] as const)
-                : []),
-              ["Visit by", v.assigneeName ?? ""],
-            ]}
-          />
+          <p className="text-[13.5px] text-soft">Visit by {v.assigneeName ?? "nobody yet"}</p>
           <div className="flex flex-wrap gap-2">
             {can.openCase && (
               <Button asChild size="sm" variant="secondary">
@@ -171,6 +170,8 @@ export function VisitPage() {
             )}
           </div>
         </Panel>
+
+        <BorrowerCard detail={data} />
 
         {v.status === "scheduled" && !can.start && (
           <p className="rounded-control bg-accent-soft px-3 py-2.5 text-[13.5px]">
@@ -228,25 +229,6 @@ export function VisitPage() {
             </div>
           </Panel>
         )}
-
-        {data.past.length > 0 && (
-          <Panel>
-            <PanelHeader title="Earlier visits" />
-            <ul className="divide-y divide-line">
-              {data.past.map((p) => (
-                <li key={p.id} className="px-4 py-2.5 text-[13.5px]">
-                  <p className="font-semibold">
-                    {formatDay(p.day)} ·{" "}
-                    {p.outcome
-                      ? optionLabel(lists.visitOutcomes, p.outcome)
-                      : optionLabel(lists.failReasons, p.failReason)}
-                  </p>
-                  {p.remark && <p className="break-words text-soft">{p.remark}</p>}
-                </li>
-              ))}
-            </ul>
-          </Panel>
-        )}
       </div>
       <AskDialog ask={ask} onClose={() => setAsk(null)} />
     </div>
@@ -265,6 +247,141 @@ function MapLink({ lat, lng }: { lat: number | null; lng: number | null }) {
     >
       <MapPin className="size-3.5" aria-hidden /> Show on map
     </a>
+  );
+}
+
+// ---------- who they are visiting ----------
+
+type Money = VisitDetail["payments"][number];
+/** What they say they paid, whether or not the office has checked it yet. */
+const reportedPaid = (list: Money[], only?: string) =>
+  list
+    .filter((p) => p.kind === "reported" && (only ? p.status === only : p.status !== "rejected"))
+    .reduce((n, p) => n + p.amount, 0);
+
+/** All there is to know at the door, so nobody has to leave a visit to look it up. */
+function BorrowerCard({ detail: { borrower: b, case: c, payments, past, can } }: { detail: VisitDetail }) {
+  const { lists } = useSetup("case");
+  const today = todayIst();
+  const promises = payments.filter((p) => p.kind === "promise");
+  const paid = payments.filter((p) => p.kind === "reported");
+  const [last, ...earlier] = past;
+  const tel = (n: string | null) =>
+    n && (
+      <a href={`tel:${n}`} className="font-semibold text-link hover:underline">
+        {n}
+      </a>
+    );
+  const visitLine = (p: (typeof past)[number]) => (
+    <>
+      <p className="font-semibold">
+        {p.outcome
+          ? optionLabel(lists.visitOutcomes, p.outcome)
+          : optionLabel(lists.failReasons, p.failReason)}
+      </p>
+      <p className="text-[12.5px] text-faint">
+        {formatDay(p.day)}
+        {p.assigneeName && ` · ${p.assigneeName}`}
+      </p>
+      {p.remark && <p className="mt-0.5 whitespace-pre-wrap break-words text-soft">{p.remark}</p>}
+    </>
+  );
+  return (
+    <Panel id="visit-borrower" className="scroll-mt-20">
+      <PanelHeader title="Borrower" description={`${c.number} · ${c.lenderName}`} />
+      <div className="grid gap-4 p-4 text-[14px]">
+        <BorrowerPhoto caseId={c.id} name={b.name} photo={b.photo} canChange={can.photo} />
+        <div className="rounded-control bg-panel-tint px-3 py-2.5">
+          <p className="text-[12.5px] text-soft">Amount due</p>
+          <p className="tabular text-[22px] font-bold leading-tight">
+            {c.amountDue === null ? "Not recorded" : formatMoney(c.amountDue)}
+          </p>
+          {reportedPaid(payments) > 0 && (
+            <p className="text-[12.5px] text-soft">
+              {formatMoney(reportedPaid(payments))} reported paid so far,{" "}
+              {formatMoney(reportedPaid(payments, "verified"))} of it verified
+            </p>
+          )}
+        </div>
+        <Facts
+          items={[
+            ...(b.phone ? ([["Phone", tel(b.phone)]] as const) : []),
+            ...(b.alternatePhone ? ([["Other phone", tel(b.alternatePhone)]] as const) : []),
+            ...(b.guarantorName
+              ? ([
+                  [
+                    "Guarantor",
+                    <span key="g">
+                      {b.guarantorName} {tel(b.guarantorPhone)}
+                    </span>,
+                  ],
+                ] as const)
+              : []),
+            ...(b.area ? ([["Area", b.area]] as const) : []),
+            ...(c.loanCategory ? ([["Loan", c.loanCategory]] as const) : []),
+            ...(c.mandateRef ? ([["Authorisation letter", c.mandateRef]] as const) : []),
+          ]}
+        />
+        <Section title="Promises" empty="No promises yet.">
+          {promises.map((p) => {
+            const late = p.status === "open" && p.day < today;
+            const [label, tone] = late ? (["Overdue", "danger"] as const) : payStatus(p.status);
+            return (
+              <li key={p.id} className="flex items-center justify-between gap-3">
+                <span className="min-w-0">
+                  <b className="tabular">{formatMoney(p.amount)}</b> by {formatDay(p.day)}
+                </span>
+                <Badge tone={tone}>{label}</Badge>
+              </li>
+            );
+          })}
+        </Section>
+        {paid.length > 0 && (
+          <Section title="Payments they reported">
+            {paid.map((p) => {
+              const [label, tone] = payStatus(p.status);
+              return (
+                <li key={p.id} className="flex items-center justify-between gap-3">
+                  <span className="min-w-0">
+                    <b className="tabular">{formatMoney(p.amount)}</b> on {formatDay(p.day)}
+                    {p.extent && <span className="text-soft"> · {PAID_EXTENTS[p.extent]}</span>}
+                  </span>
+                  <Badge tone={tone}>{label}</Badge>
+                </li>
+              );
+            })}
+          </Section>
+        )}
+        <Section title="Last visit" empty="This is the first visit.">
+          {last ? [<li key={last.id}>{visitLine(last)}</li>] : []}
+        </Section>
+        {earlier.length > 0 && (
+          <details>
+            <summary className="cursor-pointer text-[13px] font-semibold text-link">
+              {plural(earlier.length, "earlier visit")}
+            </summary>
+            <ul className="mt-2 grid gap-3">
+              {earlier.map((p) => (
+                <li key={p.id}>{visitLine(p)}</li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+function Section({ title, empty, children }: { title: string; empty?: string; children: React.ReactNode[] }) {
+  return (
+    <section>
+      <h3 className="text-[13px] font-semibold text-soft">{title}</h3>
+      {children.length ? (
+        <ul className="mt-1 grid gap-2">{children}</ul>
+      ) : (
+        <p className="mt-1 text-faint">{empty}</p>
+      )}
+    </section>
   );
 }
 
@@ -314,7 +431,9 @@ function StartPanel({ detail: { visit: v } }: { detail: VisitDetail }) {
       );
       gps.stop();
       toast.success(r.message);
-      refresh();
+      await refresh();
+      // Who they are about to talk to comes first; what happened is right below it.
+      document.getElementById("visit-borrower")?.scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (err) {
       const asks = err instanceof ApiError ? (err.extra.concerns as string[] | undefined) : undefined;
       if (asks) setConcerns(asks);
@@ -382,6 +501,7 @@ const BLANK = {
   promiseAmount: "",
   promiseDay: "",
   paid: false,
+  paidExtent: "" as PaidExtent | "",
   paidAmount: "",
   paidDay: "",
   paidChannel: "",
@@ -391,7 +511,11 @@ type Draft = typeof BLANK;
 
 const amount = (s: string) => Number(s.replace(/[₹,\s]/g, "")) || 0;
 
-function ResultForm({ detail: { visit: v, borrower: b, photos, rules } }: { detail: VisitDetail }) {
+function ResultForm({
+  detail: { visit: v, borrower: b, case: c, payments, photos, rules },
+}: {
+  detail: VisitDetail;
+}) {
   const me = useMe();
   const key = `visit-draft-${me.id}-${v.id}`;
   const { lists } = useSetup("case");
@@ -413,7 +537,11 @@ function ResultForm({ detail: { visit: v, borrower: b, photos, rules } }: { deta
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const set = (patch: Partial<Draft>) => setF((old) => ({ ...old, ...patch }));
+  const set = (patch: Partial<Draft>) => {
+    setF((old) => ({ ...old, ...patch }));
+    // What is being put right is no longer wrong.
+    setErrors((old) => Object.fromEntries(Object.entries(old).filter(([k]) => !(k in patch))));
+  };
   useEffect(() => {
     try {
       localStorage.setItem(key, JSON.stringify(f));
@@ -423,15 +551,35 @@ function ResultForm({ detail: { visit: v, borrower: b, photos, rules } }: { deta
   }, [f, key]);
 
   const done = f.status === "completed";
+  // The outcome says what to ask. Only one that could mean anything offers all three as choices.
+  const asks = done ? outcomeAsks(f.outcome) : null;
+  const open = done && !!f.outcome && !asks;
+  const paying = asks === "paid" || (open && f.paid);
+  const part = paying && f.paidExtent === "partial";
+  const promising = asks === "promise" || ((open || part) && f.promise);
+  const mayFollow = !done || open || part;
+  const following = asks === "followUp" || (mayFollow && f.followUp);
+  const due = c.amountDue ?? 0;
+  const left = Math.max(0, due - reportedPaid(payments));
+  const setExtent = (paidExtent: PaidExtent) =>
+    set({
+      paidExtent,
+      // Filled in for a full payment, unless they typed something else.
+      ...(paidExtent === "full" && left && !f.paidAmount.trim() ? { paidAmount: String(left) } : {}),
+      ...(paidExtent === "partial" && amount(f.paidAmount) === left ? { paidAmount: "" } : {}),
+    });
   const noPhoto = rules.photo && !photos.length;
   const submit = async () => {
     const found: Record<string, string> = {};
     if (done && !f.outcome) found.outcome = "Choose the outcome.";
     if (done && !f.remark.trim()) found.remark = "Write what happened.";
     if (!done && !f.failReason) found.failReason = "Choose why it failed.";
-    if (f.followUp && !f.followUpReason.trim()) found.followUpReason = "Say what to follow up on.";
-    if (done && f.promise && !amount(f.promiseAmount)) found.promiseAmount = "Enter the amount.";
-    if (done && f.paid && !amount(f.paidAmount)) found.paidAmount = "Enter the amount.";
+    if (following && !f.followUpReason.trim()) found.followUpReason = "Say what to follow up on.";
+    if (promising && !amount(f.promiseAmount)) found.promiseAmount = "Enter the amount.";
+    if (paying && !f.paidExtent) found.paidExtent = "Choose full or partial payment.";
+    if (paying && !amount(f.paidAmount)) found.paidAmount = "Enter how much they paid.";
+    else if (part && due && amount(f.paidAmount) >= due)
+      found.paidAmount = `That is all of the ${formatMoney(due)} due. Choose Full payment, or check the amount.`;
     if (noPhoto && !f.photoReason.trim()) found.photoReason = "Take a photo, or say why you can't.";
     setErrors(found);
     if (Object.keys(found).length) {
@@ -455,17 +603,17 @@ function ResultForm({ detail: { visit: v, borrower: b, photos, rules } }: { deta
             at: gps.fix,
             pinHere: f.pinHere && !!gps.fix,
             photoReason: f.photoReason,
-            followUp: f.followUp ? { day: f.followUpDay, reason: f.followUpReason } : null,
-            promise: done && f.promise ? { amount: amount(f.promiseAmount), day: f.promiseDay } : null,
-            paid:
-              done && f.paid
-                ? {
-                    amount: amount(f.paidAmount),
-                    day: f.paidDay,
-                    channel: f.paidChannel,
-                    reference: f.paidReference,
-                  }
-                : null,
+            followUp: following ? { day: f.followUpDay, reason: f.followUpReason } : null,
+            promise: promising ? { amount: amount(f.promiseAmount), day: f.promiseDay } : null,
+            paid: paying
+              ? {
+                  amount: amount(f.paidAmount),
+                  extent: f.paidExtent || null,
+                  day: f.paidDay,
+                  channel: f.paidChannel,
+                  reference: f.paidReference,
+                }
+              : null,
           },
         }),
       );
@@ -550,6 +698,87 @@ function ResultForm({ detail: { visit: v, borrower: b, photos, rules } }: { deta
             )}
           </Field>
         )}
+        {(!done || !!f.outcome) && (
+          <div className="grid gap-3">
+            {open && (
+              <Checkbox
+                label="They say they have already paid"
+                checked={f.paid}
+                onChange={(e) => set({ paid: e.target.checked })}
+              />
+            )}
+            {paying && (
+              <>
+                <div className="grid justify-items-start gap-1.5">
+                  <p className="text-[13px] font-semibold text-soft">
+                    How much of it did they pay?{" "}
+                    <span className="text-danger" aria-hidden>
+                      *
+                    </span>
+                  </p>
+                  <Segmented<PaidExtent | "">
+                    label="Full or partial payment"
+                    value={f.paidExtent}
+                    onChange={(x) => x && setExtent(x)}
+                    options={(Object.keys(PAID_EXTENTS) as PaidExtent[]).map((value) => ({
+                      value,
+                      label: PAID_EXTENTS[value],
+                    }))}
+                  />
+                  {errors.paidExtent && (
+                    <p className="text-[12.5px] font-semibold text-danger" role="alert">
+                      {errors.paidExtent}
+                    </p>
+                  )}
+                </div>
+                <FormGrid className="items-start">
+                  {input("paidAmount", "Amount they paid (₹)", "money", true)}
+                  {input("paidDay", "Paid on", "date", true)}
+                  {input("paidChannel", "How they paid")}
+                  {input("paidReference", "Receipt or UTR number")}
+                </FormGrid>
+                {due > 0 && amount(f.paidAmount) > 0 && (
+                  <p className="text-[13.5px] text-soft">
+                    {amount(f.paidAmount) < left ? (
+                      <>
+                        Still to pay after this: <b>{formatMoney(left - amount(f.paidAmount))}</b>
+                      </>
+                    ) : (
+                      "This covers all that is left to pay."
+                    )}
+                  </p>
+                )}
+              </>
+            )}
+            {(open || part) && (
+              <Checkbox
+                label={part ? "They promised to pay the rest" : "They promised to pay"}
+                checked={f.promise}
+                onChange={(e) => set({ promise: e.target.checked })}
+              />
+            )}
+            {promising && (
+              <FormGrid className="items-start">
+                {input("promiseAmount", "Amount they promised (₹)", "money", true)}
+                {input("promiseDay", "They will pay by", "date", true)}
+              </FormGrid>
+            )}
+            {(promising || paying) && <MoneyReminder />}
+            {mayFollow && (
+              <Checkbox
+                label="Follow up later"
+                checked={f.followUp}
+                onChange={(e) => set({ followUp: e.target.checked })}
+              />
+            )}
+            {following && (
+              <FormGrid className="items-start">
+                {input("followUpDay", asks === "followUp" ? "Contact them again on" : "Day", "date", true)}
+                {input("followUpReason", "What to do", "text", true)}
+              </FormGrid>
+            )}
+          </div>
+        )}
         <Field label="Notes" required={done} error={errors.remark}>
           {(p) => (
             <Textarea
@@ -562,47 +791,6 @@ function ResultForm({ detail: { visit: v, borrower: b, photos, rules } }: { deta
             />
           )}
         </Field>
-
-        {done && (
-          <div className="grid gap-3">
-            <Checkbox
-              label="They promised to pay"
-              checked={f.promise}
-              onChange={(e) => set({ promise: e.target.checked })}
-            />
-            {f.promise && (
-              <FormGrid>
-                {input("promiseAmount", "Amount (₹)", "money", true)}
-                {input("promiseDay", "By", "date", true)}
-              </FormGrid>
-            )}
-            <Checkbox
-              label="They say they have already paid"
-              checked={f.paid}
-              onChange={(e) => set({ paid: e.target.checked })}
-            />
-            {f.paid && (
-              <FormGrid>
-                {input("paidAmount", "Amount (₹)", "money", true)}
-                {input("paidDay", "Paid on", "date", true)}
-                {input("paidChannel", "How they paid")}
-                {input("paidReference", "Receipt or UTR number")}
-              </FormGrid>
-            )}
-            {(f.promise || f.paid) && <MoneyReminder />}
-          </div>
-        )}
-        <Checkbox
-          label="Follow up later"
-          checked={f.followUp}
-          onChange={(e) => set({ followUp: e.target.checked })}
-        />
-        {f.followUp && (
-          <FormGrid>
-            {input("followUpDay", "Day", "date", true)}
-            {input("followUpReason", "What to do", "text", true)}
-          </FormGrid>
-        )}
 
         <div className="grid gap-2">
           <p className="text-[13px] font-semibold text-soft">

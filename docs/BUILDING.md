@@ -93,8 +93,16 @@ cases as it does for leads.
   borrower and, if set, the notice rule.
 - **Anyone working on a case may add a visit of their own** (`scheduleVisit`); sending someone else needs
   `cases.manage`. The case's manager is told.
+- **A visit goes to the case's address**; nobody types one. Editing it moves the visits still to be made.
 - **Visit photos** come from the camera only, while the visit is under way, by the person making it. Once
   submitted they cannot be added to or removed. A visit rule can ask for one; without it a reason is given.
+- **The outcome decides what a visit's form asks** (`outcomeAsks` in `shared/records.ts`, by the option's key,
+  so renaming one changes nothing): a reported payment asks how much and whether that was all of it, a
+  commitment asks for the promise, a call back asks for the day. The server refuses the first two without it.
+- **What a visitor needs is on the visit page** (`BorrowerCard`): photo, amount due, promises, payments and the
+  last visit. It goes from someone's past visits together with the phone number, unless the case is theirs.
+- **A borrower's photo** (`setBorrowerPhoto`) belongs to the borrower, so all their cases show it. Anyone
+  working on one may change it, and it is served only through a case they can see.
 - **No money passes through.** Promises and reported payments are notes; someone else verifies them.
 - A visit's result carries a `clientId`, so sending it twice counts once. The form is kept in the browser
   until the server has it.

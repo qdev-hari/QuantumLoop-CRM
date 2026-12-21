@@ -36,6 +36,18 @@ export function PlaceBadge({ check, metres }: { check: string | null; metres: nu
   );
 }
 
+const PAY_STATUS: Record<string, [label: string, tone: Tone]> = {
+  open: ["Waiting", "blue"],
+  kept: ["Kept", "success"],
+  broken: ["Broken", "danger"],
+  unverified: ["Not verified", "warning"],
+  verified: ["Verified", "success"],
+  rejected: ["Could not verify", "danger"],
+};
+/** Where a promise or a reported payment stands. */
+export const payStatus = (status: string): [label: string, tone: Tone] =>
+  PAY_STATUS[status] ?? [status, "neutral"];
+
 export const shortDay = (day: string) =>
   day === todayIst()
     ? "Today"
@@ -68,7 +80,7 @@ type Person = { id: number; name: string };
 const peopleOptions = (people: Person[]) => people.map((p) => ({ value: String(p.id), label: p.name }));
 
 export function scheduleAsk(
-  c: { id: number; number: string; address: string; assigneeId: number | null; priority: string | null },
+  c: { id: number; number: string; assigneeId: number | null; priority: string | null },
   people: Person[],
   priorities: ReturnType<typeof usePriorities>,
   rules: { windowFrom: string; windowTo: string },
@@ -102,7 +114,6 @@ export function scheduleAsk(
             },
           ]
         : []),
-      { key: "address", label: "Address", required: true, value: c.address },
       { key: "instructions", label: "Instructions", type: "long" },
       windowField(rules),
     ],
@@ -116,7 +127,6 @@ export function scheduleAsk(
             timeFrom: v.timeFrom,
             timeTo: v.timeTo,
             priority: v.priority,
-            address: v.address,
             instructions: v.instructions,
             windowReason: v.windowReason,
           },

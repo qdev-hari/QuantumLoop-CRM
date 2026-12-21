@@ -38,7 +38,6 @@ function AddVisitForm({ onClose, of }: { onClose: () => void; of?: Pick }) {
   const [chosen, setChosen] = useState<Pick | null>(of ?? null);
   const [day, setDay] = useState(todayIst());
   const [who, setWho] = useState(String(me.id));
-  const [address, setAddress] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const people = (options?.people ?? []).filter((p) => p.id !== me.id);
@@ -55,7 +54,7 @@ function AddVisitForm({ onClose, of }: { onClose: () => void; of?: Pick }) {
       const r = await call(
         api.cases[":id"].visits.$post({
           param: { id: String(chosen.id) },
-          json: { assigneeId: Number(who), day, address },
+          json: { assigneeId: Number(who), day },
         }),
       );
       toast.success(r.message);
@@ -68,8 +67,9 @@ function AddVisitForm({ onClose, of }: { onClose: () => void; of?: Pick }) {
         toast.info(err.message);
         return open(err.extra.visitId);
       }
-      const fields = err instanceof ApiError ? err.fields : undefined;
-      setErrors(fields && Object.keys(fields).length ? fields : { form: errorMessage(err) });
+      const fields = (err instanceof ApiError && err.fields) || {};
+      const here = Object.keys(fields).some((k) => k === "assigneeId" || k === "day");
+      setErrors(here ? fields : { form: errorMessage(err) });
     } finally {
       setBusy(false);
     }
@@ -162,11 +162,6 @@ function AddVisitForm({ onClose, of }: { onClose: () => void; of?: Pick }) {
                 value={day}
                 onChange={(e) => setDay(e.target.value)}
               />
-            )}
-          </Field>
-          <Field label="Another address (optional)" hint="Empty: the saved address." error={errors.address}>
-            {(p) => (
-              <Input {...p} value={address} maxLength={500} onChange={(e) => setAddress(e.target.value)} />
             )}
           </Field>
         </FormGrid>

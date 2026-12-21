@@ -5,6 +5,16 @@ import { cn, formatDay, plural, tagTone, toneOf } from "./utils";
 describe("navigation", () => {
   const item = (to: string) => NAV.flatMap((s) => s.items).find((i) => i.to === to)!;
 
+  test("lenders are under Recovery, for managers, and only one item is lit", () => {
+    const recovery = navFor("manager").find((s) => s.key === "recovery")!.items;
+    expect(recovery.map((i) => i.to)).toEqual(["/cases", "/cases/lenders"]);
+    const lit = (path: string) => recovery.filter((i) => isActive(i, path)).map((i) => i.to);
+    expect(lit("/cases/lenders")).toEqual(["/cases/lenders"]);
+    expect(lit("/cases/12")).toEqual(["/cases"]);
+    const named = navFor("manager", { cases: { Many: "Accounts" } }).find((s) => s.key === "recovery")!;
+    expect(named.items.map((i) => i.label)).toEqual(["Accounts", "Lenders"]);
+  });
+
   test("roles see the Flask sections", () => {
     expect(navFor("manager").map((s) => s.key)).toEqual([
       "workspace",
