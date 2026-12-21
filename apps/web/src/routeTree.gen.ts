@@ -20,6 +20,7 @@ import { Route as AppAppearanceRouteImport } from './routes/_app/appearance'
 import { Route as AppBranchesRouteImport } from './routes/_app/branches'
 import { Route as AppChatRouteRouteImport } from './routes/_app/chat/route'
 import { Route as AppCustomizeRouteImport } from './routes/_app/customize'
+import { Route as AppEmailNotificationsRouteImport } from './routes/_app/email-notifications'
 import { Route as AppHelpRouteImport } from './routes/_app/help'
 import { Route as AppMyTasksRouteImport } from './routes/_app/my-tasks'
 import { Route as AppPlannerRouteImport } from './routes/_app/planner'
@@ -120,6 +121,11 @@ const AppChatRouteRoute = AppChatRouteRouteImport.update({
 const AppCustomizeRoute = AppCustomizeRouteImport.update({
   id: '/customize',
   path: '/customize',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppEmailNotificationsRoute = AppEmailNotificationsRouteImport.update({
+  id: '/email-notifications',
+  path: '/email-notifications',
   getParentRoute: () => AppRoute,
 } as any)
 const AppHelpRoute = AppHelpRouteImport.update({
@@ -370,6 +376,7 @@ export interface FileRoutesByFullPath {
   '/appearance': typeof AppAppearanceRoute
   '/branches': typeof AppBranchesRoute
   '/customize': typeof AppCustomizeRoute
+  '/email-notifications': typeof AppEmailNotificationsRoute
   '/help': typeof AppHelpRoute
   '/my-tasks': typeof AppMyTasksRoute
   '/planner': typeof AppPlannerRoute
@@ -426,6 +433,7 @@ export interface FileRoutesByTo {
   '/appearance': typeof AppAppearanceRoute
   '/branches': typeof AppBranchesRoute
   '/customize': typeof AppCustomizeRoute
+  '/email-notifications': typeof AppEmailNotificationsRoute
   '/help': typeof AppHelpRoute
   '/my-tasks': typeof AppMyTasksRoute
   '/planner': typeof AppPlannerRoute
@@ -487,6 +495,7 @@ export interface FileRoutesById {
   '/_app/appearance': typeof AppAppearanceRoute
   '/_app/branches': typeof AppBranchesRoute
   '/_app/customize': typeof AppCustomizeRoute
+  '/_app/email-notifications': typeof AppEmailNotificationsRoute
   '/_app/help': typeof AppHelpRoute
   '/_app/my-tasks': typeof AppMyTasksRoute
   '/_app/planner': typeof AppPlannerRoute
@@ -549,6 +558,7 @@ export interface FileRouteTypes {
     | '/appearance'
     | '/branches'
     | '/customize'
+    | '/email-notifications'
     | '/help'
     | '/my-tasks'
     | '/planner'
@@ -605,6 +615,7 @@ export interface FileRouteTypes {
     | '/appearance'
     | '/branches'
     | '/customize'
+    | '/email-notifications'
     | '/help'
     | '/my-tasks'
     | '/planner'
@@ -665,6 +676,7 @@ export interface FileRouteTypes {
     | '/_app/appearance'
     | '/_app/branches'
     | '/_app/customize'
+    | '/_app/email-notifications'
     | '/_app/help'
     | '/_app/my-tasks'
     | '/_app/planner'
@@ -799,6 +811,13 @@ declare module '@tanstack/react-router' {
       path: '/customize'
       fullPath: '/customize'
       preLoaderRoute: typeof AppCustomizeRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/email-notifications': {
+      id: '/_app/email-notifications'
+      path: '/email-notifications'
+      fullPath: '/email-notifications'
+      preLoaderRoute: typeof AppEmailNotificationsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/help': {
@@ -1178,6 +1197,7 @@ interface AppRouteChildren {
   AppAppearanceRoute: typeof AppAppearanceRoute
   AppBranchesRoute: typeof AppBranchesRoute
   AppCustomizeRoute: typeof AppCustomizeRoute
+  AppEmailNotificationsRoute: typeof AppEmailNotificationsRoute
   AppHelpRoute: typeof AppHelpRoute
   AppMyTasksRoute: typeof AppMyTasksRoute
   AppPlannerRoute: typeof AppPlannerRoute
@@ -1225,6 +1245,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppAppearanceRoute: AppAppearanceRoute,
   AppBranchesRoute: AppBranchesRoute,
   AppCustomizeRoute: AppCustomizeRoute,
+  AppEmailNotificationsRoute: AppEmailNotificationsRoute,
   AppHelpRoute: AppHelpRoute,
   AppMyTasksRoute: AppMyTasksRoute,
   AppPlannerRoute: AppPlannerRoute,

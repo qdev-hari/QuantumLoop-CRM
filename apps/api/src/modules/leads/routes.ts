@@ -727,6 +727,15 @@ export const leadsRoutes = router()
           await tx.update(leads).set({ ownerId }).where(eq(leads.id, id));
           await logLeadEvent(tx, user, id, "Lead Assigned", ownerName);
           await logActivity(tx, user, "Lead Assigned", "lead", id, lead.name, ownerName);
+          if (ownerId && ownerId !== user.id)
+            await notify(tx, {
+              userId: ownerId,
+              kind: "lead_assigned",
+              leadId: id,
+              actorId: user.id,
+              title: `${user.name} gave you a lead`,
+              body: lead.name,
+            });
           return { ok: true, message: "Lead assignment updated." };
         }),
       );

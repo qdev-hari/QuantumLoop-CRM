@@ -1,0 +1,145 @@
+/* The switch every checkbox is drawn as (Checkbox in components/ui/field.tsx).
+   From Uiverse.io by TCdesign-dev: https://uiverse.io/TCdesign-dev/strange-zebra-89
+   The size is the font size: 25px makes it 55 by 25. On, it takes the theme's accent instead of pink. */
+.face-switch {
+  position: relative;
+  /* The knob stays under whatever the page puts over the switch, such as a fixed bar. */
+  isolation: isolate;
+  display: inline-block;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 1em;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 72%, white), var(--accent));
+  font-size: 25px;
+  line-height: 0;
+  cursor: pointer;
+  transition: 0.35s ease-in-out;
+}
+
+.face-switch input,
+.face-switch-track,
+.face-switch-track::before,
+.face-switch-track::after {
+  appearance: none;
+  display: inline-block;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 1em;
+  font-size: inherit;
+  cursor: pointer;
+  transition: 0.35s ease-in-out;
+}
+
+.face-switch-track {
+  width: 2.2em;
+  height: 1em;
+  overflow: hidden;
+  background: #d7d7d7;
+}
+
+.face-switch input {
+  position: absolute;
+  z-index: 1;
+  top: 0.1em;
+  left: 0.1em;
+  width: 0.8em;
+  height: 0.8em;
+  background: linear-gradient(45deg, #dedede, #ffffff);
+  box-shadow: 0 6px 7px rgb(0 0 0 / 0.3);
+  outline: none;
+}
+
+.face-switch input:checked {
+  left: 1.3em;
+}
+
+.face-switch input:checked + .face-switch-track {
+  background: transparent;
+}
+
+/* The knob is the real checkbox. This carries its clicks over the whole switch, wherever the knob is. */
+.face-switch input::after {
+  content: "";
+  position: absolute;
+  z-index: 3;
+  top: -0.1em;
+  left: -0.1em;
+  width: 2.2em;
+  height: 1em;
+}
+
+.face-switch input:checked::after {
+  left: -1.3em;
+}
+
+/* The eyes, then the mouth. */
+.face-switch-track::before,
+.face-switch-track::after {
+  content: "· ·";
+  position: absolute;
+  z-index: 2;
+  top: 0.5em;
+  left: 0.5em;
+  height: 1em;
+  overflow: hidden;
+  border-radius: 0;
+  color: #9b9b9b;
+  font-family: "Times New Roman", serif;
+  font-size: 0.6em;
+  font-weight: 400;
+  letter-spacing: -0.04em;
+  transform-origin: 0 0 -0.5em;
+  backface-visibility: hidden;
+  pointer-events: none;
+}
+
+.face-switch-track::after {
+  content: "?";
+  top: 0.65em;
+  left: 0.6em;
+  width: 0.35em;
+  height: 0.1em;
+  font-size: 0.2em;
+  transform-origin: 0 0 -0.4em;
+}
+
+.face-switch input:checked + .face-switch-track::before,
+.face-switch input:checked + .face-switch-track::after {
+  top: 0.4em;
+  left: 2.55em;
+  line-height: 0.1em;
+  transform: rotateY(360deg);
+}
+
+.face-switch input:checked + .face-switch-track::after {
+  top: 0.55em;
+  left: 2.6em;
+  height: 0.16em;
+  font-size: 0.6em;
+  line-height: 0;
+}
+
+/* Not in the original, which shows neither: where the keyboard is, and what can't be changed. */
+.face-switch:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.face-switch:has(input:disabled) {
+  opacity: 0.5;
+}
+
+.face-switch:has(input:disabled),
+.face-switch input:disabled {
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .face-switch,
+  .face-switch *,
+  .face-switch *::before,
+  .face-switch *::after {
+    transition: none;
+  }
+}

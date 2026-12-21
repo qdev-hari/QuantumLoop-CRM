@@ -22,6 +22,7 @@ import { afterCommit } from "../../lib/tx";
 import { viewerOf } from "../../lib/viewer";
 import { perTenant } from "../../tenancy/context";
 import { pendingCount } from "../attendance/requests";
+import { queueEmail } from "../email/queue";
 
 export async function liveCounts(
   userId: number,
@@ -170,6 +171,7 @@ export async function notify(
     .values({ ...values, body: values.body ?? null })
     .onConflictDoNothing()
     .returning();
+  if (row) await queueEmail(tx, row);
   if (row && push) {
     afterCommit(() => {
       publish(row.userId, {
