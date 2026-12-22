@@ -628,3 +628,15 @@ describe("the activity record and my own account", () => {
     expect(old.status).toBe(400);
   });
 });
+
+describe("plain messages (recovery fixes, item 39)", () => {
+  test("a company without modules or a user limit is told what to fill in", async () => {
+    const { modules: _m, maxUsers: _u, ...rest } = newCompany("plainco");
+    const res = await platform("/tenants", rest);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.fields).toMatchObject({
+      modules: "Choose at least one module.",
+      maxUsers: "Enter how many people may use it, or leave it empty for no limit.",
+    });
+  });
+});

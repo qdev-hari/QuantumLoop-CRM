@@ -188,7 +188,7 @@ function NumberCard({
   return (
     <Link
       to={def.to as "/cases"}
-      search={{ ...def.search, ...carry } as never}
+      search={{ ...def.search, ...carry, ...figure?.search } as never}
       className={cn(className, "hover:bg-panel-tint")}
     >
       {body}

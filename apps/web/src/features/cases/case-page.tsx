@@ -21,6 +21,7 @@ import {
   MapPin,
   Paperclip,
   Pencil,
+  Phone,
   Plus,
   Trash2,
   UserRoundCog,
@@ -180,6 +181,8 @@ export function CasePage() {
         }
       />
 
+      {/* On a phone the number would otherwise sit below everything else. */}
+      <ContactButtons values={data.values} pin={c.pin} />
       {c.noVisitUntil && c.noVisitUntil >= todayIst() && (
         <p className="mb-4 flex items-start gap-2 rounded-control bg-danger-soft px-3 py-2.5 text-[13.5px] font-semibold text-danger">
           <Ban className="mt-0.5 size-4 shrink-0" aria-hidden /> No visits until {formatDay(c.noVisitUntil)}:{" "}
@@ -243,6 +246,31 @@ export function CasePage() {
         )}
       </Dialog>
     </>
+  );
+}
+
+/** Call and Directions under the header, on small screens only, as on the visit screen. */
+function ContactButtons({ values, pin }: { values: CaseDetail["values"]; pin: CaseDetail["case"]["pin"] }) {
+  const phone = String(values.phone ?? "");
+  const address = String(values.address ?? "");
+  if (!phone && !address && !pin) return null;
+  return (
+    <div className="mb-4 grid grid-cols-[repeat(2,minmax(0,1fr))] gap-2 lg:hidden">
+      {(pin || address) && (
+        <Button asChild size="lg" variant="secondary">
+          <a href={mapsLink(pin ?? address)} target="_blank" rel="noopener noreferrer">
+            <MapPin /> Directions
+          </a>
+        </Button>
+      )}
+      {phone && (
+        <Button asChild size="lg">
+          <a href={`tel:${phone}`}>
+            <Phone /> Call
+          </a>
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -832,6 +860,17 @@ function BorrowerPanel({ detail: { case: c, values, can }, ask }: Part) {
       <PanelHeader title="Borrower" />
       <div className="grid gap-3 p-4 text-[14px]">
         <BorrowerPhoto caseId={c.id} name={c.borrowerName} photo={c.photo} canChange={can.work} />
+        {[values.phone, values.alternatePhone].some(Boolean) && (
+          <p className="flex flex-wrap gap-x-4 gap-y-1">
+            {[values.phone, values.alternatePhone]
+              .filter((n): n is string => typeof n === "string" && !!n)
+              .map((n) => (
+                <a key={n} href={`tel:${n}`} className="font-semibold text-link hover:underline">
+                  {n}
+                </a>
+              ))}
+          </p>
+        )}
         <p className="break-words">{address || <span className="text-faint">No address</span>}</p>
         <p className="text-[12.5px] text-soft">
           {c.pin

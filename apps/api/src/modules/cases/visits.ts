@@ -361,10 +361,14 @@ export async function startVisit(me: CurrentUser, id: number, at: Location) {
     if (visit.day > today)
       throw badRequest(`This visit is planned for ${longDate(visit.day)}. Ask your manager to move it.`);
     const [other] = await tx
-      .select({ caseId: caseVisits.caseId })
+      .select({ id: caseVisits.id, caseId: caseVisits.caseId })
       .from(caseVisits)
       .where(and(eq(caseVisits.assigneeId, me.id), eq(caseVisits.status, "started"), ne(caseVisits.id, id)));
-    if (other) throw badRequest(`Finish your visit for ${caseNumber(other.caseId)} first.`);
+    // With the visit to go back to, so the screen can open it.
+    if (other)
+      throw new AppError(400, `Finish your visit for ${caseNumber(other.caseId)} first.`, undefined, {
+        visitId: other.id,
+      });
     const [borrower] = await tx.select().from(borrowers).where(eq(borrowers.id, row.borrowerId));
     if (borrower!.noVisitUntil && today <= borrower!.noVisitUntil)
       throw badRequest(`No visits until ${longDate(borrower!.noVisitUntil)}: ${borrower!.noVisitReason}.`);

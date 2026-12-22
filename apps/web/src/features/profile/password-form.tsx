@@ -49,7 +49,12 @@ export function PasswordForm({
           />
         )}
       </Field>
-      <Field label="New password" hint="At least 8 characters." error={fields?.next} required>
+      <Field
+        label="New password"
+        hint="At least 8 characters. Mix letters and numbers: 12345678 or password is refused."
+        error={fields?.next}
+        required
+      >
         {(p) => (
           <Input
             {...p}

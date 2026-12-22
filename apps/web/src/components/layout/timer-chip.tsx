@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { spring } from "@/components/motion";
 import { call, send } from "@/lib/api";
+import { useMe } from "@/lib/auth";
 
 export type RunningTimer = { id: number; taskId: number; title: string; startedAt: string } | null;
 
@@ -16,7 +17,9 @@ export const timerQuery = {
 
 /** The running task timer, shown in the top bar on every screen (SPEC 12.6). */
 export function TimerChip() {
-  const { data } = useQuery(timerQuery);
+  // Roles without Tasks would only get a refusal on every page.
+  const me = useMe();
+  const { data } = useQuery({ ...timerQuery, enabled: me.modules.includes("tasks") });
   const running = data?.running ?? null;
   const [now, setNow] = useState(Date.now());
   useEffect(() => {

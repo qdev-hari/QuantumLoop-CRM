@@ -108,7 +108,10 @@ function MenuLogo() {
     return <CompanyLogo src={company.logoUrl} name={company.name} className="max-h-9 max-w-[150px]" />;
   if (company.logo) return <QuantumLogo />;
   return (
-    <span className="min-w-0 truncate text-[15px] font-bold text-ink" title={company.name}>
+    <span
+      className="line-clamp-2 min-w-0 break-words text-[15px] font-bold leading-tight text-ink"
+      title={company.name}
+    >
       {company.name}
     </span>
   );

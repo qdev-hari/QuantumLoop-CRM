@@ -85,6 +85,7 @@ export function CasesPage() {
       <Segmented
         label="Recovery work"
         value={tab}
+        // A new tab starts on its own default list (`view` is cleared with the rest).
         onChange={(t) => navigate({ search: { tab: t }, replace: true })}
         options={[
           { value: "visits", label: others ? "Visits" : "My visits" },
@@ -115,8 +116,19 @@ function LoadError({ error, retry }: { error: unknown; retry: () => void }) {
 
 // ---------- visits ----------
 
+/** The sub-list in the address, so a dashboard card can open one; today's default otherwise. */
+function useView<T extends string>(views: readonly T[], fallback: T): T {
+  const { view } = useSearch({ from: "/_app/cases/" });
+  return views.includes(view as T) ? (view as T) : fallback;
+}
+function useSetView() {
+  const navigate = useNavigate({ from: "/cases/" });
+  return (view: string) => navigate({ search: (s) => ({ ...s, view: view as never }), replace: true });
+}
+
 function VisitsTab({ others }: { others: boolean }) {
-  const [view, setView] = useState<VisitView>("today");
+  const view = useView<VisitView>(["today", "upcoming", "overdue", "done"], "today");
+  const setView = useSetView();
   const { data, error, refetch } = useQuery(visitsQuery(view));
   const empty = {
     today: "No visits today",
@@ -187,7 +199,8 @@ function VisitsTab({ others }: { others: boolean }) {
 // ---------- follow-ups ----------
 
 function FollowUpsTab({ others }: { others: boolean }) {
-  const [view, setView] = useState<FollowUpView>("due");
+  const view = useView<FollowUpView>(["due", "upcoming", "done"], "due");
+  const setView = useSetView();
   const [ask, setAsk] = useState<Ask | null>(null);
   const { data, error, refetch } = useQuery(followUpsQuery(view));
   return (

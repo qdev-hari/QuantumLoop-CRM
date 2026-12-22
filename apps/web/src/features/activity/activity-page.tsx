@@ -1,3 +1,4 @@
+import type { ModuleKey } from "@crm/shared/access";
 import {
   infiniteQueryOptions,
   keepPreviousData,
@@ -5,7 +6,7 @@ import {
   useInfiniteQuery,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { ScrollText, X } from "lucide-react";
 import { useMemo } from "react";
 import { PageHeader } from "@/components/layout/app-shell";
@@ -14,7 +15,9 @@ import { Button } from "@/components/ui/button";
 import { Avatar, Badge, EmptyState, Panel, Skeleton } from "@/components/ui/display";
 import { Input, Select } from "@/components/ui/field";
 import { api, call } from "@/lib/api";
+import { useMe } from "@/lib/auth";
 import { cn, formatDateTime, num } from "@/lib/utils";
+import { entityLink } from "./links";
 
 export type ActivityFilters = { user?: string; action?: string; date?: string };
 
@@ -87,7 +90,27 @@ function LogDetail({ entry }: { entry: ActivityPage["items"][number] }) {
   );
 }
 
+/** What an entry is about, as a link to it when the viewer can open it. */
+function Entity({
+  entry: a,
+  modules,
+}: {
+  entry: { entityType: string | null; entityId: number | null; entityLabel: string | null };
+  modules: readonly ModuleKey[];
+}) {
+  const text = `${a.entityType ?? ""}${a.entityLabel ? ` · ${a.entityLabel}` : ""}`;
+  const link = entityLink(a.entityType, a.entityId, modules);
+  return link ? (
+    <Link to={link.to} params={link.params} className="text-link hover:underline">
+      {text}
+    </Link>
+  ) : (
+    text
+  );
+}
+
 export function ActivityPage() {
+  const me = useMe();
   const search = useSearch({ from: "/_app/activity-logs" });
   const navigate = useNavigate({ from: "/activity-logs" });
   const { data: filters } = useSuspenseQuery(activityFiltersQuery);
@@ -184,8 +207,7 @@ export function ActivityPage() {
                       <Badge tone="accent">{a.action}</Badge>
                     </span>
                     <span className="min-w-0 truncate text-soft">
-                      {a.entityType}
-                      {a.entityLabel ? ` · ${a.entityLabel}` : ""}
+                      <Entity entry={a} modules={me.modules} />
                     </span>
                     <span className="min-w-0 break-words text-soft">
                       <LogDetail entry={a} />
@@ -200,8 +222,7 @@ export function ActivityPage() {
                         <span className="font-semibold text-accent">{a.action}</span>
                       </p>
                       <p className="min-w-0 truncate text-[13px] text-soft">
-                        {a.entityType}
-                        {a.entityLabel ? ` · ${a.entityLabel}` : ""}
+                        <Entity entry={a} modules={me.modules} />
                       </p>
                       <div className="min-w-0 break-words text-[13px] text-soft">
                         <LogDetail entry={a} />
