@@ -2,6 +2,7 @@
 // upcoming birthdays and work anniversaries, and who is online.
 import { type Appearance, cleanAppearance } from "@crm/shared/appearance";
 import type { Role } from "@crm/shared/enums";
+import { documentsLabel } from "@crm/shared/people";
 import { addDays, todayIst } from "@crm/shared/time";
 import { and, asc, desc, eq, gt, isNull, ne } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -22,6 +23,7 @@ import { idParam, optDate, str, v } from "../../lib/validate";
 import { currentTenant } from "../../tenancy/context";
 import { updateCompany } from "../customize/routes";
 import { rolesOf } from "../roles/service";
+import { hidePrivate, hrSet, MANAGED_HR_KEYS, managedHrBody, ownHrBody, validDate } from "./hr";
 import { assertFreeLogins, canManagePerson, digitsOf, MIN_PASSWORD, manageable } from "./manage";
 import { assertSeat } from "./seats";
 
@@ -34,13 +36,6 @@ const CELEBRATION_DAYS = 14;
 type UserRow = typeof users.$inferSelect;
 const boss = alias(users, "boss");
 
-const PRIVATE = ["dob", "bloodGroup", "emergencyName", "emergencyPhone"];
-const hidePrivate = (side: Record<string, unknown> | undefined) =>
-  side &&
-  Object.fromEntries(
-    Object.entries(side).map(([k, value]) => [k, PRIVATE.includes(k) ? "(private)" : value]),
-  );
-
 /** A manager's look is the company's. Everyone else's is only their own. */
 async function saveLook(me: CurrentUser, look: Appearance | null) {
   if (me.role === "manager")
@@ -49,6 +44,10 @@ async function saveLook(me: CurrentUser, look: Appearance | null) {
 }
 
 const roleNames = async (u: UserRow) => (await rolesOf(db, u.id, u.role as Role)).map((r) => r.name);
+
+async function nameOf(id: number) {
+  return (await db.select({ name: users.name }).from(users).where(eq(users.id, id)))[0]?.name ?? null;
+}
 
 async function userById(id: number) {
   return found((await db.select().from(users).where(eq(users.id, id)))[0], "Employee not found.");
@@ -83,6 +82,8 @@ async function profileFor(me: CurrentUser, u: UserRow, roleNames: string[]) {
     region: place?.region || null,
     reportsTo: place?.reportsTo ?? null,
     territory: u.territory,
+    department: u.department,
+    designation: u.designation,
     hasPassword: u.passwordHash !== null,
     // Private: only the person and managers.
     private: full
@@ -92,20 +93,22 @@ async function profileFor(me: CurrentUser, u: UserRow, roleNames: string[]) {
           bloodGroup: u.bloodGroup,
           emergencyName: u.emergencyName,
           emergencyPhone: u.emergencyPhone,
+          altPhone: u.altPhone,
+          homeAddress: u.homeAddress,
+          employmentType: u.employmentType,
+          docsChecked: u.docsChecked,
+          docsOther: u.docsOther,
+          documents: u.docsChecked.length
+            ? {
+                label: documentsLabel(u.docsChecked, u.docsOther),
+                by: u.docsCheckedBy ? await nameOf(u.docsCheckedBy) : null,
+                at: u.docsCheckedAt?.toISOString() ?? null,
+              }
+            : null,
           lastLoginAt: u.lastLoginAt?.toISOString() ?? null,
         }
       : null,
   };
-}
-
-function validDate(value: string | null, label: string) {
-  if (value === null) return null;
-  const parsed = new Date(`${value}T00:00:00Z`);
-  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value)
-    throw badRequest(`Enter a valid ${label}.`);
-  if (value > todayIst()) throw badRequest(`The ${label} cannot be in the future.`);
-  if (value < "1900-01-01") throw badRequest(`Enter a valid ${label}.`);
-  return value;
 }
 
 /** The next time a month-day comes round, on or after `from` (29 Feb falls on 28 Feb in other years). */
@@ -166,12 +169,11 @@ const profileBody = z.object({
   phone: str(30).optional(),
   dob: optDate.optional(),
   bloodGroup: str(3).optional(),
-  emergencyName: str(120).optional(),
-  emergencyPhone: str(30).optional(),
+  ...ownHrBody,
   // Managers only:
   name: str(120).optional(),
-  joinedOn: optDate.optional(),
   employeeCode: str(40).optional(),
+  ...managedHrBody,
 });
 
 export const profileRoutes = router()
@@ -301,17 +303,16 @@ export const profileRoutes = router()
         throw badRequest("Choose a valid blood group.");
       set.bloodGroup = body.bloodGroup || null;
     }
-    if (body.emergencyName !== undefined) set.emergencyName = body.emergencyName || null;
-    if (body.emergencyPhone !== undefined) set.emergencyPhone = body.emergencyPhone || null;
-    const managerFields =
-      body.name !== undefined || body.joinedOn !== undefined || body.employeeCode !== undefined;
+    const managerFields = ["name", "employeeCode", ...MANAGED_HR_KEYS].some(
+      (k) => body[k as keyof typeof body] !== undefined,
+    );
     if (managerFields && !manage)
-      throw forbidden("Only managers can change the name, joining date or employee ID.");
+      throw forbidden("Only managers can change the name, employee ID, job or joining details.");
+    Object.assign(set, await hrSet(body, user, me.id));
     if (body.name !== undefined) {
       if (!body.name) throw badRequest("Enter a name.", { name: "Enter a name." });
       set.name = body.name;
     }
-    if (body.joinedOn !== undefined) set.joinedOn = validDate(body.joinedOn, "date of joining");
     if (body.employeeCode !== undefined) set.employeeCode = body.employeeCode || null;
     if (!Object.keys(set).length)
       return c.json({ profile: await profileFor(me, user, await roleNames(user)) });

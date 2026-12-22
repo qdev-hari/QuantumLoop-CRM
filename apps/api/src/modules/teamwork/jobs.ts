@@ -15,17 +15,17 @@ import { digest } from "./service";
 export const REMIND_AT = "18:30";
 export const DIGEST_AT = "20:00";
 
-const hm = (now: Date) => {
+export const hm = (now: Date) => {
   const p = istParts(now);
   return `${String(p.hour).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}`;
 };
 
-async function workingDay(day: string) {
+export async function workingDay(day: string) {
   const [{ workingDays }, holidays] = await Promise.all([getSettings(), holidayMap(day, day)]);
   return workingDays.includes(weekdayIndex(day)) && !holidays.has(day);
 }
 
-async function alreadySent(userId: number, kind: string, day: string) {
+export async function alreadySent(userId: number, kind: string, day: string) {
   const [row] = await db
     .select({ id: notifications.id })
     .from(notifications)
@@ -40,7 +40,12 @@ export async function sendReminders(now = new Date()) {
   const { notSubmitted } = await digest(day, now);
   let sent = 0;
   for (const p of notSubmitted) {
-    if (await alreadySent(p.id, "teamwork_reminder", day)) continue;
+    // Someone with Recovery too may have had that reminder instead: it is the same note.
+    if (
+      (await alreadySent(p.id, "teamwork_reminder", day)) ||
+      (await alreadySent(p.id, "recovery_reminder", day))
+    )
+      continue;
     await transaction((tx) =>
       notify(tx, {
         userId: p.id,

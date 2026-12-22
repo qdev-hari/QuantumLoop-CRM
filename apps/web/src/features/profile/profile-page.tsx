@@ -1,3 +1,4 @@
+import { employmentLabel } from "@crm/shared/people";
 import { timeAgo } from "@crm/shared/time";
 import { queryOptions, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -9,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { confirmAction } from "@/components/ui/confirm";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Avatar, Badge, Facts, Panel, PanelHeader } from "@/components/ui/display";
-import { Field, FormGrid, Input, Select } from "@/components/ui/field";
+import { Field, FormGrid, Input, Select, Textarea } from "@/components/ui/field";
 import { api, call, errorMessage, upload } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { DIRECTORY_KEY, presenceLabel } from "@/lib/people";
@@ -207,6 +208,8 @@ export function ProfilePage({ id }: { id: number }) {
             items={[
               ["Email", p.email],
               ["Phone", p.phone],
+              ...(p.designation ? [["Designation", p.designation] as const] : []),
+              ...(p.department ? [["Department", p.department] as const] : []),
               ["Birthday", birthdayLabel(p.birthday)],
               ["Joined", p.joinedOn ? formatDay(p.joinedOn) : null],
               ...(p.branch ? [["Branch", p.region ? `${p.branch}, ${p.region}` : p.branch] as const] : []),
@@ -228,9 +231,18 @@ export function ProfilePage({ id }: { id: number }) {
               items={[
                 ["Date of birth", p.private.dob ? formatDay(p.private.dob) : null],
                 ["Employee ID", p.private.employeeCode],
+                ["Employment type", employmentLabel(p.private.employmentType)],
+                ["Alternate number", p.private.altPhone],
+                ["Residential address", p.private.homeAddress],
                 ["Blood group", p.private.bloodGroup],
                 ["Emergency contact", p.private.emergencyName],
                 ["Emergency phone", p.private.emergencyPhone],
+                [
+                  "Documents verified",
+                  p.private.documents
+                    ? `${p.private.documents.label}${p.private.documents.by ? ` · by ${p.private.documents.by}` : ""}${p.private.documents.at ? `, ${formatDay(p.private.documents.at.slice(0, 10))}` : ""}`
+                    : null,
+                ],
                 ["Last sign-in", p.private.lastLoginAt ? formatDateTime(p.private.lastLoginAt) : null],
               ]}
             />
@@ -272,6 +284,8 @@ function EditDialog({
     bloodGroup: p.private?.bloodGroup ?? "",
     emergencyName: p.private?.emergencyName ?? "",
     emergencyPhone: p.private?.emergencyPhone ?? "",
+    altPhone: p.private?.altPhone ?? "",
+    homeAddress: p.private?.homeAddress ?? "",
   });
   const upd = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
   const save = useOptimistic({
@@ -327,6 +341,28 @@ function EditDialog({
                   onChange={(e) => upd({ bloodGroup: e.target.value })}
                   placeholder="Not set"
                   options={BLOOD_GROUPS.map((g) => ({ value: g, label: g }))}
+                />
+              )}
+            </Field>
+            <Field label="Alternate number">
+              {(f) => (
+                <Input
+                  {...f}
+                  type="tel"
+                  maxLength={30}
+                  value={form.altPhone}
+                  onChange={(e) => upd({ altPhone: e.target.value })}
+                />
+              )}
+            </Field>
+            <Field label="Residential address" className="sm:col-span-2">
+              {(f) => (
+                <Textarea
+                  {...f}
+                  rows={2}
+                  maxLength={500}
+                  value={form.homeAddress}
+                  onChange={(e) => upd({ homeAddress: e.target.value })}
                 />
               )}
             </Field>

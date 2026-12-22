@@ -336,6 +336,20 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     modules: [...EVERYDAY],
   },
   {
+    name: "Accounts",
+    description: "Checks and verifies the payments reported, and downloads reports.",
+    reach: "all",
+    permissions: ["cases.close", "reports.export"],
+    modules: ["dashboard", "chat", "reminders", "attendance", "cases"],
+  },
+  {
+    name: "HR",
+    description: "Adds and looks after people, and decides attendance.",
+    reach: "all",
+    permissions: ["people.manage", "attendance.approve", "reports.export"],
+    modules: ["dashboard", "chat", "reminders", "attendance", "team_work"],
+  },
+  {
     name: "Read-only Auditor",
     description: "Looks at everyone's attendance, work and history. Changes nothing.",
     reach: "all",

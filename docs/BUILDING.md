@@ -94,6 +94,14 @@ cases as it does for leads.
 - **Anyone working on a case may add a visit of their own** (`scheduleVisit`); sending someone else needs
   `cases.manage`. The case's manager is told.
 - **A visit goes to the case's address**; nobody types one. Editing it moves the visits still to be made.
+- **The daily report** (`cases/daily.ts`, Recovery → Daily report) is worked out from the records, never
+  copied: a visit counts for the person it was given to on the day it ended, a payment or promise for
+  whoever recorded it, a closed case for its assignee, a follow-up for whoever set it (a promise sets one
+  too). The note is Team Work's `work_reports` row, so a person writes one note a day whichever page they use.
+- **Joining details** (`users/hr.ts`): department and designation come from the company's lists
+  (Customise → Company); a name taken off a list stays on the people who have it. Only *that* documents
+  were checked is kept, with who and when, never a number or a copy. Address and second number are
+  private like the date of birth, and kept out of the activity log.
 - **Visit photos** come from the camera only, while the visit is under way, by the person making it. Once
   submitted they cannot be added to or removed. A visit rule can ask for one; without it a reason is given.
 - **The outcome decides what a visit's form asks** (`outcomeAsks` in `shared/records.ts`, by the option's key,

@@ -1,9 +1,11 @@
-// Two company settings that save on their own: strict task rules, and letting the platform's support look in.
+// Company settings that save on their own: strict task rules, departments and designations, and letting
+// the platform's support look in.
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Panel, PanelHeader, Skeleton } from "@/components/ui/display";
-import { Checkbox, Field, Select } from "@/components/ui/field";
+import { Checkbox, Field, Select, Textarea } from "@/components/ui/field";
+import { staffListsQuery } from "@/features/users/person-dialog";
 import { api, call } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { useOptimistic } from "@/lib/query";
@@ -42,6 +44,80 @@ export function TaskRules() {
           <Skeleton className="h-8" />
         )}
       </div>
+    </Panel>
+  );
+}
+
+/** Offered when adding people. One per line; a name taken off stays on the people who have it. */
+export function StaffLists() {
+  const { data } = useQuery(staffListsQuery);
+  if (!data) return <Skeleton className="h-48" />;
+  return <StaffListsForm key={JSON.stringify(data)} saved={data} />;
+}
+
+function StaffListsForm({ saved }: { saved: { departments: string[]; designations: string[] } }) {
+  const [departments, setDepartments] = useState(saved.departments.join("\n"));
+  const [designations, setDesignations] = useState(saved.designations.join("\n"));
+  const lines = (t: string) =>
+    t
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+  const save = useOptimistic({
+    mutationFn: () =>
+      call(
+        api.users.lists.$put({
+          json: { departments: lines(departments), designations: lines(designations) },
+        }),
+      ),
+    invalidate: [["staff-lists"]],
+    success: (r) => r.message,
+  });
+  const dirty =
+    departments !== saved.departments.join("\n") || designations !== saved.designations.join("\n");
+  return (
+    <Panel>
+      <PanelHeader
+        title="Departments and designations"
+        description="Offered when adding people. One per line. Taking a name off leaves it on the people who have it."
+      />
+      <form
+        className="grid gap-4 p-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate(undefined);
+        }}
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Departments">
+            {(p) => (
+              <Textarea
+                {...p}
+                rows={6}
+                value={departments}
+                placeholder={"Recovery\nAccounts\nHR"}
+                onChange={(e) => setDepartments(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label="Designations">
+            {(p) => (
+              <Textarea
+                {...p}
+                rows={6}
+                value={designations}
+                placeholder={"Field Executive\nSupervisor\nBranch Manager"}
+                onChange={(e) => setDesignations(e.target.value)}
+              />
+            )}
+          </Field>
+        </div>
+        <div className="flex justify-end">
+          <Button type="submit" loading={save.isPending} disabled={!dirty}>
+            Save lists
+          </Button>
+        </div>
+      </form>
     </Panel>
   );
 }

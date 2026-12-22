@@ -162,7 +162,11 @@ export const WIDGETS: WidgetDef[] = [
   number("Work", "tasks", "tasks_due", "Tasks due", "Due on the day", { to: "/tasks", filtered: true }),
   number("Work", "tasks", "tasks_overdue", "Overdue tasks", "", { to: "/tasks", filtered: true }),
   number("Work", "tasks", "tasks_open", "Open tasks", "", { to: "/tasks", filtered: true }),
-  number("Work", "tasks", "tasks_done", "Tasks finished, last 7 days", "", { to: "/tasks", filtered: true }),
+  number("Work", "tasks", "tasks_done", "Tasks finished, last 7 days", "", {
+    to: "/tasks",
+    search: { when: "completed" },
+    filtered: true,
+  }),
   panel("Work", "my_tasks", "My tasks", "What is yours, soonest first", { module: "tasks" }),
   number("Work", "projects", "projects_active", "Active projects", "", { to: "/projects" }),
   number("Work", "projects", "projects_late", "Projects past their date", "", { to: "/projects" }),

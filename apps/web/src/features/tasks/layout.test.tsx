@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { isWhen, TasksLayout, useTasksView } from "./layout";
+import { isWhen, TasksLayout, useTasksView, withoutFinished } from "./layout";
+import { parseTaskSearch } from "./search";
 
 const { mutate } = vi.hoisted(() => ({ mutate: vi.fn() }));
 
@@ -105,6 +106,26 @@ test("reopening the dialog clears the previous draft and applies the new preset"
   expect(screen.getByLabelText("Status")).toHaveValue("To Do");
   expect(screen.getByLabelText("Due")).toHaveValue("");
   expect(screen.getByLabelText("Project")).toHaveValue("7");
+});
+
+test("finished tasks are hidden unless asked for", () => {
+  expect(parseTaskSearch({}).closed).toBeUndefined();
+  expect(parseTaskSearch({ closed: 1 }).closed).toBe("1");
+  render(<TasksLayout />);
+  expect(screen.getByLabelText("Show finished")).not.toBeChecked();
+});
+
+test("hiding finished tasks keeps open work under a finished parent", () => {
+  const t = (id: number, parentId: number | null, closedAs: string | null) => ({ id, parentId, closedAs });
+  const list = [
+    t(1, null, null),
+    t(2, 1, "won"),
+    t(3, null, "won"),
+    t(4, 3, null),
+    t(5, 3, "won"),
+    t(6, 99, "won"),
+  ];
+  expect(withoutFinished(list).map((x) => x.id)).toEqual([1, 2, 4]);
 });
 
 test("today, upcoming, overdue and completed sort tasks by their due date and status", () => {

@@ -2,6 +2,7 @@
 // everyone; people with "Add and manage people" see and manage those they reach (manage.ts).
 import { roleWithin } from "@crm/shared/access";
 import { ROLES, type Role } from "@crm/shared/enums";
+import { cleanList, STAFF_LIST_MAX, STAFF_NAME_MAX } from "@crm/shared/people";
 import { and, asc, sql as dsql, eq, ne, or } from "drizzle-orm";
 import { z } from "zod";
 import { managerOnly, requirePermission } from "../../auth/middleware";
@@ -24,6 +25,7 @@ import { publishMany } from "../../lib/realtime";
 import { allowedFor, within } from "../../lib/scope";
 import { idParam, isEmail, str, v } from "../../lib/validate";
 import { chosenRoles, presetRole, roleNamesByUser, setUserRoles } from "../roles/service";
+import { hidePrivate, hrSet, managedHrBody, ownHrBody, saveStaffLists, staffLists } from "./hr";
 import {
   assertFreeLogins,
   assertStillReached,
@@ -47,6 +49,8 @@ const publicUser = {
   branchId: users.branchId,
   reportsTo: users.reportsTo,
   territory: users.territory,
+  department: users.department,
+  designation: users.designation,
   lastLoginAt: users.lastLoginAt,
   createdAt: users.createdAt,
   avatar: users.avatarStored,
@@ -66,7 +70,11 @@ const place = {
   territory: str(200).optional(),
   // Other branches they look after; managers only.
   alsoBranches: z.array(z.number().int().positive()).max(200).optional(),
+  // What is recorded when they join (hr.ts).
+  ...ownHrBody,
+  ...managedHrBody,
 };
+const listBody = z.array(z.string().max(STAFF_NAME_MAX)).max(STAFF_LIST_MAX);
 
 const onlyManagers = (me: { role: Role }, given: unknown) => {
   if (given !== undefined && me.role !== "manager")
@@ -80,6 +88,34 @@ export const usersRoutes = router()
   .get("/directory", async (c) => {
     return c.json({ users: await directory() });
   })
+
+  // The company's departments and designations, offered when adding people.
+  .get("/lists", async (c) => c.json(await staffLists()))
+  .put(
+    "/lists",
+    managerOnly,
+    v("json", z.object({ departments: listBody, designations: listBody })),
+    async (c) => {
+      const body = c.req.valid("json");
+      const lists = {
+        departments: cleanList(body.departments.join("\n")),
+        designations: cleanList(body.designations.join("\n")),
+      };
+      await db.transaction(async (tx) => {
+        await saveStaffLists(tx, lists);
+        await logActivity(
+          tx,
+          c.get("user"),
+          "Company Settings Changed",
+          "company_settings",
+          null,
+          "Departments and designations",
+          `${lists.departments.length} departments, ${lists.designations.length} designations`,
+        );
+      });
+      return c.json({ ...lists, message: "Lists saved." });
+    },
+  )
 
   .get("/", requirePermission("people.manage"), async (c) => {
     const [ids, rows, namesFor, extra] = await Promise.all([
@@ -152,6 +188,7 @@ export const usersRoutes = router()
         await assertFreeLogins(tx, { employeeCode, phone }, null);
         await checkBranch(tx, body.branchId ?? null);
         await checkReportsTo(me, tx, body.reportsTo ?? null, null);
+        const joining = await hrSet(body, null, me.id, tx);
         const [row] = await tx
           .insert(users)
           .values({
@@ -164,6 +201,7 @@ export const usersRoutes = router()
             branchId: body.branchId ?? null,
             reportsTo: body.reportsTo ?? null,
             territory: body.territory || null,
+            ...joining,
             ...(passwordHash ? { passwordHash, passwordSetAt: new Date(), mustChangePassword: true } : {}),
           })
           .returning(publicUser);
@@ -221,7 +259,8 @@ export const usersRoutes = router()
       if (body.territory !== undefined) set.territory = body.territory || null;
       if (body.branchId !== undefined) set.branchId = body.branchId;
       if (body.reportsTo !== undefined) set.reportsTo = body.reportsTo;
-      const { googleSub: _, ...shown } = set;
+      Object.assign(set, await hrSet(body, user, me.id));
+      const { googleSub: _, docsCheckedAt: _at, ...shown } = set;
       const changes = changesIn(user, shown);
       await db.transaction(async (tx) => {
         if (changes) {
@@ -237,6 +276,7 @@ export const usersRoutes = router()
           if ("branchId" in a) await checkBranch(tx, set.branchId ?? null);
           if ("reportsTo" in a) await checkReportsTo(me, tx, set.reportsTo ?? null, id);
           await tx.update(users).set(set).where(eq(users.id, id));
+          const named = await readable(changes);
           const emailOnly = Object.keys(a).length === 1 && "email" in a;
           await logActivity(
             tx,
@@ -246,7 +286,7 @@ export const usersRoutes = router()
             id,
             set.name ?? user.name,
             emailOnly ? `${user.email ?? ""} → ${set.email}` : Object.keys(a).join(", "),
-            await readable(changes),
+            { before: hidePrivate(named.before), after: hidePrivate(named.after) },
           );
         }
         if (body.alsoBranches) {

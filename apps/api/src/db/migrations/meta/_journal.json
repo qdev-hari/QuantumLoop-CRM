@@ -155,6 +155,13 @@
       "when": 1797839538327,
       "tag": "0021_borrower_photo_paid_extent",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797926028482,
+      "tag": "0022_onboarding_details",
+      "breakpoints": true
     }
   ]
 }

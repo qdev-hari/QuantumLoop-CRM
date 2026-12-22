@@ -55,6 +55,16 @@ export function isWhen(t: { closedAs: string | null; dueDate: string | null }, w
   if (when === "today") return t.dueDate === today;
   return when === "overdue" ? t.dueDate < today : t.dueDate > today;
 }
+
+/** Without the finished tasks. Finished subtasks stay under an open parent; open ones under a finished
+ *  parent are kept, and show on their own. */
+export function withoutFinished<T extends { id: number; parentId: number | null; closedAs: string | null }>(
+  items: readonly T[],
+): T[] {
+  const open = new Set(items.filter((t) => !isFinished(t)).map((t) => t.id));
+  return items.filter((t) => open.has(t.id) || (t.parentId !== null && open.has(t.parentId)));
+}
+
 const WHEN_LABELS: Record<When, string> = {
   today: "Today",
   upcoming: "Upcoming",
@@ -90,7 +100,7 @@ function TasksShell() {
 
   const active: ViewKey =
     VIEWS.slice(1).find((v) => pathname === v.to || pathname.startsWith(`${v.to}/`))?.value ?? "list";
-  const showClosed = search.closed !== "0";
+  const showClosed = search.closed === "1";
   const names = useNames("task");
   const projectNames = useNames("project");
   // The company's own dropdowns that show in the list, as filters.
@@ -112,10 +122,11 @@ function TasksShell() {
       ),
     [data.items, where, config],
   );
-  const scoped = useMemo(
-    () => scopeTasks(items, { meId: me.id, assignee: search.assignee, project: search.project ?? null }),
-    [items, me.id, search.assignee, search.project],
-  );
+  const scoped = useMemo(() => {
+    const by = { meId: me.id, assignee: search.assignee, project: search.project ?? null };
+    const every = scopeTasks(items, by);
+    return showClosed ? every : { all: every.all, top: scopeTasks(withoutFinished(items), by).top };
+  }, [items, me.id, search.assignee, search.project, showClosed]);
 
   const setFilter = (patch: Partial<TaskSearch>) =>
     navigate({
@@ -147,7 +158,8 @@ function TasksShell() {
     today: todayIst(),
     newTask: (preset) => setCreating({ projectId: search.project ?? null, ...preset }),
   };
-  const shown = scoped.top.filter((t) => showClosed || !isFinished(t)).length;
+  const when = active === "list" ? search.when : undefined;
+  const shown = when ? view.all.filter((t) => isWhen(t, when, view.today)).length : scoped.top.length;
 
   return (
     <ViewContext.Provider value={view}>
@@ -272,7 +284,7 @@ function TasksShell() {
                   <Checkbox
                     label="Show finished"
                     checked={showClosed}
-                    onChange={(e) => setFilter({ closed: e.target.checked ? undefined : "0" })}
+                    onChange={(e) => setFilter({ closed: e.target.checked ? "1" : undefined })}
                   />
                 </div>
               )}

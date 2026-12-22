@@ -8,6 +8,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { db } from "../../db/client";
 import {
   activityLogs,
+  attendanceSettings,
   borrowers,
   caseEvents,
   cases,
@@ -18,6 +19,7 @@ import {
 import { storage } from "../../lib/storage";
 import { client, makeUser, resetDb, type TestUser } from "../../test/helpers";
 import { clearUnusedFiles } from "../files/service";
+import { sendRecoveryDigest, sendRecoveryReminders } from "./daily-jobs";
 import { sendCaseReminders } from "./jobs";
 import { clock } from "./visits";
 
@@ -926,5 +928,108 @@ describe("general tasks", () => {
     const give = (who: string) => as("Vani").patch(`/api/tasks/${id}`, { assigneeIds: [p[who]!.id] });
     expect(await message(give("Feroz"))).toContain("another branch");
     expect(await status(give("Farah"))).toBe(200);
+  });
+});
+
+describe("the daily report", () => {
+  test("is worked out from what each person recorded, and seen by their managers only", async () => {
+    const id = await newCase({ assigneeId: p.Farah!.id });
+    const visit = await newVisit(id);
+    await start(visit);
+    expect(await status(submit(visit))).toBe(200);
+    await newVisit(id); // planned for today, not made
+    const pay = (body: Record<string, unknown>) =>
+      as("Farah").json("POST", `/api/cases/${id}/payments`, body);
+    await pay({ kind: "reported", amount: 2000, day: today, extent: "partial", reference: "UTR 1" });
+    await pay({ kind: "promise", amount: 5000, day: addDays(today, 2) });
+    const paid = (await detail(id)).payments.find((x: { kind: string }) => x.kind === "reported");
+    await as("Vani").json("POST", `/api/cases/payments/${paid.id}/decide`, { status: "verified" });
+    await as("Farah").json("POST", `/api/cases/${id}/followups`, {
+      day: addDays(today, 3),
+      reason: "Call back",
+    });
+    const other = await newCase({ assigneeId: p.Farah!.id });
+    await as("Vani").json("POST", `/api/cases/${other}/stage`, {
+      stage: "Closed",
+      reason: "Paid in full",
+      note: "Bank confirmed.",
+    });
+
+    const mine = await as("Farah").json("GET", "/api/cases/daily/day");
+    expect(mine.figures).toEqual({
+      visits: 1,
+      unsuccessful: 0,
+      notMade: 1,
+      collected: 2000,
+      payments: 1,
+      verified: 2000,
+      promises: 1,
+      promised: 5000,
+      closed: 1,
+      // Hers, and the one the promise set to check on it.
+      followUps: 2,
+    });
+    expect(mine.visits.map((v: { status: string }) => v.status).sort()).toEqual(["completed", "scheduled"]);
+    expect(mine.closed[0]).toMatchObject({ id: other, stage: "Closed" });
+    expect(mine.editable).toBe(true);
+
+    // Kiran works beside her and sees only his own; Feroz's manager does not see her.
+    expect(await status(as("Kiran").get(`/api/cases/daily/day?userId=${p.Farah!.id}`))).toBe(403);
+    expect(await status(as("Farah").get("/api/cases/daily/team"))).toBe(403);
+    const team = await as("Vani").json("GET", "/api/cases/daily/team");
+    expect(team.people.map((x: { name: string }) => x.name)).toEqual(["Farah"]);
+    expect(team.notSubmitted).toEqual([{ id: p.Farah!.id, name: "Farah" }]);
+    expect((await as("Sana").json("GET", "/api/cases/daily/team")).people).toEqual([]);
+    expect((await as("Vani").json("GET", `/api/cases/daily/day?userId=${p.Farah!.id}`)).figures.visits).toBe(
+      1,
+    );
+
+    // Her note is the same one Team Work shows.
+    await as("Farah").json("PUT", "/api/cases/daily/day/report", { done: "One visit, part payment." });
+    const after = await as("Vani").json("GET", "/api/cases/daily/team");
+    expect([after.notSubmitted, after.people[0].report.done]).toEqual([[], "One visit, part payment."]);
+
+    const range = await as("Vani").json(
+      "GET",
+      `/api/cases/daily/range?from=${addDays(today, -6)}&to=${today}`,
+    );
+    expect(range.totals).toMatchObject({ visits: 1, collected: 2000, closed: 1 });
+    expect(range.people[0]).toMatchObject({ name: "Farah", notes: 1 });
+    expect(
+      await status(as("Vani").get(`/api/cases/daily/range?from=${addDays(today, -100)}&to=${today}`)),
+    ).toBe(400);
+    const book = await as("Vani").get(`/api/cases/daily/range.xlsx?from=${today}&to=${today}`);
+    expect([book.status, book.headers.get("content-type")]).toEqual([
+      200,
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ]);
+    expect(await status(as("Farah").get("/api/cases/daily/range.xlsx"))).toBe(403);
+  }, 30_000);
+
+  test("the evening reminder and the managers' line", async () => {
+    await db.update(attendanceSettings).set({ workingDays: [0, 1, 2, 3, 4, 5, 6] });
+    await db
+      .insert(attendanceSettings)
+      .values({ id: 1, workingDays: [0, 1, 2, 3, 4, 5, 6] })
+      .onConflictDoNothing();
+    const id = await newCase({ assigneeId: p.Farah!.id });
+    const visit = await newVisit(id);
+    await start(visit);
+    await submit(visit);
+    await as("Farah").json("POST", `/api/cases/${id}/payments`, {
+      kind: "reported",
+      amount: 185000,
+      day: today,
+      reference: "UTR 2",
+    });
+    expect(await sendRecoveryReminders(at("18:00"))).toBe(0);
+    expect(await sendRecoveryReminders(at("18:35"))).toBe(1);
+    expect(await sendRecoveryReminders(at("19:00"))).toBe(0);
+    expect(await sendRecoveryDigest(at("20:05"))).toBe(1);
+    const [line] = await db
+      .select()
+      .from(notifications)
+      .where(and(eq(notifications.userId, p.Boss!.id), eq(notifications.kind, "recovery_digest")));
+    expect(line!.title).toBe("Today: 0 of 1 reports in · 1 visit · ₹1,85,000 reported");
   });
 });

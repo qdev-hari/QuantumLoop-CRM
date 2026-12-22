@@ -37,7 +37,7 @@ import { useOptimistic } from "@/lib/query";
 import { setupQuery } from "@/lib/setup";
 import { cn, formatDay, plural } from "@/lib/utils";
 import { CaseRules } from "./case-rules";
-import { SupportAccess, TaskRules } from "./company-rules";
+import { StaffLists, SupportAccess, TaskRules } from "./company-rules";
 import { ICON_BOX, isPicture, LOGO_BOX, PICTURE_TYPES, picturePng } from "./logo-image";
 
 export const CUSTOMIZE_TABS = ["fields", "stages", "lists", "visits", "company"] as const;
@@ -173,6 +173,7 @@ export function CustomizePage({ tab: askedTab, record }: { tab?: Tab; record?: R
         {tab === "company" && (
           <>
             <CompanyTab />
+            <StaffLists />
             <TaskRules />
             <SupportAccess />
           </>
