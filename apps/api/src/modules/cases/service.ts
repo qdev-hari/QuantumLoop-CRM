@@ -158,6 +158,11 @@ async function cleanValues(
     given[k] = typeof raw === "string" ? raw.trim().slice(0, MAX[k] ?? 500) : raw;
   }
   const values = cleanBuiltIn("case", config, given, existing);
+  // Nothing is owed on a case with nothing due: leave it empty rather than 0.
+  if (typeof values.amountDue === "number" && values.amountDue <= 0) {
+    const message = "Amount due: enter an amount above 0, or leave it empty.";
+    throw badRequest(message, { amountDue: message });
+  }
   const custom = await cleanCustom(tx, config, input.custom, existing?.custom, { me, type: "case" });
   const missing = missingFields("case", config, (k) => values[k] ?? custom[k], !existing);
   const first = Object.values(missing)[0];
@@ -433,6 +438,48 @@ export async function assign(
       .onConflictDoNothing();
     await tx.delete(workTaskAssignees).where(theirs);
   }
+  // Nobody has it now: what was planned waits for whoever gets the case next. Tasks are given on their own.
+  if (before && !input.assigneeId) {
+    await tx
+      .update(caseVisits)
+      .set({ assigneeId: null })
+      .where(
+        and(
+          eq(caseVisits.caseId, row.id),
+          eq(caseVisits.assigneeId, before),
+          eq(caseVisits.status, "scheduled"),
+        ),
+      );
+    await tx
+      .update(caseFollowups)
+      .set({ ownerId: null })
+      .where(
+        and(
+          eq(caseFollowups.caseId, row.id),
+          eq(caseFollowups.ownerId, before),
+          eq(caseFollowups.status, "open"),
+        ),
+      );
+  }
+  // Someone has it again: what was waiting with nobody is theirs.
+  if (input.assigneeId) {
+    await tx
+      .update(caseVisits)
+      .set({ assigneeId: input.assigneeId })
+      .where(
+        and(eq(caseVisits.caseId, row.id), isNull(caseVisits.assigneeId), eq(caseVisits.status, "scheduled")),
+      );
+    await tx
+      .update(caseFollowups)
+      .set({ ownerId: input.assigneeId })
+      .where(
+        and(
+          eq(caseFollowups.caseId, row.id),
+          isNull(caseFollowups.ownerId),
+          eq(caseFollowups.status, "open"),
+        ),
+      );
+  }
   const [from, to] = [await nameOf(tx, before), await nameOf(tx, input.assigneeId)];
   await record(
     tx,
@@ -473,6 +520,11 @@ export async function assignCase(
       });
       await tell(tx, input.managerId, me, id, "case_assigned", `You now manage ${caseNumber(id)}`);
     }
+    // Nobody may give away their own sight of a case: it would be out of reach until someone else found it.
+    if (me.role !== "manager" && !(await mayOnCase(tx, me, id, "cases.manage")))
+      throw badRequest(
+        "You would no longer see this case once nobody has it. Give it to someone you look after, or ask its manager to unassign it.",
+      );
     changed();
     return { ok: true, message: "Assignment saved." };
   });
@@ -669,11 +721,8 @@ export async function capabilities(
 ) {
   const open = !isClosed(config, row.stage);
   const manage = await mayOnCase(tx, me, row.id, "cases.manage");
-  return {
-    manage,
-    close: await mayOnCase(tx, me, row.id, "cases.close"),
-    work: works && open,
-    open,
-    move: row.assigneeId === me.id || row.managerId === me.id || manage,
-  };
+  const close = await mayOnCase(tx, me, row.id, "cases.close");
+  // Between open stages: its people and its managers. Finishing and reopening: `close`.
+  const stage = row.assigneeId === me.id || row.managerId === me.id || manage;
+  return { manage, close, work: works && open, open, stage, move: stage || close };
 }

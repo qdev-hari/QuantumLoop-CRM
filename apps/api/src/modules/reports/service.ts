@@ -16,7 +16,7 @@ import {
 } from "@crm/shared/records";
 import type { ReportColumn, ReportKey, ReportRow } from "@crm/shared/reports";
 import { addDays, daysBetween, nowTimeIst, todayIst } from "@crm/shared/time";
-import { and, asc, between, desc, eq, gte, lte, notInArray, type SQL, sql } from "drizzle-orm";
+import { and, asc, between, desc, eq, gte, lte, ne, notInArray, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "../../db/client";
 import {
@@ -440,7 +440,8 @@ async function payments(q: ReportInput): Promise<ReportResult> {
         caseMatches(q.f, cases.assigneeId),
         between(casePayments.day, q.from, q.to),
         stageIs(q),
-        q.status ? eq(casePayments.status, q.status) : undefined,
+        // A withdrawn one was a mistake: listed only when asked for.
+        q.status ? eq(casePayments.status, q.status) : ne(casePayments.status, "withdrawn"),
       ),
     )
     .orderBy(desc(casePayments.day), desc(casePayments.id))
@@ -452,6 +453,7 @@ async function payments(q: ReportInput): Promise<ReportResult> {
     unverified: "Reported, not verified",
     verified: "Verified",
     rejected: "Could not verify",
+    withdrawn: "Withdrawn as a mistake",
   };
   return {
     columns: [

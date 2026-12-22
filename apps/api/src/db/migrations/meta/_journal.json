@@ -162,6 +162,13 @@
       "when": 1797926028482,
       "tag": "0022_onboarding_details",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797937703038,
+      "tag": "0023_payment_withdrawn",
+      "breakpoints": true
     }
   ]
 }

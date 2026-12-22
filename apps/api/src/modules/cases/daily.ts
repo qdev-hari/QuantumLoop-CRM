@@ -7,7 +7,7 @@
 // follow-up to whoever set it.
 import { caseNumber } from "@crm/shared/records";
 import { daysBetween, todayIst } from "@crm/shared/time";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { db } from "../../db/client";
 import {
   attendanceDays,
@@ -80,8 +80,8 @@ export async function figuresBy(from: string, to: string): Promise<Map<number, F
       WHERE assignee_id IS NOT NULL AND status IN ('scheduled', 'started') AND day >= ${from} AND day <= ${to}
       GROUP BY 1`),
     db.execute<{ u: number; kind: string; n: number; amount: number; verified: number }>(sql`
-      SELECT created_by AS u, kind, count(*) FILTER (WHERE status <> 'rejected')::int AS n,
-        coalesce(sum(amount) FILTER (WHERE status <> 'rejected'), 0)::float8 AS amount,
+      SELECT created_by AS u, kind, count(*) FILTER (WHERE status NOT IN ('rejected', 'withdrawn'))::int AS n,
+        coalesce(sum(amount) FILTER (WHERE status NOT IN ('rejected', 'withdrawn')), 0)::float8 AS amount,
         coalesce(sum(amount) FILTER (WHERE status = 'verified'), 0)::float8 AS verified
       FROM ${casePayments}
       WHERE created_by IS NOT NULL AND ${inRange(casePayments.createdAt)}
@@ -170,7 +170,14 @@ export async function recoveryDay(viewer: Viewer, userId: number, day: string, n
       .from(casePayments)
       .innerJoin(cases, eq(cases.id, casePayments.caseId))
       .innerJoin(borrowers, eq(borrowers.id, cases.borrowerId))
-      .where(and(eq(casePayments.createdBy, userId), inDay(casePayments.createdAt)))
+      // One withdrawn as a mistake is not part of anyone's day.
+      .where(
+        and(
+          eq(casePayments.createdBy, userId),
+          inDay(casePayments.createdAt),
+          ne(casePayments.status, "withdrawn"),
+        ),
+      )
       .orderBy(casePayments.createdAt)
       .limit(300),
     db

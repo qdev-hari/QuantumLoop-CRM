@@ -911,7 +911,16 @@ export function cleanValue(
     case "money": {
       const n = typeof text === "number" ? text : Number(String(text).replace(/[₹,\s]/g, ""));
       if (!Number.isFinite(n) || Math.abs(n) >= 1e15) return problem("enter a number.");
+      if (f.type === "money" && n < 0) return problem("enter 0 or more.");
       return { value: f.type === "money" ? Math.round(n * 100) / 100 : n };
+    }
+    case "phone": {
+      const s = String(text);
+      // An old value saved before this check stays as it is, so it never blocks an unrelated edit.
+      if (typeof existing === "string" && s === existing.trim()) return { value: s };
+      const digits = s.replace(/\D/g, "").length;
+      if (!/^[\d\s+\-()./]+$/.test(s) || digits < 7 || digits > 15) return problem("enter a phone number.");
+      return { value: s };
     }
     case "date":
       return typeof text === "string" && isIsoDate(text) ? { value: text } : problem("enter a valid date.");

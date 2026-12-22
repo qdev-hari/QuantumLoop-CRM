@@ -129,7 +129,7 @@ export function CasePage() {
           key: "reason",
           label: "Why it is changing",
           required: true,
-          hint: "Planned visits and open follow-ups go with it.",
+          hint: "Planned visits and open follow-ups go with it. With nobody, they wait for whoever gets the case next.",
           when: (v) => !!c.assigneeId && v.assigneeId !== String(c.assigneeId),
         },
       ],
@@ -264,8 +264,9 @@ function StagePicker({ detail: { case: c, can }, ask }: Part) {
     success: (r) => r.message,
   });
   const was = isClosed(config, c.stage);
+  // Finishing, and anything from a finished case, needs `close`; between open stages, `stage`.
   const stages = movesFrom(config, c.stage, mover).filter(
-    (s) => s.key === c.stage || can.close || (!was && s.kind === "open"),
+    (s) => s.key === c.stage || (s.kind !== "open" || was ? can.close : can.stage),
   );
   if (!can.move || stages.length < 2) return <StageBadge type="case" stage={c.stage} className="h-8 px-3" />;
   return (
@@ -518,6 +519,25 @@ function Tasks({ detail: { case: c, tasks, can } }: Pick<Part, "detail">) {
 }
 
 function Payments({ detail: { case: c, payments, can }, ask }: Part) {
+  const me = useMe();
+  const because = (
+    id: number,
+    path: "withdraw" | "reopen",
+    title: string,
+    description: string,
+    label: string,
+  ) =>
+    ask({
+      title,
+      description,
+      submit: path === "withdraw" ? "Withdraw" : "Undo",
+      invalidate: ["cases"],
+      fields: [{ key: "reason", label, required: true }],
+      send: (v) =>
+        call(
+          api.cases.payments[":id"][path].$post({ param: { id: String(id) }, json: { reason: v.reason! } }),
+        ),
+    });
   const add = (kind: "promise" | "reported") => {
     const promise = kind === "promise";
     ask({
@@ -616,6 +636,10 @@ function Payments({ detail: { case: c, payments, can }, ask }: Part) {
         {payments.map((p) => {
           const [label, tone] = payStatus(p.status);
           const promise = p.kind === "promise";
+          const mine = p.createdBy === me.id;
+          // Those who decide it: managers for a promise, those who verify for a payment.
+          const decides = promise ? can.manage : can.close;
+          const undecided = p.status === "open" || p.status === "unverified";
           return (
             <li key={p.id} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5">
               <div className="min-w-0 flex-1 basis-56">
@@ -643,13 +667,16 @@ function Payments({ detail: { case: c, payments, can }, ask }: Part) {
               <Badge tone={tone}>{label}</Badge>
               {p.status === "open" && can.work && (
                 <div className="flex gap-1">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => decide(p.id, "kept", "They kept the promise")}
-                  >
-                    Kept
-                  </Button>
+                  {/* Someone else confirms a promise they noted. */}
+                  {(!mine || me.role === "manager") && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => decide(p.id, "kept", "They kept the promise")}
+                    >
+                      Kept
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     variant="ghost"
@@ -676,6 +703,40 @@ function Payments({ detail: { case: c, payments, can }, ask }: Part) {
                     Reject
                   </Button>
                 </div>
+              )}
+              {undecided && (mine || decides) && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    because(
+                      p.id,
+                      "withdraw",
+                      promise ? "Withdraw this promise" : "Withdraw this payment",
+                      "For one recorded by mistake. It stays in the history and counts in no total.",
+                      "What was wrong",
+                    )
+                  }
+                >
+                  Withdraw
+                </Button>
+              )}
+              {!undecided && decides && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    because(
+                      p.id,
+                      "reopen",
+                      "Undo this decision",
+                      promise ? "The promise is waiting again." : "The payment waits to be verified again.",
+                      "Why",
+                    )
+                  }
+                >
+                  Undo
+                </Button>
               )}
             </li>
           );

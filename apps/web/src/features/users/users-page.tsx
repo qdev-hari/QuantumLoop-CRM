@@ -244,8 +244,9 @@ export function UsersPage() {
                           onSelect={async () => {
                             const ok = await confirmAction({
                               title: `Remove ${u.name}?`,
-                              description:
-                                "Their attendance and daily summaries are deleted too. Their leads are kept but become unassigned, and projects they manage move to you. This cannot be undone. To keep their history, deactivate them instead.",
+                              description: me.modules.includes("cases")
+                                ? "Their attendance and daily summaries are deleted too, and projects they manage move to you. Someone with cases, visits or payments in their name cannot be removed: deactivate them instead. This cannot be undone."
+                                : "Their attendance and daily summaries are deleted too. Their leads are kept but become unassigned, and projects they manage move to you. This cannot be undone. To keep their history, deactivate them instead.",
                               confirmLabel: "Remove user",
                               danger: true,
                             });

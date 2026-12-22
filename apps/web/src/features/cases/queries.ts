@@ -14,6 +14,7 @@ export type CaseFilters = {
   branch?: number;
   assignee?: string;
   priority?: string;
+  money?: "verify" | "promises";
   where?: Record<string, string>;
   page?: number;
 };
@@ -27,6 +28,7 @@ const fetchCases = (f: CaseFilters) =>
         ...(f.branch ? { branch: String(f.branch) } : {}),
         ...(f.assignee ? { assignee: f.assignee } : {}),
         ...(f.priority ? { priority: f.priority } : {}),
+        ...(f.money ? { money: f.money } : {}),
         ...(f.where ? { where: JSON.stringify(f.where) } : {}),
         page: String(f.page ?? 1),
       },

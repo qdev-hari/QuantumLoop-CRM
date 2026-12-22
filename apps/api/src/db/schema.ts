@@ -1488,7 +1488,8 @@ export const casePayments = pgTable(
     channel: text("channel"),
     reference: text("reference"),
     note: text("note"),
-    // promise: open | kept | broken. reported: unverified | verified | rejected.
+    // promise: open | kept | broken | withdrawn. reported: unverified | verified | rejected | withdrawn.
+    // Withdrawn is a mistake taken back: it counts in no total.
     status: text("status").notNull(),
     decidedBy: integer("decided_by").references(() => users.id, { onDelete: "set null" }),
     decidedAt: ts("decided_at"),
@@ -1502,7 +1503,7 @@ export const casePayments = pgTable(
     check("case_payments_extent_check", sql`${t.extent} IN ('full', 'partial')`),
     check(
       "case_payments_status_check",
-      sql`(${t.kind} = 'promise' AND ${t.status} IN ('open', 'kept', 'broken')) OR (${t.kind} = 'reported' AND ${t.status} IN ('unverified', 'verified', 'rejected'))`,
+      sql`(${t.kind} = 'promise' AND ${t.status} IN ('open', 'kept', 'broken', 'withdrawn')) OR (${t.kind} = 'reported' AND ${t.status} IN ('unverified', 'verified', 'rejected', 'withdrawn'))`,
     ),
   ],
 );
@@ -1515,6 +1516,8 @@ export const caseFollowups = pgTable(
       .notNull()
       .references(() => cases.id, { onDelete: "cascade" }),
     visitId: integer("visit_id").references(() => caseVisits.id, { onDelete: "set null" }),
+    // The promise this reminds someone to check: it closes when the promise is decided or withdrawn.
+    paymentId: integer("payment_id").references(() => casePayments.id, { onDelete: "set null" }),
     ownerId: integer("owner_id").references(() => users.id, { onDelete: "set null" }),
     day: day("day").notNull(),
     priority: text("priority"),

@@ -101,7 +101,7 @@ describe("numbers", () => {
         lenderId: lender,
         borrowerName: `B${n}`,
         reference: `R${n}`,
-        phone: "1",
+        phone: "9848000001",
         address: "a",
         amountDue: 1000,
         ...extra,

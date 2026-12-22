@@ -121,7 +121,12 @@ describe("who sees a case (UAT-02)", () => {
       ]);
     expect(
       await status(
-        as("Kiran").post("/api/cases", { lenderId: bank, borrowerName: "X", phone: "1", address: "a" }),
+        as("Kiran").post("/api/cases", {
+          lenderId: bank,
+          borrowerName: "X",
+          phone: "9848000001",
+          address: "a",
+        }),
       ),
     ).toBe(403);
   });
@@ -182,7 +187,7 @@ describe("creating and assigning", () => {
       as("Vani").post("/api/cases", {
         lenderId: bank,
         borrowerName: "B",
-        phone: "1",
+        phone: "9848000001",
         address: "a",
         ...extra,
       });
@@ -204,7 +209,7 @@ describe("creating and assigning", () => {
         lenderId: bank,
         borrowerId,
         reference: `second-${who}`,
-        phone: "1",
+        phone: "9848000001",
         address: "a",
       });
     expect(await status(second("Sana"))).toBe(404);
@@ -846,7 +851,7 @@ describe("files", () => {
     });
     const { config } = await as("Boss").json("PUT", "/api/customize/records/case", setup);
     const key = config.fields.find((f: { label: string }) => f.label === "Letter").key;
-    const body = { lenderId: bank, borrowerName: "Z", phone: "1", address: "a" };
+    const body = { lenderId: bank, borrowerName: "Z", phone: "9848000001", address: "a" };
     expect(await status(as("Vani").post("/api/cases", body))).toBe(400); // required
     const mine = (await upload("Vani")) as { id: number; name: string };
     const hers = (await upload("Sana")) as { id: number };
@@ -889,7 +894,12 @@ describe("the company's own setup", () => {
     const key = config.fields.find((f: { label: string }) => f.label === "Days overdue").key;
     expect(
       await status(
-        as("Vani").post("/api/cases", { lenderId: bank, borrowerName: "Q", phone: "1", address: "a" }),
+        as("Vani").post("/api/cases", {
+          lenderId: bank,
+          borrowerName: "Q",
+          phone: "9848000001",
+          address: "a",
+        }),
       ),
     ).toBe(400);
     const id = await newCase({ custom: { [key]: "90" } });
@@ -1012,7 +1022,7 @@ describe("the daily report", () => {
       .insert(attendanceSettings)
       .values({ id: 1, workingDays: [0, 1, 2, 3, 4, 5, 6] })
       .onConflictDoNothing();
-    const id = await newCase({ assigneeId: p.Farah!.id });
+    const id = await newCase({ assigneeId: p.Farah!.id, amountDue: 200_000 });
     const visit = await newVisit(id);
     await start(visit);
     await submit(visit);

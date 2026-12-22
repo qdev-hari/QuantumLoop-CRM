@@ -32,6 +32,7 @@ import { AppError, badRequest, conflict, forbidden, notFound } from "../../lib/e
 import { isJpeg, reencodePhoto, sha256Hex } from "../../lib/images";
 import { storage } from "../../lib/storage";
 import { afterCommit, transaction } from "../../lib/tx";
+import { viewersWhere } from "../../lib/viewer";
 import { currentTenant } from "../../tenancy/context";
 import { activeManagerIds, leaveMap } from "../attendance/service";
 import { caseConfig } from "../customize/service";
@@ -639,6 +640,16 @@ export async function correctVisit(
       after: { result: optionLabel(list, chosen), remark: remark || null },
       reason,
     });
+    // A promise or payment the corrected outcome no longer asks for was recorded by mistake.
+    const asks = done ? outcomeAsks(chosen) : null;
+    const stale = (
+      await tx
+        .select()
+        .from(casePayments)
+        .where(and(eq(casePayments.visitId, id), inArray(casePayments.status, ["open", "unverified"])))
+        .for("update")
+    ).filter((p) => (p.kind === "promise" ? asks !== "promise" : asks !== "paid"));
+    for (const p of stale) await withdrawPaymentIn(tx, me, p, reason);
     await tell(
       tx,
       visit.assigneeId,
@@ -649,7 +660,13 @@ export async function correctVisit(
       reason,
     );
     changed();
-    return { ok: true, message: "Visit corrected." };
+    const taken = stale.map((p) => (p.kind === "promise" ? "promise" : "reported payment"));
+    return {
+      ok: true,
+      message: taken.length
+        ? `Visit corrected. Its ${[...new Set(taken)].join(" and ")} ${taken.length === 1 ? "was" : "were"} withdrawn.`
+        : "Visit corrected.",
+    };
   });
 }
 
@@ -663,6 +680,13 @@ function amountOf(n: number, field: string) {
   return amount;
 }
 
+/** Twice what is due: the lender's figure can lag behind interest, but an extra digit is caught. */
+function assertNotTooMuch(row: CaseRow, amount: number, field: string) {
+  if (!row.amountDue || amount <= row.amountDue * 2) return;
+  const message = `That is more than twice the ${rupees(row.amountDue)} due. Check the amount. If it is right, ask the case's manager to correct the amount due first.`;
+  throw badRequest(message, { [field]: message });
+}
+
 export async function addPromise(
   tx: Tx,
   me: CurrentUser,
@@ -673,20 +697,24 @@ export async function addPromise(
   today = todayIst(clock.now()),
 ) {
   const amount = amountOf(p.amount, "promiseAmount");
+  assertNotTooMuch(row, amount, "promiseAmount");
   if (!isIsoDate(p.day) || p.day < today)
     throw badRequest("Enter the day they promised to pay by, from today on.", {
       promiseDay: "Enter a day from today on.",
     });
-  await tx.insert(casePayments).values({
-    caseId: row.id,
-    visitId,
-    kind: "promise",
-    status: "open",
-    amount,
-    day: p.day,
-    note: clean(p.note, 1000) || null,
-    createdBy: me.id,
-  });
+  const [made] = await tx
+    .insert(casePayments)
+    .values({
+      caseId: row.id,
+      visitId,
+      kind: "promise",
+      status: "open",
+      amount,
+      day: p.day,
+      note: clean(p.note, 1000) || null,
+      createdBy: me.id,
+    })
+    .returning({ id: casePayments.id });
   await record(tx, me, row.id, "Payment Promised", `${rupees(amount)} by ${longDate(p.day)}`);
   if (remind)
     await addFollowUp(tx, me, row, {
@@ -695,6 +723,7 @@ export async function addPromise(
       ownerId: row.assigneeId ?? me.id,
       visitId,
       priority: row.priority,
+      paymentId: made!.id,
     });
 }
 
@@ -707,6 +736,7 @@ export async function addPaid(
   today = todayIst(clock.now()),
 ) {
   const amount = amountOf(p.amount, "paidAmount");
+  assertNotTooMuch(row, amount, "paidAmount");
   if (p.extent === "partial" && row.amountDue && amount >= row.amountDue) {
     const message = `That is all of the ${rupees(row.amountDue)} due. Choose Full payment, or check the amount.`;
     throw badRequest(message, { paidAmount: message });
@@ -715,6 +745,11 @@ export async function addPaid(
     throw badRequest("Enter the day they say they paid, up to today.", {
       paidDay: "Enter a day up to today.",
     });
+  // The same day a year back, compared as text: 29 February still works.
+  if (p.day < `${Number(today.slice(0, 4)) - 1}${today.slice(4)}`) {
+    const message = "Check the year: that is more than a year ago.";
+    throw badRequest(message, { paidDay: message });
+  }
   // A card number has no place here. Twelve digits is a bank reference (UTR); sixteen is a card.
   const texts = [p.reference, p.note, p.channel].join(" ");
   if (/(?:\d[ -]?){15,19}/.test(texts))
@@ -740,6 +775,10 @@ export async function addPaid(
     "Payment Reported",
     `${rupees(amount)} on ${longDate(p.day)}${extent}, not verified`,
   );
+  // Whoever may verify it hears of it. Never the person who reported it: they cannot verify it.
+  for (const v of await viewersWhere(undefined, tx))
+    if (v.id !== me.id && (await mayOnCase(tx, v, row.id, "cases.close")))
+      await tell(tx, v.id, me, row.id, "case_payment", `${caseNumber(row.id)}: payment reported, to verify`);
 }
 
 /** A manager checks what was reported; the person who reported it never verifies it themself. */
@@ -757,6 +796,9 @@ export async function decidePayment(
     if (promise !== (status === "kept" || status === "broken")) throw badRequest("Choose a valid answer.");
     if (promise) {
       if (row.assigneeId !== me.id) await caseFor(tx, me, row.id, "cases.manage");
+      // Like a payment, a promise is confirmed by someone else. Broken needs no one else.
+      if (status === "kept" && p.createdBy === me.id && me.role !== "manager")
+        throw forbidden("Someone else confirms a promise you noted. If they paid, record the payment.");
     } else {
       await caseFor(tx, me, row.id, "cases.close");
       if (p.createdBy === me.id && me.role !== "manager")
@@ -780,8 +822,94 @@ export async function decidePayment(
       after: { status },
       reason: note || null,
     });
+    if (promise)
+      await closePromiseFollowUp(tx, me, id, status === "kept" ? "Promise kept" : "Promise broken");
     changed();
     return { ok: true, message: `${event}.` };
+  });
+}
+
+/** The reminder to check a promise has nothing left to check once the promise is decided or withdrawn. */
+async function closePromiseFollowUp(tx: Tx, me: CurrentUser, paymentId: number, result: string | null) {
+  await tx
+    .update(caseFollowups)
+    .set({
+      status: result ? "done" : "cancelled",
+      result: result ?? "The promise was withdrawn",
+      doneAt: clock.now(),
+      doneBy: me.id,
+    })
+    .where(and(eq(caseFollowups.paymentId, paymentId), eq(caseFollowups.status, "open")));
+}
+
+const undecided = (p: typeof casePayments.$inferSelect) => p.status === "open" || p.status === "unverified";
+
+/** Who may take a promise or payment back as a mistake: whoever noted it, and those who decide it. */
+async function mayDecide(tx: Tx, me: CurrentUser, p: typeof casePayments.$inferSelect) {
+  return mayOnCase(tx, me, p.caseId, p.kind === "promise" ? "cases.manage" : "cases.close");
+}
+
+/** Mark a promise or payment as a mistake. It stays in the history and counts in no total. */
+export async function withdrawPaymentIn(
+  tx: Tx,
+  me: CurrentUser,
+  p: typeof casePayments.$inferSelect,
+  reason: string,
+) {
+  await tx
+    .update(casePayments)
+    .set({ status: "withdrawn", decidedBy: me.id, decidedAt: clock.now(), decisionNote: reason })
+    .where(eq(casePayments.id, p.id));
+  const promise = p.kind === "promise";
+  await record(
+    tx,
+    me,
+    p.caseId,
+    promise ? "Promise Withdrawn" : "Payment Withdrawn",
+    `${rupees(p.amount)}, ${longDate(p.day)}`,
+    { before: { status: p.status }, after: { status: "withdrawn" }, reason },
+  );
+  if (promise) await closePromiseFollowUp(tx, me, p.id, null);
+}
+
+export async function withdrawPayment(me: CurrentUser, id: number, rawReason: string) {
+  return transaction(async (tx) => {
+    const [p] = await tx.select().from(casePayments).where(eq(casePayments.id, id)).for("update");
+    if (!p) throw notFound("Payment not found.");
+    await visibleCase(tx, me, p.caseId);
+    if (p.createdBy !== me.id && !(await mayDecide(tx, me, p)))
+      throw forbidden("Only whoever noted it, or someone who decides it, can withdraw it.");
+    if (!undecided(p)) throw badRequest("This was already decided. Undo the decision first.");
+    const reason = clean(rawReason);
+    if (!reason) throw badRequest("Say why it is being withdrawn.", { reason: "Say why." });
+    await withdrawPaymentIn(tx, me, p, reason);
+    changed();
+    return { ok: true, message: p.kind === "promise" ? "Promise withdrawn." : "Payment withdrawn." };
+  });
+}
+
+/** Put a decided or withdrawn promise or payment back to be decided again. */
+export async function reopenPayment(me: CurrentUser, id: number, rawReason: string) {
+  return transaction(async (tx) => {
+    const [p] = await tx.select().from(casePayments).where(eq(casePayments.id, id)).for("update");
+    if (!p) throw notFound("Payment not found.");
+    const row = await visibleCase(tx, me, p.caseId);
+    await caseFor(tx, me, row.id, p.kind === "promise" ? "cases.manage" : "cases.close");
+    if (undecided(p)) throw badRequest("This has not been decided yet.");
+    const reason = clean(rawReason);
+    if (!reason) throw badRequest("Say why the decision is being undone.", { reason: "Say why." });
+    const back = p.kind === "promise" ? "open" : "unverified";
+    await tx
+      .update(casePayments)
+      .set({ status: back, decidedBy: null, decidedAt: null, decisionNote: null })
+      .where(eq(casePayments.id, id));
+    await record(tx, me, row.id, "Decision Undone", `${rupees(p.amount)}, ${longDate(p.day)}`, {
+      before: { status: p.status },
+      after: { status: back },
+      reason,
+    });
+    changed();
+    return { ok: true, message: "Decision undone." };
   });
 }
 
@@ -789,7 +917,14 @@ export async function addFollowUp(
   tx: Tx,
   me: CurrentUser,
   row: CaseRow,
-  f: { day: string; reason: string; ownerId: number; visitId: number | null; priority: string | null },
+  f: {
+    day: string;
+    reason: string;
+    ownerId: number;
+    visitId: number | null;
+    priority: string | null;
+    paymentId?: number;
+  },
 ) {
   const reason = clean(f.reason);
   if (!isIsoDate(f.day) || f.day < todayIst(clock.now()))

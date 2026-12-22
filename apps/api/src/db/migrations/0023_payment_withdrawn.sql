@@ -1,0 +1,4 @@
+ALTER TABLE "case_payments" DROP CONSTRAINT "case_payments_status_check";--> statement-breakpoint
+ALTER TABLE "case_followups" ADD COLUMN "payment_id" integer;--> statement-breakpoint
+ALTER TABLE "case_followups" ADD CONSTRAINT "case_followups_payment_id_case_payments_id_fk" FOREIGN KEY ("payment_id") REFERENCES "public"."case_payments"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "case_payments" ADD CONSTRAINT "case_payments_status_check" CHECK (("case_payments"."kind" = 'promise' AND "case_payments"."status" IN ('open', 'kept', 'broken', 'withdrawn')) OR ("case_payments"."kind" = 'reported' AND "case_payments"."status" IN ('unverified', 'verified', 'rejected', 'withdrawn')));

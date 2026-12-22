@@ -65,7 +65,7 @@ async function addLead(extra: Record<string, unknown> = {}, who = tele) {
   return client(who).post("/api/leads", {
     companyName: `Co ${n}`,
     contactName: `Person ${n}`,
-    phone: `90000${n}`,
+    phone: `90000${String(n).padStart(5, "0")}`,
     ...extra,
   });
 }
@@ -104,7 +104,7 @@ describe("fields", () => {
       ["money", "₹75,000.456", 75000.46, "lots"],
       ["date", "2026-12-31", "2026-12-31", "2026-02-30"],
       ["yes_no", "yes", true, "maybe"],
-      ["phone", "98480", "98480", "9".repeat(501)],
+      ["phone", "98480 12345", "98480 12345", "call me"],
       ["email", "a@b.in", "a@b.in", "not an email"],
       ["link", "example.com/x", "https://example.com/x", "javascript:alert(1)"],
       ["choice", "Gold", "Gold", "Silver"],

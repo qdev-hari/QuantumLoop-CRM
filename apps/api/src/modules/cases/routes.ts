@@ -69,11 +69,13 @@ import {
   finishFollowUp,
   moveFollowUp,
   readVisit,
+  reopenPayment,
   scheduleVisit,
   startVisit,
   submitVisit,
   visitPhoto,
   visitPhotoKey,
+  withdrawPayment,
 } from "./visits";
 
 const assignee = alias(users, "assignee");
@@ -552,6 +554,13 @@ export const casesRoutes = router()
     },
   )
 
+  .post("/payments/:id/withdraw", v("param", idParam), v("json", z.object({ reason: text() })), async (c) =>
+    c.json(await withdrawPayment(c.get("user"), c.req.valid("param").id, c.req.valid("json").reason)),
+  )
+  .post("/payments/:id/reopen", v("param", idParam), v("json", z.object({ reason: text() })), async (c) =>
+    c.json(await reopenPayment(c.get("user"), c.req.valid("param").id, c.req.valid("json").reason)),
+  )
+
   // ---- from a spreadsheet: check first, then import ----
   .post(
     "/import",
@@ -594,6 +603,8 @@ export const casesRoutes = router()
         branch: z.coerce.number().int().positive().optional(),
         assignee: z.string().max(20).optional(), // an id, or "none"
         priority: z.string().max(120).optional(),
+        // A reported payment still to verify, or an open promise whose day has come.
+        money: z.enum(["verify", "promises"]).optional(),
         where: z.string().max(2000).optional(),
         page: z.coerce.number().int().min(1).default(1),
         pageSize: z.coerce.number().int().min(1).max(200).default(50),
@@ -607,6 +618,12 @@ export const casesRoutes = router()
       const scope: SQL[] = [visibleCases(me), ...extraFilters(config, q.where)];
       const term = q.q?.trim();
       if (term) scope.push(caseMatchesText(term));
+      const today = todayIst(clock.now());
+      const toVerify = sql`EXISTS (SELECT 1 FROM ${casePayments} p WHERE p.case_id = ${outer(cases.id)} AND p.kind = 'reported' AND p.status = 'unverified')`;
+      const promiseDue = sql`EXISTS (SELECT 1 FROM ${casePayments} p WHERE p.case_id = ${outer(cases.id)} AND p.kind = 'promise' AND p.status = 'open' AND p.day <= ${today})`;
+      if (q.money) scope.push(q.money === "verify" ? toVerify : promiseDue);
+      // Money can wait on a finished case, as can what someone searches for.
+      const everything = Boolean(term || q.money);
       if (q.lender) scope.push(eq(cases.lenderId, q.lender));
       if (q.branch) scope.push(eq(cases.branchId, q.branch));
       if (q.priority) scope.push(eq(cases.priority, q.priority));
@@ -623,11 +640,11 @@ export const casesRoutes = router()
       // Finished cases stay out of the way until someone asks for their stage.
       const wanted = q.stage
         ? eq(cases.stage, q.stage)
-        : closed.length && !term
+        : closed.length && !everything
           ? notInArray(cases.stage, closed)
           : undefined;
       const open = config.stages
-        .filter((s) => term || !closed.includes(s.key))
+        .filter((s) => everything || !closed.includes(s.key))
         .reduce((n, s) => n + stageCounts[s.key]!, 0);
       const total = q.stage ? (stageCounts[q.stage] ?? 0) : open;
       const listed = config.fields.filter((f) => f.inList && !f.hidden);
@@ -644,6 +661,8 @@ export const casesRoutes = router()
           nextFollowUp: sql<
             string | null
           >`(SELECT min(f.day)::text FROM ${caseFollowups} f WHERE f.case_id = ${outer(cases.id)} AND f.status = 'open')`,
+          toVerify: sql<boolean>`${toVerify}`,
+          promiseDue: sql<boolean>`${promiseDue}`,
         })
         .from(cases)
         .innerJoin(borrowers, eq(borrowers.id, cases.borrowerId))
@@ -675,10 +694,12 @@ export const casesRoutes = router()
             amountDue: r.row.amountDue,
             nextVisit: r.nextVisit,
             nextFollowUp: r.nextFollowUp,
+            toVerify: r.toVerify,
+            promiseDue: r.promiseDue,
             extra: Object.fromEntries(listed.map((f) => [f.key, values[f.key] ?? null])),
           };
         }),
-        today: todayIst(clock.now()),
+        today,
         total,
         totalOpen: open,
         stageCounts,
