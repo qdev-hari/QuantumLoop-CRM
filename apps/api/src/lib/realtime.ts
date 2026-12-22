@@ -48,6 +48,17 @@ export function addSocket(userId: number, ws: LiveSocket) {
   if (first) presence(userId, true);
 }
 
+/**
+ * addSocket, unless this person already holds `most` sockets in this company. The check and the add
+ * happen together, so tabs opened in the same instant cannot all slip past the count.
+ */
+export function tryAddSocket(userId: number, ws: LiveSocket, most: number) {
+  const set = socketsOf().get(userId);
+  if (set && !set.has(ws) && set.size >= most) return false;
+  addSocket(userId, ws);
+  return true;
+}
+
 export function removeSocket(userId: number, ws: LiveSocket) {
   const sockets = socketsOf();
   const set = sockets.get(userId);

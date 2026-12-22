@@ -77,6 +77,8 @@ const schema = z.object({
   PYTHON_BIN: z.string().default(process.platform === "win32" ? "python" : "python3"),
   TRUST_PROXY_HEADERS: bool,
   REALTIME_MAX_SOCKETS: z.coerce.number().int().positive().default(2000),
+  // One person's share of those, so a single account cannot take them all.
+  REALTIME_MAX_SOCKETS_PER_USER: z.coerce.number().int().positive().default(10),
   DEV_LOGIN: bool,
   // Development only: a super admin code that always works, instead of the one from the app.
   DEV_ADMIN_CODE: z
