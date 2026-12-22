@@ -4,6 +4,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { env } from "../env";
+import { pythonWork } from "./turns";
 
 function scriptPath() {
   const candidates = [
@@ -25,12 +26,16 @@ export async function reencodePhoto(jpeg: Uint8Array): Promise<Encoded> {
   const script = scriptPath();
   if (script) {
     try {
-      const proc = Bun.spawn([env.PYTHON_BIN, script], { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
-      const timer = setTimeout(() => proc.kill(), 15_000);
-      proc.stdin.write(jpeg);
-      await proc.stdin.end();
-      const [out, code] = await Promise.all([new Response(proc.stdout).arrayBuffer(), proc.exited]);
-      clearTimeout(timer);
+      // A full queue throws here and lands in the catch below: the photo is kept as JPEG, never refused.
+      const [out, code] = await pythonWork(async () => {
+        const proc = Bun.spawn([env.PYTHON_BIN, script], { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+        const timer = setTimeout(() => proc.kill(), 15_000);
+        proc.stdin.write(jpeg);
+        await proc.stdin.end();
+        const done = await Promise.all([new Response(proc.stdout).arrayBuffer(), proc.exited]);
+        clearTimeout(timer);
+        return done;
+      });
       if (code === 0 && out.byteLength > 12) {
         const bytes = new Uint8Array(out);
         // RIFF....WEBP

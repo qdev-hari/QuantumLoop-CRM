@@ -1,15 +1,12 @@
 // PDFs come from the two unchanged Flask ReportLab builders, run as a short-lived Python
-// subprocess (PLAN 7.6): JSON on stdin, PDF bytes on stdout, 20 s timeout, at most 2 at once.
+// subprocess (PLAN 7.6): JSON on stdin, PDF bytes on stdout, 20 s timeout, in turn with photos (turns.ts).
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { env } from "../env";
 import { currentTenant } from "../tenancy/context";
 import { AppError } from "./errors";
 import { storage } from "./storage";
-
-const MAX_CONCURRENT = 2;
-let running = 0;
-const waiting: Array<() => void> = [];
+import { pythonWork } from "./turns";
 
 function pythonDir() {
   const candidates = [
@@ -22,20 +19,6 @@ function pythonDir() {
   return dir;
 }
 
-async function slot() {
-  if (running < MAX_CONCURRENT) {
-    running += 1;
-    return;
-  }
-  await new Promise<void>((r) => waiting.push(r));
-  running += 1;
-}
-
-function release() {
-  running -= 1;
-  waiting.shift()?.();
-}
-
 export type PdfKind = "invoice" | "project-report";
 
 /** true: the logo shipped with the app, which is the first company's. Otherwise its own, or none. */
@@ -46,8 +29,7 @@ function logoFor() {
 
 export async function renderPdf(kind: PdfKind, payload: Record<string, unknown>): Promise<Uint8Array> {
   const dir = pythonDir();
-  await slot();
-  try {
+  return pythonWork(async () => {
     const proc = Bun.spawn([env.PYTHON_BIN, join(dir, "pdf_cli.py"), kind], {
       cwd: dir,
       stdin: "pipe",
@@ -68,9 +50,7 @@ export async function renderPdf(kind: PdfKind, payload: Record<string, unknown>)
       throw new AppError(500, "The PDF could not be generated. Please try again.");
     }
     return new Uint8Array(out);
-  } finally {
-    release();
-  }
+  });
 }
 
 /** Safe Content-Disposition for a download name. */
