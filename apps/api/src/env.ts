@@ -79,6 +79,8 @@ const schema = z.object({
   REALTIME_MAX_SOCKETS: z.coerce.number().int().positive().default(2000),
   // One person's share of those, so a single account cannot take them all.
   REALTIME_MAX_SOCKETS_PER_USER: z.coerce.number().int().positive().default(10),
+  // The content security policy: enforce, report (only logged in the browser console), or off.
+  CSP_MODE: z.enum(["enforce", "report", "off"]).default("enforce"),
   // Requests allowed per minute: from one address, from one signed-in person, and for one person's
   // downloads and imports. 0 turns that limit off.
   RATE_LIMIT_ADDRESS: z.coerce.number().int().min(0).default(3000),

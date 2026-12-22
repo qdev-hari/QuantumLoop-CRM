@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Hono } from "hono";
 import { serveStatic, upgradeWebSocket, websocket } from "hono/bun";
@@ -6,6 +7,7 @@ import { env, isProduction } from "./env";
 import { startJobs } from "./jobs";
 import { publicDir } from "./lib/public-dir";
 import { addressLimit } from "./lib/rate-limit";
+import { securityHeaders } from "./lib/security-headers";
 import { liveSocketHandler } from "./modules/notifications/socket";
 import { ensurePresetRoles } from "./modules/roles/service";
 import { platformApi } from "./platform/routes";
@@ -14,13 +16,21 @@ import { adminOrigin, forEachTenant } from "./tenancy/registry";
 
 export function buildServer() {
   const root = new Hono();
+  const dir = publicDir();
+  root.use(
+    "*",
+    securityHeaders({
+      https: env.SESSION_COOKIE_SECURE,
+      mode: env.CSP_MODE,
+      indexHtml: dir ? readFileSync(join(dir, "index.html"), "utf8") : null,
+    }),
+  );
   root.use("/api/*", addressLimit);
   root.use("/api/*", tenancy);
   root.route("/api/platform", platformApi);
   root.get("/api/live", upgradeWebSocket(liveSocketHandler));
   root.route("/api", api);
 
-  const dir = publicDir();
   if (dir) {
     // Hashed build assets never change, so browsers may keep them; index.html is always revalidated.
     root.use("/assets/*", async (c, next) => {
