@@ -15,6 +15,7 @@ import { db, withOwnConnections } from "../db/client";
 import { users } from "../db/schema";
 import { AppError, badRequest, conflict, found } from "../lib/errors";
 import { closeAllSockets } from "../lib/realtime";
+import { smallBodies } from "../lib/small-bodies";
 import { storage } from "../lib/storage";
 import { idParam, isEmail, optDate, required, str, v } from "../lib/validate";
 import { logoKey } from "../modules/customize/routes";
@@ -988,6 +989,7 @@ const signedIn = new Hono<Env>()
 
 export const platformApi = new Hono<Env>()
   .use(sameSiteOnly)
+  .use(smallBodies)
   .get("/me", async (c) => {
     c.header("Cache-Control", "no-store");
     return c.json({ admin: await loadAdmin(getCookie(c, COOKIE) ?? "") });

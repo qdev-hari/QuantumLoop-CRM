@@ -5,6 +5,7 @@ import { requireAuth, requireModule } from "./auth/middleware";
 import { authRoutes } from "./auth/routes";
 import type { AppEnv } from "./lib/context";
 import { AppError } from "./lib/errors";
+import { smallBodies } from "./lib/small-bodies";
 import { activityRoutes } from "./modules/activity/routes";
 import { attendanceRoutes } from "./modules/attendance/routes";
 import { branchesRoutes } from "./modules/branches/routes";
@@ -97,6 +98,7 @@ export const api = new Hono<AppEnv>()
     await next();
   })
   .use(sameSiteOnly)
+  .use(smallBodies)
   .get("/health", async (c) => {
     await control.execute(dsql`select 1`);
     return c.json({ ok: true });
