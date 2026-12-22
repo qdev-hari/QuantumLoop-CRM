@@ -12,12 +12,15 @@ import { createSession, SESSION_COOKIE } from "../auth/sessions";
 import { db } from "../db/client";
 import { users } from "../db/schema";
 import type { Viewer } from "../lib/context";
+import { resetRateLimits } from "../lib/rate-limit";
 import { ensurePresetRoles } from "../modules/roles/service";
 import { buildServer } from "../server";
 
 const server = buildServer();
 
 export async function resetDb() {
+  // User ids start again at 1 after the reset, so earlier counts would land on the new users.
+  resetRateLimits();
   const rows = await db.execute<{ tablename: string }>(
     dsql`SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename NOT LIKE '__drizzle%'`,
   );

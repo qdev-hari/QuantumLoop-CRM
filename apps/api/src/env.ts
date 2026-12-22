@@ -79,6 +79,11 @@ const schema = z.object({
   REALTIME_MAX_SOCKETS: z.coerce.number().int().positive().default(2000),
   // One person's share of those, so a single account cannot take them all.
   REALTIME_MAX_SOCKETS_PER_USER: z.coerce.number().int().positive().default(10),
+  // Requests allowed per minute: from one address, from one signed-in person, and for one person's
+  // downloads and imports. 0 turns that limit off.
+  RATE_LIMIT_ADDRESS: z.coerce.number().int().min(0).default(3000),
+  RATE_LIMIT_USER: z.coerce.number().int().min(0).default(600),
+  RATE_LIMIT_HEAVY: z.coerce.number().int().min(0).default(20),
   DEV_LOGIN: bool,
   // Development only: a super admin code that always works, instead of the one from the app.
   DEV_ADMIN_CODE: z

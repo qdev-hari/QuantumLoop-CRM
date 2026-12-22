@@ -2,9 +2,10 @@ import { join } from "node:path";
 import { Hono } from "hono";
 import { serveStatic, upgradeWebSocket, websocket } from "hono/bun";
 import { api } from "./app";
-import { env } from "./env";
+import { env, isProduction } from "./env";
 import { startJobs } from "./jobs";
 import { publicDir } from "./lib/public-dir";
+import { addressLimit } from "./lib/rate-limit";
 import { liveSocketHandler } from "./modules/notifications/socket";
 import { ensurePresetRoles } from "./modules/roles/service";
 import { platformApi } from "./platform/routes";
@@ -13,6 +14,7 @@ import { adminOrigin, forEachTenant } from "./tenancy/registry";
 
 export function buildServer() {
   const root = new Hono();
+  root.use("/api/*", addressLimit);
   root.use("/api/*", tenancy);
   root.route("/api/platform", platformApi);
   root.get("/api/live", upgradeWebSocket(liveSocketHandler));
@@ -55,6 +57,10 @@ export function serve() {
     idleTimeout: 60,
   });
   startJobs();
+  if (isProduction && !env.TRUST_PROXY_HEADERS)
+    console.warn(
+      "TRUST_PROXY_HEADERS is off, so the server cannot tell its visitors' addresses apart: the per-address request limit is inactive.",
+    );
   console.log(`QuantumLoop CRM listening on http://localhost:${server.port}`);
   console.log(`Super admin site: ${adminOrigin()}`);
   return server;

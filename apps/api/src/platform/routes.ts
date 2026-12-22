@@ -14,6 +14,7 @@ import { cookieOptions } from "../auth/sessions";
 import { db, withOwnConnections } from "../db/client";
 import { users } from "../db/schema";
 import { AppError, badRequest, conflict, found } from "../lib/errors";
+import { adminLimiter, limitBy } from "../lib/rate-limit";
 import { closeAllSockets } from "../lib/realtime";
 import { smallBodies } from "../lib/small-bodies";
 import { storage } from "../lib/storage";
@@ -219,8 +220,15 @@ function auditWhere(q: {
   );
 }
 
+const adminLimit = limitBy<Env>(
+  adminLimiter,
+  (c) => `admin:${c.get("admin").id}`,
+  "You are doing that too fast. Wait a moment and try again.",
+);
+
 const signedIn = new Hono<Env>()
   .use(requireAdmin)
+  .use(adminLimit)
   .get("/tenants", async (c) => {
     const rows = await control.select().from(tenants).orderBy(desc(tenants.isPrimary), tenants.name);
     const byId = await plansById();
