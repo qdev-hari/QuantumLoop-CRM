@@ -127,6 +127,8 @@ sudo systemctl daemon-reload
 sudo systemctl enable quantumloop-crm-v2
 sudo cp /tmp/crm-<stamp>/deploy/nginx-site.conf /etc/nginx/sites-available/quantumloop-crm-v2
 #   edit server_name and certificate paths, then:
+#   Nginx must proxy to 127.0.0.1: in production the app listens only there. A server whose proxy runs
+#   on another machine sets LISTEN_HOST=0.0.0.0 and closes the port in its firewall.
 sudo ln -s /etc/nginx/sites-available/quantumloop-crm-v2 /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
 

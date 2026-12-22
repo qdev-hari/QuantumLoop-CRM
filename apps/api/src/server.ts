@@ -48,6 +48,7 @@ export function serve() {
   );
   const server = Bun.serve({
     port: env.PORT,
+    hostname: env.LISTEN_HOST,
     fetch: root.fetch,
     websocket,
     maxRequestBodySize: 21 * 1024 * 1024,
