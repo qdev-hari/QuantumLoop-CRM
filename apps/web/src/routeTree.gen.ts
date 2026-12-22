@@ -36,6 +36,7 @@ import { Route as AppAttendanceTeamRouteImport } from './routes/_app/attendance/
 import { Route as AppCasesIndexRouteImport } from './routes/_app/cases/index'
 import { Route as AppCasesIdRouteImport } from './routes/_app/cases/$id'
 import { Route as AppCasesAddRouteImport } from './routes/_app/cases/add'
+import { Route as AppCasesDailyRouteImport } from './routes/_app/cases/daily'
 import { Route as AppCasesLendersRouteImport } from './routes/_app/cases/lenders'
 import { Route as AppChatIndexRouteImport } from './routes/_app/chat/index'
 import { Route as AppChatPeerIdRouteImport } from './routes/_app/chat/$peerId'
@@ -202,6 +203,11 @@ const AppCasesIdRoute = AppCasesIdRouteImport.update({
 const AppCasesAddRoute = AppCasesAddRouteImport.update({
   id: '/cases/add',
   path: '/cases/add',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCasesDailyRoute = AppCasesDailyRouteImport.update({
+  id: '/cases/daily',
+  path: '/cases/daily',
   getParentRoute: () => AppRoute,
 } as any)
 const AppCasesLendersRoute = AppCasesLendersRouteImport.update({
@@ -395,6 +401,7 @@ export interface FileRoutesByFullPath {
   '/attendance/team': typeof AppAttendanceTeamRoute
   '/cases/$id': typeof AppCasesIdRoute
   '/cases/add': typeof AppCasesAddRoute
+  '/cases/daily': typeof AppCasesDailyRoute
   '/cases/lenders': typeof AppCasesLendersRoute
   '/chat/$peerId': typeof AppChatPeerIdRoute
   '/field-visits/$id': typeof AppFieldVisitsIdRoute
@@ -454,6 +461,7 @@ export interface FileRoutesByTo {
   '/attendance/team': typeof AppAttendanceTeamRoute
   '/cases/$id': typeof AppCasesIdRoute
   '/cases/add': typeof AppCasesAddRoute
+  '/cases/daily': typeof AppCasesDailyRoute
   '/cases/lenders': typeof AppCasesLendersRoute
   '/chat/$peerId': typeof AppChatPeerIdRoute
   '/field-visits/$id': typeof AppFieldVisitsIdRoute
@@ -517,6 +525,7 @@ export interface FileRoutesById {
   '/_app/attendance/team': typeof AppAttendanceTeamRoute
   '/_app/cases/$id': typeof AppCasesIdRoute
   '/_app/cases/add': typeof AppCasesAddRoute
+  '/_app/cases/daily': typeof AppCasesDailyRoute
   '/_app/cases/lenders': typeof AppCasesLendersRoute
   '/_app/chat/$peerId': typeof AppChatPeerIdRoute
   '/_app/field-visits/$id': typeof AppFieldVisitsIdRoute
@@ -580,6 +589,7 @@ export interface FileRouteTypes {
     | '/attendance/team'
     | '/cases/$id'
     | '/cases/add'
+    | '/cases/daily'
     | '/cases/lenders'
     | '/chat/$peerId'
     | '/field-visits/$id'
@@ -639,6 +649,7 @@ export interface FileRouteTypes {
     | '/attendance/team'
     | '/cases/$id'
     | '/cases/add'
+    | '/cases/daily'
     | '/cases/lenders'
     | '/chat/$peerId'
     | '/field-visits/$id'
@@ -701,6 +712,7 @@ export interface FileRouteTypes {
     | '/_app/attendance/team'
     | '/_app/cases/$id'
     | '/_app/cases/add'
+    | '/_app/cases/daily'
     | '/_app/cases/lenders'
     | '/_app/chat/$peerId'
     | '/_app/field-visits/$id'
@@ -935,6 +947,13 @@ declare module '@tanstack/react-router' {
       path: '/cases/add'
       fullPath: '/cases/add'
       preLoaderRoute: typeof AppCasesAddRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/cases/daily': {
+      id: '/_app/cases/daily'
+      path: '/cases/daily'
+      fullPath: '/cases/daily'
+      preLoaderRoute: typeof AppCasesDailyRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/cases/lenders': {
@@ -1230,6 +1249,7 @@ interface AppRouteChildren {
   AppAttendanceTeamRoute: typeof AppAttendanceTeamRoute
   AppCasesIdRoute: typeof AppCasesIdRoute
   AppCasesAddRoute: typeof AppCasesAddRoute
+  AppCasesDailyRoute: typeof AppCasesDailyRoute
   AppCasesLendersRoute: typeof AppCasesLendersRoute
   AppFieldVisitsIdRoute: typeof AppFieldVisitsIdRoute
   AppFieldVisitsNewRoute: typeof AppFieldVisitsNewRoute
@@ -1279,6 +1299,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppAttendanceTeamRoute: AppAttendanceTeamRoute,
   AppCasesIdRoute: AppCasesIdRoute,
   AppCasesAddRoute: AppCasesAddRoute,
+  AppCasesDailyRoute: AppCasesDailyRoute,
   AppCasesLendersRoute: AppCasesLendersRoute,
   AppFieldVisitsIdRoute: AppFieldVisitsIdRoute,
   AppFieldVisitsNewRoute: AppFieldVisitsNewRoute,

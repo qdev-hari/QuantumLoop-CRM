@@ -7,12 +7,13 @@ describe("navigation", () => {
 
   test("lenders are under Recovery, for managers, and only one item is lit", () => {
     const recovery = navFor("manager").find((s) => s.key === "recovery")!.items;
-    expect(recovery.map((i) => i.to)).toEqual(["/cases", "/cases/lenders"]);
+    expect(recovery.map((i) => i.to)).toEqual(["/cases", "/cases/daily", "/cases/lenders"]);
     const lit = (path: string) => recovery.filter((i) => isActive(i, path)).map((i) => i.to);
     expect(lit("/cases/lenders")).toEqual(["/cases/lenders"]);
+    expect(lit("/cases/daily")).toEqual(["/cases/daily"]);
     expect(lit("/cases/12")).toEqual(["/cases"]);
     const named = navFor("manager", { cases: { Many: "Accounts" } }).find((s) => s.key === "recovery")!;
-    expect(named.items.map((i) => i.label)).toEqual(["Accounts", "Lenders"]);
+    expect(named.items.map((i) => i.label)).toEqual(["Accounts", "Daily report", "Lenders"]);
   });
 
   test("roles see the Flask sections", () => {

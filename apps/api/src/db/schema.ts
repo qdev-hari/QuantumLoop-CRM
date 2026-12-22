@@ -6,6 +6,7 @@ import type { Appearance } from "@crm/shared/appearance";
 import type { LayoutItem } from "@crm/shared/dashboard";
 import type { EmailDesign, EmailTemplate, EmailValues, SmtpSecurity } from "@crm/shared/email";
 import { ROLES, VISIT_STATUSES } from "@crm/shared/enums";
+import { EMPLOYMENT_KEYS } from "@crm/shared/people";
 import type { ClosedAs, CustomValues, PaidExtent, RecordConfig, VisitRules } from "@crm/shared/records";
 import { type SQL, sql } from "drizzle-orm";
 import {
@@ -63,6 +64,20 @@ export const users = pgTable(
     bloodGroup: text("blood_group"),
     emergencyName: text("emergency_name"),
     emergencyPhone: text("emergency_phone"),
+    // Recorded when they join (shared/people.ts). Address and the second number are private like the
+    // above; department and designation are shown to colleagues.
+    altPhone: text("alt_phone"),
+    homeAddress: text("home_address"),
+    department: text("department"),
+    designation: text("designation"),
+    employmentType: text("employment_type"),
+    // Which documents were checked, never the documents themselves.
+    docsChecked: text("docs_checked").array().notNull().default(sql`'{}'::text[]`),
+    docsOther: text("docs_other"),
+    docsCheckedBy: integer("docs_checked_by").references((): AnyPgColumn => users.id, {
+      onDelete: "set null",
+    }),
+    docsCheckedAt: ts("docs_checked_at"),
     // Set when a manager deactivates the account: no sign-in, but everything they did is kept.
     deactivatedAt: ts("deactivated_at"),
     // "suspended" when they are expected back; otherwise they left.
@@ -93,6 +108,10 @@ export const users = pgTable(
     index("users_branch").on(t.branchId),
     index("users_reports_to").on(t.reportsTo),
     check("users_role_check", inList(t.role, ROLES)),
+    check(
+      "users_employment_check",
+      sql`${t.employmentType} IS NULL OR ${inList(t.employmentType, EMPLOYMENT_KEYS)}`,
+    ),
   ],
 );
 
@@ -531,6 +550,9 @@ export const companySettings = pgTable(
     defaultTerms: text("default_terms"),
     defaultNotes: text("default_notes"),
     invoicePrefix: text("invoice_prefix").default("QL"),
+    // Offered when adding people (Customise, Company).
+    departments: text("departments").array().notNull().default(sql`'{}'::text[]`),
+    designations: text("designations").array().notNull().default(sql`'{}'::text[]`),
   },
   (t) => [check("company_settings_single", sql`${t.id} = 1`)],
 );

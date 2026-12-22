@@ -10,6 +10,7 @@ import { attendanceRoutes } from "./modules/attendance/routes";
 import { branchesRoutes } from "./modules/branches/routes";
 import { calendarRoutes } from "./modules/calendar/routes";
 import { syncAfterChanges } from "./modules/calendar/sync";
+import { dailyRoutes } from "./modules/cases/daily-routes";
 import { casesRoutes } from "./modules/cases/routes";
 import { chatRoutes } from "./modules/chat/routes";
 import { companiesRoutes, contactsRoutes } from "./modules/companies/routes";
@@ -71,6 +72,7 @@ const protectedApi = new Hono<AppEnv>()
   .route("/search", searchRoutes)
   .route("/activity", activityRoutes)
   .route("/field", fieldRoutes)
+  .route("/cases/daily", dailyRoutes)
   .route("/cases", casesRoutes)
   .route("/files", filesRoutes)
   .route("/reports", reportsRoutes)

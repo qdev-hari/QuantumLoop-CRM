@@ -50,6 +50,8 @@ function pathFor(n: Note) {
   if (n.kind === "billing") return "/customize?tab=company";
   if (n.kind === "teamwork_digest") return "/team-work?tab=digest";
   if (n.kind === "teamwork_reminder") return "/team-work?tab=day";
+  if (n.kind === "recovery_digest") return "/cases/daily?tab=team";
+  if (n.kind === "recovery_reminder") return "/cases/daily";
   return "/";
 }
 export const linkTo = (path: string) => `${tenantOrigin(currentTenant())}${path}`;
