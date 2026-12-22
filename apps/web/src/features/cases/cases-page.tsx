@@ -61,9 +61,12 @@ export function CasesPage() {
         title={names.Many}
         actions={
           <>
-            <Button variant={manages ? "secondary" : "primary"} onClick={() => adding(true)}>
-              <MapPin /> Add visit
-            </Button>
+            {/* Only someone who can be given a visit, or who plans them (D2). */}
+            {(me.worksCases || manages) && (
+              <Button variant={manages ? "secondary" : "primary"} onClick={() => adding(true)}>
+                <MapPin /> Add visit
+              </Button>
+            )}
             {manages && (
               <>
                 <Button variant="secondary" onClick={() => setImporting(true)}>
@@ -497,7 +500,15 @@ function CaseItem({ c, today }: { c: CaseRow; today: string }) {
       <p className="text-[13.5px] tabular">{formatMoney(c.amountDue)}</p>
       <div className="min-w-0 text-[12.5px] text-soft">
         <p className="truncate">
-          {c.assigneeName ?? <span className="font-semibold text-warning">Not assigned</span>}
+          {c.assigneeName ? (
+            c.assigneeLeft ? (
+              <span className="font-semibold text-warning">{c.assigneeName} (left)</span>
+            ) : (
+              c.assigneeName
+            )
+          ) : (
+            <span className="font-semibold text-warning">Not assigned</span>
+          )}
           {c.branchName && <span className="text-faint"> · {c.branchName}</span>}
         </p>
         {(c.nextVisit || c.nextFollowUp) && (

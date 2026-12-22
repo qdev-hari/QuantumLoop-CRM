@@ -281,6 +281,23 @@ export function grantsOf(roles: RoleAccess[], company: readonly ModuleKey[] = MO
   return out;
 }
 
+/**
+ * Can this person be given cases (D2)? A role that includes cases and either reaches only their own
+ * records, or may manage cases, or is the Manager level. Roles that see everyone but manage nothing
+ * (an auditor, Accounts) cannot. Judged role by role, so an executive who also audits still counts.
+ */
+export function worksCases(roles: RoleAccess[], company: readonly ModuleKey[] = MODULE_KEYS): boolean {
+  if (!company.includes("cases")) return false;
+  return roles.some(
+    (r) =>
+      r.modules.includes("cases") &&
+      (r.level === "manager" ||
+        !(REACHES as readonly string[]).includes(r.reach ?? "") ||
+        r.reach === "own" ||
+        Boolean(r.permissions?.includes("cases.manage"))),
+  );
+}
+
 /** Does the module show this person anyone besides themself? */
 export const seesOthers = (g: Grants, m: ModuleKey) => (g.see[m] ?? "own") !== "own";
 

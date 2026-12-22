@@ -52,6 +52,7 @@ import { notify } from "../notifications/service";
 import {
   assertAssignable,
   assertBranchAllowed,
+  assignable,
   type CaseRow,
   caseFor,
   mayOnCase,
@@ -255,6 +256,7 @@ export async function createCase(
         .values({ name, ...theirs })
         .returning();
 
+    const managerId = input.managerId ?? (await supervisorOf(tx, me, input.assigneeId)) ?? me.id;
     const [row] = await tx
       .insert(cases)
       .values({
@@ -265,7 +267,7 @@ export async function createCase(
         lenderId: lender.id,
         borrowerId: borrower!.id,
         branchId,
-        managerId: input.managerId ?? me.id,
+        managerId,
         stage: firstStage(config),
         noticeOn: cleanNotice(input.noticeOn),
         createdBy: me.id,
@@ -281,6 +283,21 @@ export async function createCase(
     if (!quiet) changed();
     return { id, message: `${config.names.one} ${caseNumber(id)} added.` };
   });
+}
+
+/**
+ * Who manages a new case nobody named a manager for (D8): the person its assignee reports to, when
+ * that person may manage cases and is someone the adder looks after. Otherwise null.
+ */
+async function supervisorOf(tx: Tx, me: CurrentUser, assigneeId: number | null | undefined) {
+  if (!assigneeId) return null;
+  const [person] = await tx
+    .select({ reportsTo: users.reportsTo })
+    .from(users)
+    .where(eq(users.id, assigneeId));
+  if (!person?.reportsTo) return null;
+  const boss = (await assignable(me, tx)).find((p) => p.id === person.reportsTo);
+  return boss?.manages ? boss.id : null;
 }
 
 export async function updateCase(me: CurrentUser, id: number, input: CaseInput) {

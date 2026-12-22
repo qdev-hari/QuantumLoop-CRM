@@ -2,7 +2,7 @@
 import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { db, type Tx } from "../db/client";
 import { roles, userBranches, userRoles, users } from "../db/schema";
-import { type HeldRole, heldGrants } from "./access";
+import { type HeldRole, heldGrants, heldWorksCases } from "./access";
 import type { CurrentUser, Viewer } from "./context";
 
 export async function viewersWhere(where: SQL | undefined, reader: Tx = db): Promise<Viewer[]> {
@@ -21,7 +21,13 @@ export async function viewersWhere(where: SQL | undefined, reader: Tx = db): Pro
     .where(and(isNull(users.deactivatedAt), where));
   return rows.map((r) => {
     const role = r.role as CurrentUser["role"];
-    return { id: r.id, role, branchIds: r.branchIds, grants: heldGrants(role, r.held) };
+    return {
+      id: r.id,
+      role,
+      branchIds: r.branchIds,
+      grants: heldGrants(role, r.held),
+      worksCases: heldWorksCases(role, r.held),
+    };
   });
 }
 

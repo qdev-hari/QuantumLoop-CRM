@@ -15,6 +15,7 @@ import {
 import type { CurrentUser, Viewer } from "../../lib/context";
 import { badRequest, notFound } from "../../lib/errors";
 import { allowedFor, peopleIn, within } from "../../lib/scope";
+import { outer } from "../../lib/sqlx";
 import { viewersWhere } from "../../lib/viewer";
 
 /** Cases inside a reach, by the branch that works them, or by person where a case has no branch. */
@@ -51,6 +52,11 @@ export const workOf = (
   viewer: Viewer,
   person: typeof caseVisits.assigneeId | typeof caseFollowups.ownerId,
 ): SQL => sql`(${person} = ${viewer.id} OR ${casesIn(viewer, viewer.grants.see.cases)})`;
+
+/** Nobody works it: no assignee, or one who has left (D7). */
+export const notAssigned = (): SQL =>
+  sql`(${outer(cases.assigneeId)} IS NULL OR EXISTS (SELECT 1 FROM ${users} gone
+    WHERE gone.id = ${outer(cases.assigneeId)} AND gone.deactivated_at IS NOT NULL))`;
 
 export type CaseRow = typeof cases.$inferSelect;
 
@@ -95,13 +101,11 @@ export async function mayWork(tx: Tx, viewer: Viewer, id: number) {
   );
 }
 
-/** Active people who can work cases, among those this person looks after. */
+/** Active people who can be given cases (D2), among those this person looks after. */
 export async function assignable(viewer: Viewer, reader: Tx = db) {
   const only = await allowedFor(viewer, "cases.manage", reader);
   const list = await viewersWhere(undefined, reader);
-  const ok = new Map(
-    list.filter((v) => v.grants.see.cases && within(only, v.id)).map((v) => [v.id, v] as const),
-  );
+  const ok = new Map(list.filter((v) => v.worksCases && within(only, v.id)).map((v) => [v.id, v] as const));
   const rows = await reader
     .select({ id: users.id, name: users.name, branchId: users.branchId })
     .from(users)

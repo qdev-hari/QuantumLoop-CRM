@@ -23,7 +23,7 @@ import { allowedFor, both, type Ids, seenIn } from "../../lib/scope";
 import { countInt, istDate } from "../../lib/sqlx";
 import { pendingCount } from "../attendance/requests";
 import { teamToday } from "../attendance/service";
-import { casesIn, visibleCases, workOf } from "../cases/policy";
+import { casesIn, notAssigned, visibleCases, workOf } from "../cases/policy";
 import { caseConfig, leadConfig } from "../customize/service";
 import { visibleLeads } from "../leads/policy";
 import { visibleProjects } from "../projects/policy";
@@ -49,7 +49,7 @@ async function caseFigures({ me, f }: Context): Promise<Figures> {
   const [r] = await db
     .select({
       open: countInt(),
-      unassigned: when(sql`${cases.assigneeId} IS NULL`),
+      unassigned: when(notAssigned()),
       priority: when(sql`${cases.priority} = ${top?.key ?? ""}`),
       amount: sql<number>`coalesce(sum(${cases.amountDue}), 0)::float8`,
     })

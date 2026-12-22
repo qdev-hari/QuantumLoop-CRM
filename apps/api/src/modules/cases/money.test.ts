@@ -73,7 +73,7 @@ describe("recovery fixes, part 1", () => {
   describe("item 2: unassigning a case", () => {
     test("a supervisor who would lose sight of it is refused, and nothing changes", async () => {
       // Ravi reports to Kiran; the case is managed by Vani, who is outside Kiran's team.
-      const id = await c.newCase({ assigneeId: c.p.Ravi!.id });
+      const id = await c.newCase({ assigneeId: c.p.Ravi!.id, managerId: c.p.Vani!.id });
       expect((await c.detail(id, "Kiran")).case.assigneeName).toBe("Ravi");
       const res = await c
         .as("Kiran")
