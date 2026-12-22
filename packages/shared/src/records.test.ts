@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { cleanValue } from "./records";
+import { caseMoney, cleanValue } from "./records";
 
 const money = { type: "money" as const, label: "Amount due", options: [] };
 const phone = { type: "phone" as const, label: "Phone", options: [] };
@@ -22,4 +22,25 @@ test("a phone number has 7 to 15 digits and only the usual marks", () => {
   // An old odd value that is not being changed stays, so it does not block an unrelated edit.
   expect(cleanValue(phone, "call me", "call me")).toEqual({ value: "call me" });
   expect(cleanValue(phone, "", "call me")).toEqual({ value: null });
+});
+
+test("what a case still owes: verified money only, rejected and withdrawn left out", () => {
+  const rows = [
+    { kind: "reported", status: "verified", amount: 20_000 },
+    { kind: "reported", status: "unverified", amount: 5_000 },
+    { kind: "reported", status: "rejected", amount: 9_000 },
+    { kind: "reported", status: "withdrawn", amount: 7_000 },
+    { kind: "promise", status: "open", amount: 28_500 },
+    { kind: "promise", status: "withdrawn", amount: 90_000 },
+    { kind: "promise", status: "kept", amount: 1_000 },
+  ];
+  expect(caseMoney(125_000, rows)).toEqual({
+    due: 125_000,
+    verified: 20_000,
+    waiting: 5_000,
+    promised: 28_500,
+    left: 105_000,
+  });
+  expect(caseMoney(10_000, rows).left).toBe(0);
+  expect(caseMoney(null, rows).left).toBeNull();
 });

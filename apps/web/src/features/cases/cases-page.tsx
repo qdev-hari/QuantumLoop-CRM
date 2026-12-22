@@ -163,7 +163,7 @@ function VisitsTab({ others }: { others: boolean }) {
                 >
                   {v.borrowerName}
                 </Link>
-                <VisitStatus status={v.status} />
+                <VisitStatus status={v.status} day={v.day} />
               </div>
               <p className="text-[13.5px] font-semibold">{whenText(v)}</p>
               <p className="truncate text-[13px] text-soft">
@@ -310,7 +310,7 @@ function CasesTab() {
             type="search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Borrower, phone, reference or number"
+            placeholder="Name, phone, address, guarantor, reference, account or number"
             className="pl-9"
           />
         </label>
