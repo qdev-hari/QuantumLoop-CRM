@@ -6,8 +6,8 @@
 // or promise to whoever recorded it; a closed case to the person it was assigned to when it closed; a
 // follow-up to whoever set it.
 import { caseNumber } from "@crm/shared/records";
-import { daysBetween, todayIst } from "@crm/shared/time";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { daysBetween, isIsoDate, todayIst } from "@crm/shared/time";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "../../db/client";
 import {
   attendanceDays,
@@ -22,6 +22,7 @@ import {
 import type { Viewer } from "../../lib/context";
 import { badRequest, forbidden } from "../../lib/errors";
 import { type Ids, seenIn, within } from "../../lib/scope";
+import { viewersWhere } from "../../lib/viewer";
 import { dayBounds, modulePeople } from "../teamwork/service";
 
 export const RANGE_MAX_DAYS = 92;
@@ -60,8 +61,6 @@ export function addUp(rows: Figures[]): Figures {
   out.promised = Math.round(out.promised * 100) / 100;
   return out;
 }
-
-const isDay = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
 
 /** Each person's figures from `from` to `to`, both IST days included. */
 export async function figuresBy(from: string, to: string): Promise<Map<number, Figures>> {
@@ -114,10 +113,29 @@ export async function figuresBy(from: string, to: string): Promise<Map<number, F
 const anything = (f: Figures) =>
   Boolean(f.visits || f.unsuccessful || f.payments || f.promises || f.closed || f.followUps);
 
-/** The people someone may see the reports of: everyone with Recovery, as far as their role reaches. */
-async function peopleSeen(only: Ids) {
-  return (await modulePeople("cases")).filter((p) => within(only, p.id));
+/**
+ * The people someone may see the reports of: everyone with Recovery, as far as their role reaches, and
+ * anyone else in reach with figures in the period, such as someone who has since left (item 41), so
+ * past totals do not change when people do.
+ */
+async function peopleSeen(only: Ids, figures: Map<number, Figures>) {
+  const current = (await modulePeople("cases")).filter((p) => within(only, p.id));
+  const known = new Set(current.map((p) => p.id));
+  const others = [...figures.keys()].filter((id) => !known.has(id) && within(only, id));
+  const more = others.length
+    ? await db
+        .select({ id: users.id, name: users.name, gone: users.deactivatedAt })
+        .from(users)
+        .where(inArray(users.id, others))
+    : [];
+  return [
+    ...current.map((p) => ({ id: p.id, name: p.name, active: true })),
+    ...more.map((p) => ({ id: p.id, name: p.name, active: p.gone === null })),
+  ].sort((a, b) => a.name.localeCompare(b.name));
 }
+
+/** Field work on the day: a visit made, a payment reported or a promise noted. Not office work. */
+const fieldWork = (f: Figures) => Boolean(f.visits || f.unsuccessful || f.payments || f.promises);
 
 export async function canSeeRecoveryDay(viewer: Viewer, userId: number) {
   return viewer.id === userId || within(await seenIn(viewer, "cases"), userId);
@@ -125,7 +143,7 @@ export async function canSeeRecoveryDay(viewer: Viewer, userId: number) {
 
 /** One person's day: the figures, what is behind them, their attendance and their note. */
 export async function recoveryDay(viewer: Viewer, userId: number, day: string, now = new Date()) {
-  if (!isDay(day)) throw badRequest("Choose a day.");
+  if (!isIsoDate(day)) throw badRequest("Choose a day.");
   if (!(await canSeeRecoveryDay(viewer, userId)))
     throw forbidden("Only their managers can see other people's reports.");
   const { start, end } = dayBounds(day);
@@ -215,13 +233,16 @@ export async function recoveryDay(viewer: Viewer, userId: number, day: string, n
 
 /** Everyone's day in one table, with who has not written their note. */
 export async function recoveryTeamDay(day: string, only: Ids) {
-  if (!isDay(day)) throw badRequest("Choose a day.");
-  const [people, figures, reports, atts] = await Promise.all([
-    peopleSeen(only),
+  if (!isIsoDate(day)) throw badRequest("Choose a day.");
+  const [figures, reports, atts, viewers] = await Promise.all([
     figuresBy(day, day),
     db.select().from(workReports).where(eq(workReports.day, day)),
     db.select().from(attendanceDays).where(eq(attendanceDays.day, day)),
+    viewersWhere(undefined),
   ]);
+  const people = await peopleSeen(only, figures);
+  // The note is owed by active people who can be given cases (D9).
+  const works = new Set(viewers.filter((v) => v.worksCases).map((v) => v.id));
   const reportBy = new Map(reports.map((r) => [r.userId, r]));
   const attBy = new Map(atts.map((a) => [a.userId, a]));
   const rows = people.map((p) => {
@@ -231,7 +252,10 @@ export async function recoveryTeamDay(day: string, only: Ids) {
     return {
       id: p.id,
       name: p.name,
+      active: p.active,
       worked: Boolean(att || anything(f) || report),
+      // Punched in or out in the field that day; setting a follow-up from the office is not enough.
+      owes: p.active && works.has(p.id) && Boolean(att || fieldWork(f)),
       figures: f,
       attendance: att ? { mode: att.mode, punchInAt: att.punchInAt, punchOutAt: att.punchOutAt } : null,
       report: report ? { done: report.done, blockers: report.blockers, plan: report.plan } : null,
@@ -242,26 +266,27 @@ export async function recoveryTeamDay(day: string, only: Ids) {
     day,
     people: shown,
     totals: addUp(shown.map((r) => r.figures)),
-    notSubmitted: rows.filter((r) => r.worked && !r.report).map((r) => ({ id: r.id, name: r.name })),
+    notSubmitted: rows.filter((r) => r.owes && !r.report).map((r) => ({ id: r.id, name: r.name })),
   };
 }
 
 /** Totals per person over a range of days. */
 export async function recoveryRange(from: string, to: string, only: Ids) {
-  if (!isDay(from) || !isDay(to) || from > to) throw badRequest("Choose a start and an end date.");
+  if (!isIsoDate(from) || !isIsoDate(to) || from > to) throw badRequest("Choose a start and an end date.");
   if (daysBetween(from, to) >= RANGE_MAX_DAYS) throw badRequest(`Choose at most ${RANGE_MAX_DAYS} days.`);
-  const [people, figures, notes] = await Promise.all([
-    peopleSeen(only),
+  const [figures, notes] = await Promise.all([
     figuresBy(from, to),
     db.execute<{ u: number; n: number }>(sql`
       SELECT user_id AS u, count(*)::int AS n FROM ${workReports}
       WHERE day >= ${from} AND day <= ${to} GROUP BY 1`),
   ]);
+  const people = await peopleSeen(only, figures);
   const noteBy = new Map(notes.map((r) => [r.u, r.n]));
   const rows = people
     .map((p) => ({
       id: p.id,
       name: p.name,
+      active: p.active,
       figures: figures.get(p.id) ?? { ...NO_FIGURES },
       notes: noteBy.get(p.id) ?? 0,
     }))

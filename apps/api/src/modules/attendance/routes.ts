@@ -10,7 +10,7 @@ import { router } from "../../lib/context";
 import { AppError, badRequest, forbidden } from "../../lib/errors";
 import { allowedFor, both, seenIn, within } from "../../lib/scope";
 import { storage } from "../../lib/storage";
-import { idParam, v } from "../../lib/validate";
+import { idParam, isoDay, v } from "../../lib/validate";
 import {
   PHOTO_MAX_BYTES,
   punch,
@@ -106,7 +106,7 @@ export const attendanceRoutes = router()
   )
   .get(
     "/punches",
-    v("query", z.object({ day: z.string().max(10), userId: z.coerce.number().int().positive().optional() })),
+    v("query", z.object({ day: isoDay, userId: z.coerce.number().int().positive().optional() })),
     async (c) => {
       const me = c.get("user");
       const q = c.req.valid("query");

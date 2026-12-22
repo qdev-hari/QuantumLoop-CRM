@@ -23,6 +23,7 @@ import {
   myToday,
   punchIn,
   punchOut,
+  refuseDuringVisit,
 } from "./service";
 
 export const PHOTO_MAX_BYTES = 4 * 1024 * 1024;
@@ -54,6 +55,8 @@ export async function punch(
   },
   now = new Date(),
 ) {
+  // Before the photo is kept: a refused punch-out leaves nothing behind.
+  if (input.kind === "out") await refuseDuringVisit(me.id);
   const need = await evidenceNeeded(input.kind);
   const fix = cleanFix(input.fix);
   if (input.photo && !isJpeg(input.photo)) throw badRequest("Take the photo again.");

@@ -7,16 +7,13 @@ import { logActivity } from "../../lib/audit";
 import { router } from "../../lib/context";
 import { broadcast } from "../../lib/realtime";
 import { allowedFor, both, seenIn } from "../../lib/scope";
-import { v } from "../../lib/validate";
+import { isoDay, v } from "../../lib/validate";
 import { currentTenant } from "../../tenancy/context";
 import { saveReport } from "../teamwork/service";
 import { rangeWorkbook, recoveryDay, recoveryRange, recoveryTeamDay } from "./daily";
 import "./daily-jobs";
 
-const day = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/)
-  .optional();
+const day = isoDay.optional();
 const range = z.object({ from: day, to: day });
 const sees = overseesIn("cases");
 const defaults = (q: { from?: string; to?: string }) => {

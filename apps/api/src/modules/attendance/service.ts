@@ -13,6 +13,7 @@ import {
   type WfhDecision,
   weekdayIndex,
 } from "@crm/shared/attendance";
+import { caseNumber } from "@crm/shared/records";
 import { addDays, istParts, todayIst } from "@crm/shared/time";
 import { and, asc, sql as dsql, eq, gte, inArray, isNull, lte, ne } from "drizzle-orm";
 import { db, type Tx } from "../../db/client";
@@ -21,6 +22,7 @@ import {
   attendanceHolidays,
   attendanceRequests,
   attendanceSettings,
+  caseVisits,
   notifications,
   roles,
   userRoles,
@@ -35,6 +37,7 @@ import { allowedFor, type Ids, within } from "../../lib/scope";
 import { outer } from "../../lib/sqlx";
 import { afterCommit, transaction } from "../../lib/tx";
 import { viewersWhere } from "../../lib/viewer";
+import { currentTenant } from "../../tenancy/context";
 import { notify } from "../notifications/service";
 
 export type Actor = Pick<CurrentUser, "id" | "name" | "role">;
@@ -423,9 +426,24 @@ export async function punchIn(person: Actor, mode: AttendanceMode, now = new Dat
   return myToday(person.id, now);
 }
 
+/**
+ * Nobody punches out in the middle of a visit: the day would end while they are still at a borrower's
+ * door. Read from the visits directly: the cases module itself reads attendance.
+ */
+export async function refuseDuringVisit(personId: number, reader: Tx = db) {
+  if (!currentTenant().modules.includes("cases")) return;
+  const [busy] = await reader
+    .select({ caseId: caseVisits.caseId })
+    .from(caseVisits)
+    .where(and(eq(caseVisits.assigneeId, personId), eq(caseVisits.status, "started")))
+    .limit(1);
+  if (busy) throw badRequest(`Finish your visit for ${caseNumber(busy.caseId)} first, then punch out.`);
+}
+
 export async function punchOut(person: Actor, now = new Date()) {
   const today = todayIst(now);
   await transaction(async (tx) => {
+    await refuseDuringVisit(person.id, tx);
     const row = await todayRow(tx, person.id, today);
     if (!row || row.punchOutAt) throw badRequest("You are not punched in.");
     await tx

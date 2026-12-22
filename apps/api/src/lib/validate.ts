@@ -1,3 +1,4 @@
+import { isIsoDate } from "@crm/shared/time";
 import { zValidator } from "@hono/zod-validator";
 import type { ValidationTargets } from "hono";
 import { z } from "zod";
@@ -58,12 +59,15 @@ export const optId = z
 
 export const idParam = z.object({ id: z.coerce.number().int().positive() });
 
+/** A real calendar day, YYYY-MM-DD: 2026-02-31 is not one. */
+export const isoDay = z.string().refine(isIsoDate, "Choose a day.");
+
 /** YYYY-MM-DD or blank (null). */
 export const optDate = z
   .string()
   .nullish()
   .transform((s) => (s ?? "").trim() || null)
-  .refine((s) => s === null || /^\d{4}-\d{2}-\d{2}$/.test(s), "Enter a valid date.");
+  .refine((s) => s === null || isIsoDate(s), "Enter a valid date.");
 
 export const optNumber = z
   .union([z.number(), z.string()])

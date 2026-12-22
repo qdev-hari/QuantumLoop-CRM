@@ -1035,7 +1035,8 @@ describe("the daily report", () => {
     expect(await sendRecoveryReminders(at("18:00"))).toBe(0);
     expect(await sendRecoveryReminders(at("18:35"))).toBe(1);
     expect(await sendRecoveryReminders(at("19:00"))).toBe(0);
-    expect(await sendRecoveryDigest(at("20:05"))).toBe(1);
+    // The Administrator, and Vani, who manages the cases of Farah's branch.
+    expect(await sendRecoveryDigest(at("20:05"))).toBe(2);
     const [line] = await db
       .select()
       .from(notifications)
