@@ -38,7 +38,16 @@ import { taskItems } from "../tasks/service";
 import { caseTemplate, importCases } from "./import";
 import { caseMatchesText } from "./search";
 import "./jobs";
-import { assignable, caseFor, mayOnCase, mayWork, visibleCase, visibleCases, workOf } from "./policy";
+import {
+  assignable,
+  caseFor,
+  mayOnCase,
+  mayWork,
+  notAssigned,
+  visibleCase,
+  visibleCases,
+  workOf,
+} from "./policy";
 import {
   assertOpen,
   assignCase,
@@ -627,7 +636,7 @@ export const casesRoutes = router()
       if (q.lender) scope.push(eq(cases.lenderId, q.lender));
       if (q.branch) scope.push(eq(cases.branchId, q.branch));
       if (q.priority) scope.push(eq(cases.priority, q.priority));
-      if (q.assignee === "none") scope.push(isNull(cases.assigneeId));
+      if (q.assignee === "none") scope.push(notAssigned());
       else if (q.assignee && /^\d+$/.test(q.assignee)) scope.push(eq(cases.assigneeId, Number(q.assignee)));
       const counts = await db
         .select({ stage: cases.stage, n: countInt() })
@@ -655,6 +664,7 @@ export const casesRoutes = router()
           lenderName: lenders.name,
           branchName: branches.name,
           assigneeName: assignee.name,
+          assigneeLeft: sql<boolean>`${assignee.deactivatedAt} IS NOT NULL`,
           nextVisit: sql<
             string | null
           >`(SELECT min(v.day)::text FROM ${caseVisits} v WHERE v.case_id = ${outer(cases.id)} AND v.status IN ('scheduled', 'started'))`,
@@ -689,6 +699,7 @@ export const casesRoutes = router()
             branchName: r.branchName,
             assigneeId: r.row.assigneeId,
             assigneeName: r.assigneeName,
+            assigneeLeft: r.assigneeLeft,
             stage: r.row.stage,
             priority: r.row.priority,
             amountDue: r.row.amountDue,

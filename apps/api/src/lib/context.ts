@@ -13,6 +13,8 @@ export type CurrentUser = {
   roleNames: string[];
   /** Whose records each module shows them, and what they may do for whom. */
   grants: Grants;
+  /** Can be given cases: a role of theirs works cases of its own or manages them (D2). */
+  worksCases: boolean;
   /** Their own branch first, then others they look after. Empty when the company has no branches. */
   branchIds: number[];
   mustChangePassword: boolean;
@@ -23,7 +25,8 @@ export type CurrentUser = {
 };
 
 /** Enough about a person to decide what they see. */
-export type Viewer = Pick<CurrentUser, "id" | "role" | "grants" | "branchIds">;
+export type Viewer = Pick<CurrentUser, "id" | "role" | "grants" | "branchIds"> &
+  Partial<Pick<CurrentUser, "worksCases">>;
 
 export type AppEnv = {
   Variables: {

@@ -5,6 +5,7 @@ import {
   type ModuleKey,
   presetFor,
   type RoleAccess,
+  worksCases,
 } from "@crm/shared/access";
 import type { Role } from "@crm/shared/enums";
 import { currentTenant } from "../tenancy/context";
@@ -29,3 +30,7 @@ export function accessOf(
 /** How far their roles reach (packages/shared/src/access.ts). */
 export const heldGrants = (legacy: Role, held: RoleAccess[]): Grants =>
   grantsOf(held.length ? held : [presetFor(legacy)], currentTenant().modules);
+
+/** Can they be given cases (D2), with the same fallback to the preset as `heldGrants`. */
+export const heldWorksCases = (legacy: Role, held: RoleAccess[]): boolean =>
+  worksCases(held.length ? held : [presetFor(legacy)], currentTenant().modules);

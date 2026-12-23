@@ -6,16 +6,25 @@ import {
   REQUEST_DAYS_BACK,
   type WfhDecision,
 } from "@crm/shared/attendance";
+import { caseNumber } from "@crm/shared/records";
 import { addDays, daysBetween, todayIst } from "@crm/shared/time";
 import { and, asc, desc, sql as dsql, eq, gte, inArray, lte } from "drizzle-orm";
 import { db, type Tx } from "../../db/client";
-import { attendanceDays, attendancePunches, attendanceRequests, users } from "../../db/schema";
+import {
+  attendanceDays,
+  attendancePunches,
+  attendanceRequests,
+  cases,
+  caseVisits,
+  users,
+} from "../../db/schema";
 import { logActivity } from "../../lib/audit";
 import { badRequest, forbidden, notFound } from "../../lib/errors";
 import { type Ids, within } from "../../lib/scope";
 import { transaction } from "../../lib/tx";
+import { currentTenant } from "../../tenancy/context";
 import { notify } from "../notifications/service";
-import { type Actor, changed, decidersFor, hhmm, mayDecideOwn } from "./service";
+import { type Actor, changed, decidersFor, hhmm, leaveMap, mayDecideOwn } from "./service";
 
 type Request = typeof attendanceRequests.$inferSelect;
 
@@ -259,12 +268,15 @@ export async function decideRequests(
     const names = new Map(
       (await tx.select({ id: users.id, name: users.name }).from(users)).map((u) => [u.id, u.name]),
     );
+    const clashes: Clash[] = [];
     for (const r of rows) {
       await tx
         .update(attendanceRequests)
         .set({ status: decision, decidedBy: manager.id, decidedAt: now, decisionNote: text })
         .where(eq(attendanceRequests.id, r.id));
       if (decision === "approved" && r.kind === "correction") await applyCorrection(tx, manager, r);
+      if (decision === "approved" && r.kind === "leave")
+        clashes.push(...(await visitsOnLeave(tx, manager, r, names.get(r.userId) ?? "Someone")));
       await logActivity(
         tx,
         manager,
@@ -285,8 +297,48 @@ export async function decideRequests(
         });
     }
     changed();
-    return { decided: rows.length };
+    return { decided: rows.length, visits: clashes };
   });
+}
+
+type Clash = { id: number; caseId: number; number: string; day: string };
+
+/**
+ * Visits still planned for someone on the days their leave was just approved. Nothing is moved or
+ * cancelled: the approver is told, and each case's manager hears. Read here rather than through the
+ * cases module, which itself reads attendance.
+ */
+async function visitsOnLeave(tx: Tx, manager: Actor, r: Request, name: string): Promise<Clash[]> {
+  if (!currentTenant().modules.includes("cases")) return [];
+  const away = await leaveMap(r.day, r.endDay ?? r.day, r.userId, tx);
+  const rows = await tx
+    .select({ id: caseVisits.id, caseId: caseVisits.caseId, day: caseVisits.day, managerId: cases.managerId })
+    .from(caseVisits)
+    .innerJoin(cases, eq(cases.id, caseVisits.caseId))
+    .where(
+      and(
+        eq(caseVisits.assigneeId, r.userId),
+        eq(caseVisits.status, "scheduled"),
+        gte(caseVisits.day, r.day),
+        lte(caseVisits.day, r.endDay ?? r.day),
+      ),
+    )
+    .orderBy(asc(caseVisits.day), asc(caseVisits.id));
+  const out: Clash[] = [];
+  for (const v of rows.filter((v) => away.has(`${r.userId}:${v.day}`))) {
+    const number = caseNumber(v.caseId);
+    out.push({ id: v.id, caseId: v.caseId, number, day: v.day });
+    if (v.managerId && v.managerId !== manager.id)
+      await notify(tx, {
+        userId: v.managerId,
+        kind: "case_visit",
+        caseId: v.caseId,
+        actorId: manager.id,
+        title: `Visit for ${number} falls on approved leave`,
+        body: `${name} is away that day.`,
+      });
+  }
+  return out;
 }
 
 /** An approved correction writes the day: created if there was none, else replaced. A WFH day

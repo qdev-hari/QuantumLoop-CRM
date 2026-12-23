@@ -24,6 +24,7 @@ const FIXED = {
   borrower: "Borrower name",
   branch: "Branch",
   assignee: "Assign to",
+  manager: "Managed by",
   told: "Borrower told on",
 } as const;
 
@@ -73,15 +74,15 @@ export async function importCases(me: CurrentUser, sheet: Array<Record<string, s
     return d;
   };
   /** Someone by name, email or employee ID, among the people this person may give cases to. */
-  const assigneeOf = (text: string) => {
+  const assigneeOf = (text: string, label: string = FIXED.assignee, among = people) => {
     const t = norm(text);
-    const found = people.filter((p) => {
+    const found = among.filter((p) => {
       const c = codes.find((x) => x.id === p.id);
       return [p.name, c?.email, c?.code].some((x) => x && norm(x) === t);
     });
     if (found.length !== 1)
       throw badRequest(
-        `Assign to "${text}": ${found.length ? "more than one person matches" : "nobody you look after matches"}. Use their employee ID.`,
+        `${label} "${text}": ${found.length ? "more than one person matches" : "nobody you look after matches"}. Use their employee ID.`,
       );
     return found[0]!.id;
   };
@@ -99,7 +100,7 @@ export async function importCases(me: CurrentUser, sheet: Array<Record<string, s
 
   async function readRow(
     row: Record<string, string>,
-  ): Promise<CaseInput & { borrowerId?: number; assigneeId?: number | null }> {
+  ): Promise<CaseInput & { borrowerId?: number; assigneeId?: number | null; managerId?: number }> {
     const cell = (label: string) => row[norm(label)] ?? "";
     const lender = cell(FIXED.lender);
     const name = cell(FIXED.borrower);
@@ -132,6 +133,7 @@ export async function importCases(me: CurrentUser, sheet: Array<Record<string, s
     const told = cell(FIXED.told);
     const branch = cell(FIXED.branch);
     const assignee = cell(FIXED.assignee);
+    const manager = cell(FIXED.manager);
     return {
       ...input,
       custom,
@@ -141,6 +143,16 @@ export async function importCases(me: CurrentUser, sheet: Array<Record<string, s
       ...(branch ? { branchId: pick(branchRows, branch, "Branch").id } : {}),
       noticeOn: told ? date(told, FIXED.told) : null,
       assigneeId: assignee ? assigneeOf(assignee) : null,
+      // Among those whose role may manage cases. Empty: the assignee's supervisor, or the importer.
+      ...(manager
+        ? {
+            managerId: assigneeOf(
+              manager,
+              FIXED.manager,
+              people.filter((p) => p.manages),
+            ),
+          }
+        : {}),
     };
   }
 
@@ -285,6 +297,15 @@ export async function caseTemplate(me: CurrentUser) {
       FIXED.assignee,
       "",
       `Name, email or employee ID. You can choose: ${people
+        .map((p) => p.name)
+        .slice(0, 30)
+        .join(", ")}`,
+    ],
+    [
+      FIXED.manager,
+      "",
+      `Empty: the person the assignee reports to, or you. Name, email or employee ID of: ${people
+        .filter((p) => p.manages)
         .map((p) => p.name)
         .slice(0, 30)
         .join(", ")}`,

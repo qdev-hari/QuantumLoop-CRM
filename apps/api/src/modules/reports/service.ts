@@ -38,7 +38,7 @@ import { badRequest } from "../../lib/errors";
 import { allowedFor, both, type Ids, seenIn, within } from "../../lib/scope";
 import { istDate, outer } from "../../lib/sqlx";
 import { attendancePeople, getSettings, holidayMap, leaveMap } from "../attendance/service";
-import { casesIn, visibleCases, workOf } from "../cases/policy";
+import { casesIn, notAssigned, visibleCases, workOf } from "../cases/policy";
 import { caseConfig, taskConfig } from "../customize/service";
 import { assignedWithin } from "../dashboard/numbers";
 import { openTasks } from "../tasks/rules";
@@ -210,13 +210,7 @@ async function pending(q: ReportInput): Promise<ReportResult> {
         .leftJoin(person, eq(person.id, cases.assigneeId))
         .leftJoin(manager, eq(manager.id, cases.managerId))
         .where(
-          and(
-            visibleCases(q.me),
-            exportable(q),
-            caseMatches(q.f, cases.assigneeId),
-            open,
-            sql`${cases.assigneeId} IS NULL`,
-          ),
+          and(visibleCases(q.me), exportable(q), caseMatches(q.f, cases.assigneeId), open, notAssigned()),
         )
         .orderBy(asc(cases.createdAt))
         .limit(q.limit),

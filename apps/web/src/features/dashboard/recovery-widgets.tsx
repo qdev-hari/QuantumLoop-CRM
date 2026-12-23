@@ -6,6 +6,7 @@ import { ArrowUpRight, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Panel, PanelHeader, Skeleton, StageBadge } from "@/components/ui/display";
 import { shortDay, VisitStatus } from "@/features/cases/bits";
+import { can, useMe } from "@/lib/auth";
 import { useNames } from "@/lib/setup";
 import { cn, plural } from "@/lib/utils";
 import { type DashboardFilters, type Recovery, recoveryQuery } from "./queries";
@@ -29,6 +30,7 @@ function Shell({
   empty?: string | false;
   children: React.ReactNode;
 }) {
+  const me = useMe();
   return (
     <Panel>
       <PanelHeader
@@ -37,7 +39,7 @@ function Shell({
         actions={
           tab && (
             <>
-              {tab === "visits" && (
+              {tab === "visits" && (me.worksCases || can(me, "cases.manage")) && (
                 <Button asChild variant="secondary" size="sm">
                   <Link to="/cases" search={{ tab: "visits", add: true }}>
                     <Plus /> Add

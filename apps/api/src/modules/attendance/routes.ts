@@ -226,7 +226,13 @@ export const attendanceRoutes = router()
       );
       return c.json({
         ...result,
-        message: `${result.decided} ${result.decided === 1 ? "request" : "requests"} ${body.decision}.`,
+        message: `${result.decided} ${result.decided === 1 ? "request" : "requests"} ${body.decision}.${
+          result.visits.length
+            ? result.visits.length === 1
+              ? ` 1 visit is planned on those days: ${result.visits[0]!.number}. Move it or give it to someone else.`
+              : ` ${result.visits.length} visits are planned on those days: ${result.visits.map((v) => v.number).join(", ")}. Move them or give them to someone else.`
+            : ""
+        }`,
       });
     },
   )

@@ -3,15 +3,16 @@
 import { type Appearance, cleanAppearance } from "@crm/shared/appearance";
 import type { Role } from "@crm/shared/enums";
 import { documentsLabel } from "@crm/shared/people";
+import { closedStages } from "@crm/shared/records";
 import { addDays, todayIst } from "@crm/shared/time";
-import { and, asc, desc, eq, gt, isNull, ne } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, isNull, ne, notInArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { requirePermission } from "../../auth/middleware";
 import { PASSWORD_SESSION_DAYS } from "../../auth/sessions";
 import { db } from "../../db/client";
-import { branches, sessions, users } from "../../db/schema";
+import { branches, caseFollowups, cases, caseVisits, sessions, users } from "../../db/schema";
 import { changesIn, logActivity } from "../../lib/audit";
 import { type CurrentUser, router } from "../../lib/context";
 import { AppError, badRequest, forbidden, found, notFound } from "../../lib/errors";
@@ -22,6 +23,8 @@ import { storage } from "../../lib/storage";
 import { idParam, optDate, str, v } from "../../lib/validate";
 import { currentTenant } from "../../tenancy/context";
 import { updateCompany } from "../customize/routes";
+import { caseConfig } from "../customize/service";
+import { notify } from "../notifications/service";
 import { rolesOf } from "../roles/service";
 import { hidePrivate, hrSet, MANAGED_HR_KEYS, managedHrBody, ownHrBody, validDate } from "./hr";
 import { assertFreeLogins, canManagePerson, digitsOf, MIN_PASSWORD, manageable } from "./manage";
@@ -109,6 +112,41 @@ async function profileFor(me: CurrentUser, u: UserRow, roleNames: string[]) {
         }
       : null,
   };
+}
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/**
+ * What someone who has just left still had in recovery: their unfinished cases now count as not
+ * assigned (D7). Each manager of those cases hears once, not once per case.
+ */
+async function recoveryLeftWith(me: CurrentUser, id: number, name: string) {
+  const closed = closedStages(await caseConfig());
+  const unfinished = closed.length ? notInArray(cases.stage, closed) : undefined;
+  const mine = await db
+    .select({ id: cases.id, managerId: cases.managerId })
+    .from(cases)
+    .where(and(eq(cases.assigneeId, id), unfinished));
+  const [visits] = await db
+    .select({ n: count() })
+    .from(caseVisits)
+    .where(and(eq(caseVisits.assigneeId, id), eq(caseVisits.status, "scheduled")));
+  const [followUps] = await db
+    .select({ n: count() })
+    .from(caseFollowups)
+    .where(and(eq(caseFollowups.ownerId, id), eq(caseFollowups.status, "open")));
+  const byManager = new Map<number, number>();
+  for (const c of mine)
+    if (c.managerId && c.managerId !== id && c.managerId !== me.id)
+      byManager.set(c.managerId, (byManager.get(c.managerId) ?? 0) + 1);
+  for (const [userId, n] of byManager)
+    await notify(db, {
+      userId,
+      kind: "case_assigned",
+      actorId: me.id,
+      title: `${plural(n, "case")} of ${name} ${n === 1 ? "needs" : "need"} someone new`,
+    });
+  return { cases: mine.length, visits: visits!.n, followUps: followUps!.n };
 }
 
 /** The next time a month-day comes round, on or after `from` (29 Feb falls on 28 Feb in other years). */
@@ -430,7 +468,21 @@ export const profileRoutes = router()
       );
     });
     broadcast({ type: "invalidate", keys: ["directory", "users", `profile:${id}`] });
-    return c.json({ ok: true, message: `${user.name} can no longer sign in. Their work is kept.` });
+    const left = currentTenant().modules.includes("cases") ? await recoveryLeftWith(me, id, user.name) : null;
+    const owed = left
+      ? [
+          left.cases && plural(left.cases, "open case"),
+          left.visits && plural(left.visits, "planned visit"),
+          left.followUps && plural(left.followUps, "follow-up"),
+        ].filter(Boolean)
+      : [];
+    return c.json({
+      ok: true,
+      message: owed.length
+        ? `${user.name} can no longer sign in. They still have ${owed.slice(0, -1).join(", ")}${owed.length > 1 ? " and " : ""}${owed.at(-1)}. Reassign them from Cases → Not assigned.`
+        : `${user.name} can no longer sign in. Their work is kept.`,
+      ...(left ? { left } : {}),
+    });
   })
   .post("/:id/reactivate", requirePermission("people.manage"), v("param", idParam), async (c) => {
     const me = c.get("user");

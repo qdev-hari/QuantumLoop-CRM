@@ -3,7 +3,7 @@ import { and, sql as dsql, eq, gt, isNull } from "drizzle-orm";
 import { db, type Tx } from "../db/client";
 import { roles, sessions, userBranches, userRoles, users } from "../db/schema";
 import { env } from "../env";
-import { accessOf, type HeldRole, heldGrants } from "../lib/access";
+import { accessOf, type HeldRole, heldGrants, heldWorksCases } from "../lib/access";
 import type { CurrentUser } from "../lib/context";
 
 export const SESSION_COOKIE = "crm_session";
@@ -98,6 +98,7 @@ export async function loadSession(
       support: row.support,
       supportUntil: row.support ? row.expiresAt.toISOString() : null,
       grants: heldGrants(row.role as CurrentUser["role"], row.held),
+      worksCases: heldWorksCases(row.role as CurrentUser["role"], row.held),
       branchIds: row.branchIds,
       mustChangePassword: row.mustChangePassword,
     },
