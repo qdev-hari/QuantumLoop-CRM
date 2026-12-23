@@ -3,7 +3,7 @@ import { getCookie } from "hono/cookie";
 import type { WSContext } from "hono/ws";
 import { loadSession, SESSION_COOKIE } from "../../auth/sessions";
 import { env } from "../../env";
-import { addSocket, type LiveSocket, removeSocket, socketCount } from "../../lib/realtime";
+import { type LiveSocket, removeSocket, socketCount, tryAddSocket } from "../../lib/realtime";
 import { currentTenant, runInTenant } from "../../tenancy/context";
 import { requestHost } from "../../tenancy/middleware";
 import { sameSite } from "../../tenancy/registry";
@@ -31,7 +31,12 @@ export async function liveSocketHandler(c: Context) {
       socket = { send: (d) => ws.send(d), close: (code, reason) => ws.close(code, reason) };
       const live = socket;
       runInTenant(tenant, () => {
-        addSocket(session.user.id, live);
+        // The web app treats 1013 as busy: it polls for a while and tries the socket again later.
+        if (!tryAddSocket(session.user.id, live, env.REALTIME_MAX_SOCKETS_PER_USER)) {
+          socket = null;
+          ws.close(1013, "Too many tabs");
+          return;
+        }
         onSocketOpen(session.user.id).catch((err) => console.error("live open failed", err));
       });
     },

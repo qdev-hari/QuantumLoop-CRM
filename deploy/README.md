@@ -43,6 +43,46 @@ It prints `DEPLOY_HOST`, `DEPLOY_KNOWN_HOSTS` and `DEPLOY_SSH_KEY`. If you chang
    the `production` secrets.
 4. **General → Pull Requests:** allow squash merging; turn on *Automatically delete head branches*.
 
+## Security settings
+
+The app limits requests, refuses oversized ones and sends its own security headers. Every setting has a
+default that is right for production, so none needs setting on an existing server.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `LISTEN_HOST` | empty: `127.0.0.1` in production | Address the server listens on. Nginx must proxy to `127.0.0.1`. |
+| `CSP_MODE` | `enforce` | The content security policy: `enforce`, `report` (only logged in the browser console) or `off`. |
+| `RATE_LIMIT_ADDRESS` | `3000` | Requests a minute from one visitor address. `0` turns it off. |
+| `RATE_LIMIT_USER` | `600` | Requests a minute from one signed-in person (and one super admin). `0` turns it off. |
+| `RATE_LIMIT_HEAVY` | `20` | Downloads and imports a minute for one person. `0` turns it off. |
+| `REALTIME_MAX_SOCKETS_PER_USER` | `10` | Live sockets (open tabs) one person may hold. |
+
+Behind Nginx, `TRUST_PROXY_HEADERS=true` is required. Without it the app sees every visitor as Nginx's
+own address, so the per-address limits and sign-in lockouts cannot tell visitors apart.
+
+The service worker keeps `index.html` together with its headers. For someone who already has the app
+cached, a change to `CSP_MODE` takes effect when they next receive a new release, not at once.
+
+**Bringing a live Nginx up to the template.** First keep a copy of the current site file:
+
+```bash
+sudo cp /etc/nginx/sites-available/quantumloop-crm-v2 /etc/nginx/sites-available/quantumloop-crm-v2.bak
+```
+
+Then open it, and copy in the `limit_req_zone`, `limit_conn_zone`, `limit_*` and timeout lines from
+`/opt/quantumloop-crm-v2/current/deploy/nginx-site.conf`. Keep your own `server_name` and certificate
+paths. The three security `add_header` lines can go, since the app now sends those headers itself.
+
+```bash
+sudo nano /etc/nginx/sites-available/quantumloop-crm-v2
+```
+
+Check the file and reload. If the check fails, nothing changes; copy the `.bak` file back to undo.
+
+```bash
+sudo nginx -t && sudo systemctl reload nginx
+```
+
 ## Manual deploy (fallback)
 
 Only if GitHub Actions is unavailable. Build on any machine with Bun, then:
@@ -127,6 +167,8 @@ sudo systemctl daemon-reload
 sudo systemctl enable quantumloop-crm-v2
 sudo cp /tmp/crm-<stamp>/deploy/nginx-site.conf /etc/nginx/sites-available/quantumloop-crm-v2
 #   edit server_name and certificate paths, then:
+#   Nginx must proxy to 127.0.0.1: in production the app listens only there. A server whose proxy runs
+#   on another machine sets LISTEN_HOST=0.0.0.0 and closes the port in its firewall.
 sudo ln -s /etc/nginx/sites-available/quantumloop-crm-v2 /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
 

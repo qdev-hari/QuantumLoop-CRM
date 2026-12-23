@@ -11,7 +11,7 @@ const NO_FILES = "Support access can't download files.";
 const CLOSED_TO_SUPPORT = /^\/api\/(chat|reminders|calendar|live|profiles\/me)(\/|$)/;
 // Refused before the route runs: a download writes in the activity log who took it, and on a support
 // visit that would be the manager who let support in. A new route that hands over a file belongs here.
-const DOWNLOADS = /\/(export|company-export|pdf|file|[^/]+\.(xlsx|csv|pdf))$/;
+export const DOWNLOADS = /\/(export|company-export|pdf|file|[^/]+\.(xlsx|csv|pdf))$/;
 
 /** A support visit looks and nothing more. */
 function refuseSupport(method: string, path: string) {

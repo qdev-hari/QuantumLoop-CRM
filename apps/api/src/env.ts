@@ -21,6 +21,11 @@ const name = (label: string, pattern: RegExp, fallback: string) =>
 const schema = z.object({
   NODE_ENV: z.string().default("development"),
   PORT: z.coerce.number().int().positive().default(3000),
+  // Empty: 127.0.0.1 in production, so only Nginx on the same machine can reach the app.
+  LISTEN_HOST: z
+    .string()
+    .default("")
+    .transform((v) => v.trim()),
   APP_URL: z.string().url().default("http://localhost:5173"),
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
   // The list of companies and super admins. Empty: next to DATABASE_URL, named <database>_control.
@@ -72,6 +77,15 @@ const schema = z.object({
   PYTHON_BIN: z.string().default(process.platform === "win32" ? "python" : "python3"),
   TRUST_PROXY_HEADERS: bool,
   REALTIME_MAX_SOCKETS: z.coerce.number().int().positive().default(2000),
+  // One person's share of those, so a single account cannot take them all.
+  REALTIME_MAX_SOCKETS_PER_USER: z.coerce.number().int().positive().default(10),
+  // The content security policy: enforce, report (only logged in the browser console), or off.
+  CSP_MODE: z.enum(["enforce", "report", "off"]).default("enforce"),
+  // Requests allowed per minute: from one address, from one signed-in person, and for one person's
+  // downloads and imports. 0 turns that limit off.
+  RATE_LIMIT_ADDRESS: z.coerce.number().int().min(0).default(3000),
+  RATE_LIMIT_USER: z.coerce.number().int().min(0).default(600),
+  RATE_LIMIT_HEAVY: z.coerce.number().int().min(0).default(20),
   DEV_LOGIN: bool,
   // Development only: a super admin code that always works, instead of the one from the app.
   DEV_ADMIN_CODE: z
@@ -81,6 +95,15 @@ const schema = z.object({
 });
 
 export type Env = z.infer<typeof schema>;
+
+/**
+ * In production every request must come through the proxy on this machine; anything that reached the
+ * app directly could claim any X-Forwarded-For it liked. Development keeps every address, so the Vite
+ * proxy and phones on the same network still work.
+ */
+export function defaultListenHost(nodeEnv: string) {
+  return nodeEnv === "production" ? "127.0.0.1" : "0.0.0.0";
+}
 
 function load(): Env {
   const parsed = schema.safeParse(process.env);
@@ -98,6 +121,7 @@ function load(): Env {
     process.exit(1);
   }
   const data = parsed.data;
+  data.LISTEN_HOST ||= defaultListenHost(data.NODE_ENV);
   data.CONTROL_DB_NAME ||= `${decodeURIComponent(new URL(data.DATABASE_URL).pathname.slice(1))}_control`;
   data.PLATFORM_DOMAIN ||= new URL(data.APP_URL).hostname;
   return data;

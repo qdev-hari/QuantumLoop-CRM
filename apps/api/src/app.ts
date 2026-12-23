@@ -5,6 +5,8 @@ import { requireAuth, requireModule } from "./auth/middleware";
 import { authRoutes } from "./auth/routes";
 import type { AppEnv } from "./lib/context";
 import { AppError } from "./lib/errors";
+import { heavyLimit, userLimit } from "./lib/rate-limit";
+import { smallBodies } from "./lib/small-bodies";
 import { activityRoutes } from "./modules/activity/routes";
 import { attendanceRoutes } from "./modules/attendance/routes";
 import { branchesRoutes } from "./modules/branches/routes";
@@ -39,6 +41,8 @@ import { control } from "./tenancy/registry";
 
 const protectedApi = new Hono<AppEnv>()
   .use(requireAuth)
+  .use(userLimit)
+  .use(heavyLimit)
   // Changes to tasks, projects, reminders and leads reach Google Calendar within seconds.
   .use(syncAfterChanges)
   // Each part of the app is open only to roles that include it.
@@ -97,6 +101,7 @@ export const api = new Hono<AppEnv>()
     await next();
   })
   .use(sameSiteOnly)
+  .use(smallBodies)
   .get("/health", async (c) => {
     await control.execute(dsql`select 1`);
     return c.json({ ok: true });
