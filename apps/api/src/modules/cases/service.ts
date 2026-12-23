@@ -30,6 +30,7 @@ import {
   branches,
   caseEvents,
   caseFollowups,
+  casePayments,
   caseSettings,
   cases,
   caseVisits,
@@ -59,6 +60,7 @@ import {
   mayWork,
   visibleCase,
 } from "./policy";
+import { withdrawPaymentIn } from "./visits";
 
 export const changed = () => afterCommit(() => broadcast({ type: "invalidate", keys: ["cases", "tasks"] }));
 
@@ -165,6 +167,13 @@ async function cleanValues(
     throw badRequest(message, { amountDue: message });
   }
   const custom = await cleanCustom(tx, config, input.custom, existing?.custom, { me, type: "case" });
+  // Someone has to be able to reach the borrower: a new case needs one of the two, an edit keeps one.
+  const blank = (k: string) => !String(values[k] ?? "").trim();
+  const had = existing && (!!String(existing.phone ?? "").trim() || !!String(existing.address ?? "").trim());
+  if (blank("phone") && blank("address") && (!existing || had)) {
+    const message = "Enter a phone number or an address, so the borrower can be reached.";
+    throw badRequest(message, { phone: message, address: message });
+  }
   const missing = missingFields("case", config, (k) => values[k] ?? custom[k], !existing);
   const first = Object.values(missing)[0];
   if (first) throw badRequest(first, missing);
@@ -304,6 +313,7 @@ export async function updateCase(me: CurrentUser, id: number, input: CaseInput) 
   return transaction(async (tx) => {
     const config = await caseConfig(tx);
     const row = await caseFor(tx, me, id, "cases.manage", true);
+    assertOpen(config, row);
     const [borrower] = await tx.select().from(borrowers).where(eq(borrowers.id, row.borrowerId));
     const old = flatten(row, borrower!);
     const { own, theirs, custom } = await cleanValues(tx, me, config, input, old);
@@ -318,6 +328,18 @@ export async function updateCase(me: CurrentUser, id: number, input: CaseInput) 
 
     // A new address is somewhere else: the saved place no longer says where it is.
     const moved = theirs.address !== borrower!.address;
+    if (moved && !theirs.address) {
+      const [planned] = await tx
+        .select({ id: caseVisits.id })
+        .from(caseVisits)
+        .innerJoin(cases, eq(cases.id, caseVisits.caseId))
+        .where(and(eq(cases.borrowerId, borrower!.id), eq(caseVisits.status, "scheduled")))
+        .limit(1);
+      if (planned) {
+        const message = "Visits are planned to this address. Cancel them, or enter the new address.";
+        throw badRequest(message, { address: message });
+      }
+    }
     await tx
       .update(borrowers)
       .set({ ...theirs, name, ...(moved ? { lat: null, lng: null, pinnedBy: null, pinnedAt: null } : {}) })
@@ -393,6 +415,31 @@ export const stageOnVisit = (tx: Tx, me: CurrentUser, row: CaseRow, config: Reco
   autoMove(tx, me, row, config, "In Progress", ["New", "Verified", "Assigned"]);
 export const stageOnFollowUp = (tx: Tx, me: CurrentUser, row: CaseRow, config: RecordConfig) =>
   config.followUpStage ? autoMove(tx, me, row, config, config.followUpStage) : Promise.resolve();
+
+/**
+ * A case waiting in the setup's follow-up stage goes back to In Progress once nothing is left to follow
+ * up. Not `autoMove`: its list of stages to move from also lets the first stage through.
+ */
+export async function stageAfterFollowUps(tx: Tx, me: CurrentUser, caseId: number, config: RecordConfig) {
+  const to = "In Progress";
+  if (!config.followUpStage || !findStage(config, to)) return;
+  const [row] = await tx.select().from(cases).where(eq(cases.id, caseId));
+  if (!row || row.stage !== config.followUpStage) return;
+  const [open] = await tx
+    .select({ id: caseFollowups.id })
+    .from(caseFollowups)
+    .where(and(eq(caseFollowups.caseId, caseId), eq(caseFollowups.status, "open")))
+    .limit(1);
+  if (open) return;
+  await tx.update(cases).set({ stage: to, updatedAt: new Date() }).where(eq(cases.id, caseId));
+  await logCase(
+    tx,
+    me,
+    caseId,
+    "Stage Changed",
+    `${stageLabel(config, row.stage)} → ${stageLabel(config, to)}`,
+  );
+}
 
 const nameOf = async (tx: Tx, id: number | null) =>
   id
@@ -577,7 +624,8 @@ export async function moveCase(
     if (closing) {
       if (!note) throw badRequest("Say how it was resolved.", { note: "Say how it was resolved." });
       const reasons = offered(config.lists.lostReasons, null);
-      if (target.kind === "lost" && reasons.length) {
+      // Resolved and Closed alike (D4): "Paid in full" is a reason either way.
+      if (reasons.length) {
         if (!reasons.some((r) => r.value === input.reason))
           throw badRequest("Choose a closing reason.", { reason: "Choose a closing reason." });
         closeReason = input.reason;
@@ -595,6 +643,15 @@ export async function moveCase(
         .update(caseFollowups)
         .set({ status: "cancelled", result: "The case was finished", doneAt: new Date(), doneBy: me.id })
         .where(and(eq(caseFollowups.caseId, id), eq(caseFollowups.status, "open")));
+      // A promise still open would go on counting as due. Reported payments stay: they can be verified.
+      const promises = await tx
+        .select()
+        .from(casePayments)
+        .where(
+          and(eq(casePayments.caseId, id), eq(casePayments.kind, "promise"), eq(casePayments.status, "open")),
+        )
+        .for("update");
+      for (const p of promises) await withdrawPaymentIn(tx, me, p, "The case was finished");
       await tx
         .update(workTasks)
         .set({

@@ -16,7 +16,7 @@ import {
   type VisitRules,
 } from "@crm/shared/records";
 import { addDays, isIsoDate, isTime, longDate, nowTimeIst, todayIst } from "@crm/shared/time";
-import { and, count, eq, inArray, ne } from "drizzle-orm";
+import { and, count, eq, inArray, ne, sql } from "drizzle-orm";
 import type { Tx } from "../../db/client";
 import {
   borrowers,
@@ -42,6 +42,7 @@ import {
   changed,
   record,
   setPin,
+  stageAfterFollowUps,
   stageOnFollowUp,
   stageOnVisit,
   tell,
@@ -93,12 +94,19 @@ type Plan = {
   windowReason: string;
 };
 function checkPlan(p: Plan, rules: VisitRules) {
-  if (!isIsoDate(p.day) || p.day < todayIst(clock.now()))
+  const today = todayIst(clock.now());
+  if (!isIsoDate(p.day) || p.day < today)
     throw badRequest("Choose a day from today on.", { day: "Choose a day from today on." });
+  if (p.day > `${Number(today.slice(0, 4)) + 1}${today.slice(4)}`)
+    throw badRequest("Choose a day within a year.", { day: "Choose a day within a year." });
   if ((p.timeFrom && !isTime(p.timeFrom)) || (p.timeTo && !isTime(p.timeTo)) || (p.timeTo && !p.timeFrom))
     throw badRequest("Enter the times as HH:MM.", { timeFrom: "Enter the times as HH:MM." });
   if (p.timeFrom && p.timeTo && p.timeTo <= p.timeFrom)
     throw badRequest("The end must be after the start.", { timeTo: "The end must be after the start." });
+  if (p.day === today && p.timeFrom && (p.timeTo ?? p.timeFrom) < nowTimeIst(clock.now())) {
+    const message = "That time has already passed today. Choose a later time, or leave the time empty.";
+    throw badRequest(message, { timeFrom: message });
+  }
   const out = p.timeFrom ? outside(rules, p.timeFrom, p.timeTo ?? p.timeFrom) : false;
   const reason = clean(p.windowReason);
   if (out && !reason) {
@@ -133,23 +141,6 @@ export async function scheduleVisit(
       : await caseFor(tx, me, caseId, "cases.manage", true);
     assertOpen(config, row);
     const person = own ? me : await assertAssignable(tx, me, input.assigneeId);
-    if (own) {
-      const [same] = await tx
-        .select({ id: caseVisits.id })
-        .from(caseVisits)
-        .where(
-          and(
-            eq(caseVisits.caseId, caseId),
-            eq(caseVisits.assigneeId, me.id),
-            eq(caseVisits.day, input.day),
-            inArray(caseVisits.status, ["scheduled", "started"]),
-          ),
-        );
-      if (same)
-        throw new AppError(409, "You already have a visit for this that day.", undefined, {
-          visitId: same.id,
-        });
-    }
     await assertNotOnLeave(tx, person, input.day);
     const windowReason = checkPlan(input, await visitRules(tx));
     const [borrower] = await tx.select().from(borrowers).where(eq(borrowers.id, row.borrowerId));
@@ -158,6 +149,27 @@ export async function scheduleVisit(
     if (!address) throw badRequest("This case has no address yet. Add it to the case first.");
     if (borrower!.noVisitUntil && input.day <= borrower!.noVisitUntil)
       throw badRequest(`No visits until ${longDate(borrower!.noVisitUntil)}: ${borrower!.noVisitReason}.`);
+    // Twice on one day is a slip, whoever plans it: they are shown the one there is.
+    const [same] = await tx
+      .select({ id: caseVisits.id })
+      .from(caseVisits)
+      .where(
+        and(
+          eq(caseVisits.caseId, caseId),
+          eq(caseVisits.assigneeId, input.assigneeId),
+          eq(caseVisits.day, input.day),
+          inArray(caseVisits.status, ["scheduled", "started"]),
+        ),
+      );
+    if (same)
+      throw new AppError(
+        409,
+        own
+          ? "You already have a visit for this that day."
+          : `${person.name} already has a visit for this that day.`,
+        undefined,
+        { visitId: same.id },
+      );
     const [visit] = await tx
       .insert(caseVisits)
       .values({
@@ -443,6 +455,10 @@ export async function submitVisit(me: CurrentUser, id: number, r: Result) {
     if (asks === "promise" && !r.promise) {
       const message = "Enter how much they promised, and by when.";
       throw badRequest(message, { promiseAmount: message });
+    }
+    if (asks === "followUp" && !r.followUp) {
+      const message = "Say when to contact them again.";
+      throw badRequest(message, { followUpDay: message });
     }
 
     const rules = await visitRules(tx);
@@ -822,16 +838,39 @@ export async function decidePayment(
       after: { status },
       reason: note || null,
     });
-    if (promise)
-      await closePromiseFollowUp(tx, me, id, status === "kept" ? "Promise kept" : "Promise broken");
+    if (promise) await closePromiseFollowUp(tx, me, p, status === "kept" ? "Promise kept" : "Promise broken");
+    // The whole amount due verified: worth saying, and worth telling whoever runs the case.
+    let all = "";
+    if (status === "verified" && row.amountDue) {
+      const [sum] = await tx
+        .select({ n: sql<number>`coalesce(sum(${casePayments.amount}), 0)::float8` })
+        .from(casePayments)
+        .where(and(eq(casePayments.caseId, row.id), eq(casePayments.status, "verified")));
+      if (sum!.n >= row.amountDue && sum!.n - p.amount < row.amountDue) {
+        all = " The full amount due is now verified.";
+        await tell(
+          tx,
+          row.managerId,
+          me,
+          row.id,
+          "case_payment",
+          `${caseNumber(row.id)}: the full amount is verified`,
+        );
+      }
+    }
     changed();
-    return { ok: true, message: `${event}.` };
+    return { ok: true, message: `${event}.${all}` };
   });
 }
 
 /** The reminder to check a promise has nothing left to check once the promise is decided or withdrawn. */
-async function closePromiseFollowUp(tx: Tx, me: CurrentUser, paymentId: number, result: string | null) {
-  await tx
+async function closePromiseFollowUp(
+  tx: Tx,
+  me: CurrentUser,
+  p: typeof casePayments.$inferSelect,
+  result: string | null,
+) {
+  const closed = await tx
     .update(caseFollowups)
     .set({
       status: result ? "done" : "cancelled",
@@ -839,7 +878,9 @@ async function closePromiseFollowUp(tx: Tx, me: CurrentUser, paymentId: number, 
       doneAt: clock.now(),
       doneBy: me.id,
     })
-    .where(and(eq(caseFollowups.paymentId, paymentId), eq(caseFollowups.status, "open")));
+    .where(and(eq(caseFollowups.paymentId, p.id), eq(caseFollowups.status, "open")))
+    .returning({ id: caseFollowups.id });
+  if (closed.length) await stageAfterFollowUps(tx, me, p.caseId, await caseConfig(tx));
 }
 
 const undecided = (p: typeof casePayments.$inferSelect) => p.status === "open" || p.status === "unverified";
@@ -869,7 +910,7 @@ export async function withdrawPaymentIn(
     `${rupees(p.amount)}, ${longDate(p.day)}`,
     { before: { status: p.status }, after: { status: "withdrawn" }, reason },
   );
-  if (promise) await closePromiseFollowUp(tx, me, p.id, null);
+  if (promise) await closePromiseFollowUp(tx, me, p, null);
 }
 
 export async function withdrawPayment(me: CurrentUser, id: number, rawReason: string) {
@@ -966,6 +1007,7 @@ export async function finishFollowUp(me: CurrentUser, id: number, rawResult: str
       .set({ status: "done", result, doneAt: clock.now(), doneBy: me.id })
       .where(eq(caseFollowups.id, id));
     await record(tx, me, row.id, "Follow-up Done", f.reason, { reason: result });
+    await stageAfterFollowUps(tx, me, row.id, await caseConfig(tx));
     changed();
     return { ok: true, message: "Follow-up done." };
   });

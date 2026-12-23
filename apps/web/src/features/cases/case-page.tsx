@@ -161,7 +161,7 @@ export function CasePage() {
         actions={
           <>
             <StagePicker detail={data} ask={setAsk} />
-            {can.manage && (
+            {can.manage && can.open && (
               <Button variant="secondary" onClick={() => setEditing(true)}>
                 <Pencil /> Edit
               </Button>
@@ -254,7 +254,7 @@ const withCurrent = (people: Array<{ id: number; name: string }>, id: number | n
 
 type Part = { detail: CaseDetail; ask: (a: Ask) => void };
 
-function StagePicker({ detail: { case: c, can }, ask }: Part) {
+function StagePicker({ detail: { case: c, can, money }, ask }: Part) {
   const config = useSetup("case");
   const mover = useMover("case");
   const move = useOptimistic({
@@ -283,11 +283,13 @@ function StagePicker({ detail: { case: c, can }, ask }: Part) {
         const closing = to.kind !== "open";
         ask({
           title: closing ? `Finish ${c.number}: ${to.label}` : `Reopen ${c.number}`,
-          description: closing ? "Its planned visits and open follow-ups are cancelled." : undefined,
+          description: closing
+            ? `Its planned visits, open follow-ups and open promises are cancelled. ${moneyLine(money)}`
+            : undefined,
           submit: closing ? "Finish" : "Reopen",
           invalidate: ["cases"],
           fields: [
-            ...(to.kind === "lost" && reasons.length
+            ...(closing && reasons.length
               ? [
                   {
                     key: "reason",
@@ -318,6 +320,16 @@ function StagePicker({ detail: { case: c, can }, ask }: Part) {
     />
   );
 }
+
+/** "Due ₹1,25,000 · Verified ₹20,000 · Still due ₹1,05,000", from the server's figures. */
+const moneyLine = (m: CaseDetail["money"]) =>
+  [
+    m.due !== null && `Due ${formatMoney(m.due)}`,
+    `Verified ${formatMoney(m.verified)}`,
+    m.left !== null && `Still due ${formatMoney(m.left)}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
 const Empty = ({ children }: { children: React.ReactNode }) => (
   <p className="px-4 py-3 text-[13.5px] text-faint">{children}</p>
@@ -366,7 +378,7 @@ function Visits({ detail: { visits, can }, ask }: Part) {
                 {v.correctedAt && <Badge>Corrected</Badge>}
               </div>
             </div>
-            <VisitStatus status={v.status} />
+            <VisitStatus status={v.status} day={v.day} />
             {can.manage && v.status === "scheduled" && options && (
               <div className="flex gap-1">
                 <Button
@@ -518,7 +530,7 @@ function Tasks({ detail: { case: c, tasks, can } }: Pick<Part, "detail">) {
   );
 }
 
-function Payments({ detail: { case: c, payments, can }, ask }: Part) {
+function Payments({ detail: { case: c, payments, can, money }, ask }: Part) {
   const me = useMe();
   const because = (
     id: number,
@@ -631,6 +643,14 @@ function Payments({ detail: { case: c, payments, can }, ask }: Part) {
           )
         }
       />
+      <p className="border-b border-line px-4 py-2.5 text-[13.5px]">
+        <span className="font-semibold">{moneyLine(money)}</span>
+        {money.waiting > 0 && (
+          <span className="block text-[12.5px] text-warning">
+            {formatMoney(money.waiting)} reported, not verified yet
+          </span>
+        )}
+      </p>
       {!payments.length && <Empty>None recorded.</Empty>}
       <ul className="divide-y divide-line">
         {payments.map((p) => {

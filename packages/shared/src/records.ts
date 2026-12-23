@@ -813,6 +813,26 @@ const OUTCOME_ASKS: Record<string, OutcomeAsk> = {
 export const outcomeAsks = (key: string | null | undefined): OutcomeAsk | null =>
   (key && Object.hasOwn(OUTCOME_ASKS, key) && OUTCOME_ASKS[key]) || null;
 
+/**
+ * Where a case's money stands: what is due, verified, reported and not yet verified, and promised and
+ * still open. Rejected and withdrawn rows count nowhere. `left` is null when nothing due is recorded.
+ */
+export function caseMoney(
+  due: number | null,
+  rows: ReadonlyArray<{ kind: string; status: string; amount: number }>,
+) {
+  const sum = (kind: string, status: string) =>
+    rows.filter((r) => r.kind === kind && r.status === status).reduce((n, r) => n + r.amount, 0);
+  const verified = sum("reported", "verified");
+  return {
+    due,
+    verified,
+    waiting: sum("reported", "unverified"),
+    promised: sum("promise", "open"),
+    left: due === null ? null : Math.max(0, Math.round((due - verified) * 100) / 100),
+  };
+}
+
 /** How much of what is due a reported payment was. Older ones don't say. */
 export const PAID_EXTENTS = { full: "Full payment", partial: "Partial payment" } as const;
 export type PaidExtent = keyof typeof PAID_EXTENTS;

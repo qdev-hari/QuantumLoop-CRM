@@ -44,6 +44,7 @@ import {
   mapsLink,
   PlaceBadge,
   payStatus,
+  reportedPaid,
   VisitStatus,
   whenText,
 } from "./bits";
@@ -112,7 +113,7 @@ export function VisitPage() {
             <ChevronLeft className="size-4" /> Back
           </Link>
         }
-        actions={<VisitStatus status={v.status} />}
+        actions={<VisitStatus status={v.status} day={v.day} />}
       />
       <div className="grid gap-4">
         {b.noVisitUntil && b.noVisitUntil >= todayIst() && !over && (
@@ -252,17 +253,6 @@ function MapLink({ lat, lng }: { lat: number | null; lng: number | null }) {
 
 // ---------- who they are visiting ----------
 
-type Money = VisitDetail["payments"][number];
-/** What they say they paid, whether or not the office has checked it yet. */
-const reportedPaid = (list: Money[], only?: string) =>
-  list
-    .filter(
-      (p) =>
-        p.kind === "reported" &&
-        (only ? p.status === only : p.status !== "rejected" && p.status !== "withdrawn"),
-    )
-    .reduce((n, p) => n + p.amount, 0);
-
 /** All there is to know at the door, so nobody has to leave a visit to look it up. */
 function BorrowerCard({ detail: { borrower: b, case: c, payments, past, can } }: { detail: VisitDetail }) {
   const { lists } = useSetup("case");
@@ -300,10 +290,10 @@ function BorrowerCard({ detail: { borrower: b, case: c, payments, past, can } }:
           <p className="tabular text-[22px] font-bold leading-tight">
             {c.amountDue === null ? "Not recorded" : formatMoney(c.amountDue)}
           </p>
-          {reportedPaid(payments) > 0 && (
+          {reportedPaid(payments).all > 0 && (
             <p className="text-[12.5px] text-soft">
-              {formatMoney(reportedPaid(payments))} reported paid so far,{" "}
-              {formatMoney(reportedPaid(payments, "verified"))} of it verified
+              {formatMoney(reportedPaid(payments).all)} reported paid so far,{" "}
+              {formatMoney(reportedPaid(payments).verified)} of it verified
             </p>
           )}
         </div>
@@ -564,7 +554,7 @@ function ResultForm({
   const mayFollow = !done || open || part;
   const following = asks === "followUp" || (mayFollow && f.followUp);
   const due = c.amountDue ?? 0;
-  const left = Math.max(0, due - reportedPaid(payments));
+  const left = Math.max(0, due - reportedPaid(payments).all);
   const setExtent = (paidExtent: PaidExtent) =>
     set({
       paidExtent,

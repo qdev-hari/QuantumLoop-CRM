@@ -1,5 +1,12 @@
 // Recovery cases API (mounted at /api/cases, behind the Cases module).
-import { caseNumber, closedStages, hasOptions, maskAccount, type RecordConfig } from "@crm/shared/records";
+import {
+  caseMoney,
+  caseNumber,
+  closedStages,
+  hasOptions,
+  maskAccount,
+  type RecordConfig,
+} from "@crm/shared/records";
 import { addDays, isTime, todayIst } from "@crm/shared/time";
 import { and, asc, desc, eq, gte, isNull, lt, lte, notInArray, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -814,6 +821,8 @@ export const casesRoutes = router()
         photos: photoCounts.find((n) => n.visitId === x.id)?.n ?? 0,
       })),
       payments: payments.map((p) => ({ ...p, byName: name(p.createdBy), decidedByName: name(p.decidedBy) })),
+      // What is still due, from the same rows: rejected and withdrawn ones count nowhere.
+      money: caseMoney(row.amountDue, payments),
       followUps: followUps.map((f) => ({ ...f, ownerName: name(f.ownerId) })),
       tasks,
       events,

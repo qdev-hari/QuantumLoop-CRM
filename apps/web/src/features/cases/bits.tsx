@@ -1,5 +1,5 @@
 // Small pieces the case screens share, and the questions their buttons ask.
-import { metresLabel, offered, PLACE_CHECKS, type PlaceCheck } from "@crm/shared/records";
+import { caseMoney, metresLabel, offered, PLACE_CHECKS, type PlaceCheck } from "@crm/shared/records";
 import { addDays, todayIst } from "@crm/shared/time";
 import { ShieldAlert } from "lucide-react";
 import type { Ask } from "@/components/ui/ask";
@@ -15,8 +15,17 @@ const VISIT_STATUS: Record<string, [label: string, tone: Tone]> = {
   unsuccessful: ["Unsuccessful", "warning"],
   cancelled: ["Cancelled", "neutral"],
 };
-export function VisitStatus({ status }: { status: string }) {
-  const [label, tone] = VISIT_STATUS[status] ?? [status, "neutral"];
+/** How a visit stands. One planned for a day already gone was missed: the Visits tab's word for it. */
+export const visitStatusOf = (
+  status: string,
+  day?: string,
+  today = todayIst(),
+): [label: string, tone: Tone] =>
+  status === "scheduled" && day && day < today
+    ? ["Missed", "danger"]
+    : (VISIT_STATUS[status] ?? [status, "neutral"]);
+export function VisitStatus({ status, day }: { status: string; day?: string }) {
+  const [label, tone] = visitStatusOf(status, day);
   return (
     <Badge tone={tone} className="shrink-0">
       {label}
@@ -45,6 +54,12 @@ const PAY_STATUS: Record<string, [label: string, tone: Tone]> = {
   rejected: ["Could not verify", "danger"],
   withdrawn: ["Withdrawn", "neutral"],
 };
+/** What they say they paid, whether or not the office has checked it yet: the case's own figures. */
+export const reportedPaid = (list: Array<{ kind: string; status: string; amount: number }>) => {
+  const m = caseMoney(null, list);
+  return { all: m.verified + m.waiting, verified: m.verified };
+};
+
 /** Where a promise or a reported payment stands. */
 export const payStatus = (status: string): [label: string, tone: Tone] =>
   PAY_STATUS[status] ?? [status, "neutral"];
