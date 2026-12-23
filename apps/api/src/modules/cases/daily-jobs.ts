@@ -1,14 +1,13 @@
 // The recovery daily report's two notifications, at the same times as Team Work's: a reminder to write
 // today's note, and the managers' day in one line. Someone who has both modules gets one reminder.
 import { todayIst } from "@crm/shared/time";
-import { and, eq, isNull } from "drizzle-orm";
-import { db } from "../../db/client";
-import { users } from "../../db/schema";
 import { registerJob } from "../../jobs";
+import { seenIn, within } from "../../lib/scope";
 import { transaction } from "../../lib/tx";
+import { viewersWhere } from "../../lib/viewer";
 import { notify } from "../notifications/service";
 import { alreadySent, DIGEST_AT, hm, REMIND_AT, workingDay } from "../teamwork/jobs";
-import { recoveryTeamDay } from "./daily";
+import { addUp, recoveryTeamDay } from "./daily";
 
 const rupees = new Intl.NumberFormat("en-IN", {
   style: "currency",
@@ -42,31 +41,44 @@ export async function sendRecoveryReminders(now = new Date()) {
   return sent;
 }
 
-/** "Today: 6 of 8 reports in · 23 visits · ₹1,85,000 reported" */
-export function digestLine(d: Awaited<ReturnType<typeof recoveryTeamDay>>) {
-  const worked = d.people.filter((p) => p.worked).length;
+/** "Today: 6 of 8 reports in · 23 visits · ₹1,85,000 reported". Counts only the notes that are owed. */
+export function digestLine(
+  d: Pick<Awaited<ReturnType<typeof recoveryTeamDay>>, "people" | "totals" | "notSubmitted">,
+) {
+  const owed = d.people.filter((p) => p.owes).length;
   const t = d.totals;
   return [
-    `Today: ${worked - d.notSubmitted.length} of ${worked} reports in`,
+    `Today: ${owed - d.notSubmitted.length} of ${owed} reports in`,
     `${t.visits} ${t.visits === 1 ? "visit" : "visits"}`,
     `${rupees.format(t.collected)} reported`,
     ...(t.closed ? [`${t.closed} ${t.closed === 1 ? "case" : "cases"} closed`] : []),
   ].join(" · ");
 }
 
-/** At DIGEST_AT: each active manager gets the day in one line. */
+/**
+ * At DIGEST_AT: everyone who manages cases for someone gets the day in one line, for the people they
+ * reach. The day is worked out once and cut down for each of them; nobody hears of a day nobody in
+ * their reach worked.
+ */
 export async function sendRecoveryDigest(now = new Date()) {
   const day = todayIst(now);
   if (hm(now) < DIGEST_AT || !(await workingDay(day))) return 0;
   const d = await recoveryTeamDay(day, null);
   if (!d.people.some((p) => p.worked)) return 0;
-  const title = digestLine(d);
-  const managers = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(and(eq(users.role, "manager"), isNull(users.deactivatedAt)));
+  const managers = (await viewersWhere(undefined)).filter(
+    (v) => v.role === "manager" || v.grants.can["cases.manage"],
+  );
   let sent = 0;
   for (const m of managers) {
+    const only = await seenIn(m, "cases");
+    const people = d.people.filter((p) => within(only, p.id));
+    if (!people.some((p) => p.worked)) continue;
+    const ids = new Set(people.map((p) => p.id));
+    const title = digestLine({
+      people,
+      totals: addUp(people.map((p) => p.figures)),
+      notSubmitted: d.notSubmitted.filter((p) => ids.has(p.id)),
+    });
     if (await alreadySent(m.id, "recovery_digest", day)) continue;
     await transaction((tx) =>
       notify(tx, {

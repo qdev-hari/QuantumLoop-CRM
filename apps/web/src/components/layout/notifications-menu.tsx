@@ -94,7 +94,8 @@ export function NotificationsMenu({ children, count }: { children: React.ReactNo
                 else if (n.kind.startsWith("attendance")) navigate({ to: "/attendance" });
                 else if (n.kind === "recovery_digest")
                   navigate({ to: "/cases/daily", search: { tab: "team" } });
-                else if (n.kind === "recovery_reminder") navigate({ to: "/cases/daily" });
+                else if (n.kind === "recovery_reminder")
+                  navigate({ to: "/cases/daily", search: { tab: "day" } });
                 else if (n.kind.startsWith("case_")) navigate({ to: "/cases" });
                 else if (n.kind === "help_reply") navigate({ to: "/help" });
                 else if (n.kind === "billing") navigate({ to: "/customize", search: { tab: "company" } });

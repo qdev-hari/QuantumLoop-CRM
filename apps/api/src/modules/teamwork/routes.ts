@@ -6,7 +6,7 @@ import { db } from "../../db/client";
 import { logActivity } from "../../lib/audit";
 import { router } from "../../lib/context";
 import { allowedFor, both, seenIn } from "../../lib/scope";
-import { v } from "../../lib/validate";
+import { isoDay, v } from "../../lib/validate";
 import { hoursWorkbook } from "./export";
 import "./jobs";
 import {
@@ -22,10 +22,7 @@ import {
   workSummary,
 } from "./service";
 
-const day = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/)
-  .optional();
+const day = isoDay.optional();
 const range = z.object({ from: day, to: day, projectId: z.coerce.number().int().positive().optional() });
 
 const sees = overseesIn("team_work");

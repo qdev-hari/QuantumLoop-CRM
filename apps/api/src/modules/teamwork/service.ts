@@ -5,7 +5,7 @@
 // project) and task history (what they did), plus the note they write. Nothing here is copied:
 // a corrected timer or a renamed task shows everywhere at once.
 import type { ModuleKey } from "@crm/shared/access";
-import { addDays, daysBetween, istToDate, todayIst } from "@crm/shared/time";
+import { addDays, daysBetween, isIsoDate, istToDate, todayIst } from "@crm/shared/time";
 import { and, asc, sql as dsql, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "../../db/client";
 import {
@@ -41,8 +41,6 @@ const changed = () => afterCommit(() => broadcast({ type: "invalidate", keys: ["
 export function dayBounds(day: string) {
   return { start: istToDate(day), end: istToDate(addDays(day, 1)) };
 }
-
-const isDay = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
 
 export type Member = { id: number; name: string; role: string };
 
@@ -319,7 +317,7 @@ export async function canSeeDay(viewer: Viewer, userId: number) {
 }
 
 export async function daySummary(viewer: Viewer, userId: number, day: string, now = new Date()) {
-  if (!isDay(day)) throw badRequest("Choose a day.");
+  if (!isIsoDate(day)) throw badRequest("Choose a day.");
   if (!(await canSeeDay(viewer, userId))) throw forbidden("Only their managers can see other people's days.");
   const { start, end } = dayBounds(day);
   const [[person], time, events, [report], [att]] = await Promise.all([
@@ -407,7 +405,7 @@ export async function saveReport(
 
 /** Everyone's day: time, projects, completed tasks, notes, and who has not written one. */
 export async function digest(day: string, now = new Date(), only: Ids = null) {
-  if (!isDay(day)) throw badRequest("Choose a day.");
+  if (!isIsoDate(day)) throw badRequest("Choose a day.");
   const { start, end } = dayBounds(day);
   const [everyone, allTime, reports, atts, eventCounts] = await Promise.all([
     modulePeople("team_work"),
@@ -462,7 +460,7 @@ export async function projectReport(
   now = new Date(),
   only: Ids = null,
 ) {
-  if (!isDay(from) || !isDay(to) || to < from) throw badRequest("Choose a date range.");
+  if (!isIsoDate(from) || !isIsoDate(to) || to < from) throw badRequest("Choose a date range.");
   if (daysBetween(from, to) > 91) throw badRequest("Choose up to three months.");
   const days: string[] = [];
   for (let d = from; d <= to; d = addDays(d, 1)) days.push(d);

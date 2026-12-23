@@ -51,7 +51,8 @@ export function DailyReportPage({ search }: { search: DailySearch }) {
   const me = useMe();
   const navigate = useNavigate();
   const manager = oversees(me, "cases");
-  const tab = manager ? (search.tab ?? "day") : "day";
+  // Someone who oversees cases lands on the team; the reminder opens their own day.
+  const tab = manager ? (search.tab ?? "team") : "day";
   const date = search.date ?? todayIst();
   const go = (next: DailySearch) => navigate({ to: "/cases/daily", search: next, replace: true });
   const someoneElse = search.user && search.user !== me.id ? search.user : undefined;
@@ -84,7 +85,7 @@ export function DailyReportPage({ search }: { search: DailySearch }) {
 
 function Tiles({ f, attendance }: { f: Figures; attendance?: Day["attendance"] }) {
   const names = useNames("case");
-  const tiles: Array<[string, string | number, string?]> = [
+  const tiles: Array<[string, string | number, string?, boolean?]> = [
     ["Visits made", f.visits, f.unsuccessful ? `and ${f.unsuccessful} unsuccessful` : undefined],
     [
       "Amount reported",
@@ -96,19 +97,26 @@ function Tiles({ f, attendance }: { f: Figures; attendance?: Day["attendance"] }
     ["Follow-ups set", f.followUps],
     ["Planned, not made", f.notMade],
   ];
+  // The times as the value and the mode under it, so a phone shows it whole. Visits with no punch are
+  // shown, not blocked.
   if (attendance !== undefined)
-    tiles.push([
-      "Attendance",
+    tiles.push(
       attendance
-        ? `${attendance.mode === "wfh" ? "WFH" : "Office"} ${clock(attendance.punchInAt)}${attendance.punchOutAt ? `–${clock(attendance.punchOutAt)}` : ""}`
-        : "—",
-    ]);
+        ? [
+            "Attendance",
+            `${clock(attendance.punchInAt)}${attendance.punchOutAt ? `–${clock(attendance.punchOutAt)}` : "–…"}`,
+            attendance.mode === "wfh" ? "Work from home" : "Office",
+          ]
+        : f.visits || f.unsuccessful
+          ? ["Attendance", "No punch", "Visits made without punching in", true]
+          : ["Attendance", "—"],
+    );
   return (
     <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-3 sm:grid-cols-[repeat(3,minmax(0,1fr))] lg:grid-cols-[repeat(4,minmax(0,1fr))]">
-      {tiles.map(([label, value, more]) => (
+      {tiles.map(([label, value, more, warn]) => (
         <Panel key={label} className="px-4 py-3">
           <p className="text-[12.5px] font-semibold text-soft">{label}</p>
-          <p className="truncate text-[20px] font-bold tabular-nums">{value}</p>
+          <p className={cn("truncate text-[20px] font-bold tabular-nums", warn && "text-warning")}>{value}</p>
           {more && <p className="truncate text-[12px] text-faint">{more}</p>}
         </Panel>
       ))}
@@ -336,8 +344,11 @@ function FigureTable({
   totals,
   last,
   open,
+  tag,
 }: {
   rows: Array<{ id: number; name: string; figures: Figures }>;
+  /** Said beside the name: someone who has left, or visits with no punch. */
+  tag?: (id: number) => React.ReactNode;
   totals: Figures;
   last: { head: string; cell: (id: number) => React.ReactNode; total?: React.ReactNode };
   open: (id: number) => void;
@@ -371,6 +382,7 @@ function FigureTable({
                   <Avatar id={p.id} name={p.name} size="xs" />
                   <span className="truncate">{p.name}</span>
                 </button>
+                {tag?.(p.id)}
               </td>
               {cells(p.figures).map((v, i) => (
                 <td key={FIGURE_HEADS[i]} className={cn(td, !v && "text-faint")}>
@@ -400,14 +412,15 @@ function TeamView({ date, onDate }: { date: string; onDate: (d: string) => void 
   const { data, error } = useQuery(teamQuery(date));
   if (error) return <p className="text-danger">{errorMessage(error)}</p>;
   if (!data) return <Skeleton className="h-96" />;
-  const worked = data.people.filter((p) => p.worked);
+  // The note is owed by those out working who can be given cases (D9).
+  const owed = data.people.filter((p) => p.owes);
   const byId = new Map(data.people.map((p) => [p.id, p]));
   const open = (id: number) => navigate({ to: "/cases/daily", search: { tab: "day", user: id, date } });
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="min-w-0 basis-full text-[17px] font-bold sm:basis-0 sm:flex-1">
-          {`${worked.length - data.notSubmitted.length} of ${plural(worked.length, "report")} in · ${plural(data.totals.visits, "visit")} · ${money(data.totals.collected)} reported`}
+          {`${owed.length - data.notSubmitted.length} of ${plural(owed.length, "report")} in · ${plural(data.totals.visits, "visit")} · ${money(data.totals.collected)} reported`}
         </h2>
         <DayNav date={date} onChange={onDate} />
       </div>
@@ -422,6 +435,13 @@ function TeamView({ date, onDate }: { date: string; onDate: (d: string) => void 
             rows={data.people}
             totals={data.totals}
             open={open}
+            tag={(id) => {
+              const p = byId.get(id)!;
+              if (!p.active) return <span className="text-[12px] font-semibold text-warning">Left</span>;
+              if ((p.figures.visits || p.figures.unsuccessful) && !p.attendance)
+                return <span className="text-[12px] font-semibold text-warning">No punch</span>;
+              return null;
+            }}
             last={{
               head: "Note",
               cell: (id) => {
@@ -434,11 +454,7 @@ function TeamView({ date, onDate }: { date: string; onDate: (d: string) => void 
                   ) : (
                     <Badge tone="success">Written</Badge>
                   );
-                return p.worked ? (
-                  <Badge tone="warning">Not yet</Badge>
-                ) : (
-                  <span className="text-faint">—</span>
-                );
+                return p.owes ? <Badge tone="warning">Not yet</Badge> : <span className="text-faint">—</span>;
               },
             }}
           />
@@ -549,6 +565,11 @@ function TotalsView() {
               rows={data.people}
               totals={data.totals}
               open={(id) => navigate({ to: "/cases/daily", search: { tab: "day", user: id, date: to } })}
+              tag={(id) =>
+                byId.get(id)?.active === false && (
+                  <span className="text-[12px] font-semibold text-warning">Left</span>
+                )
+              }
               last={{
                 head: "Notes",
                 cell: (id) => <span className="tabular-nums">{byId.get(id)?.notes ?? 0}</span>,
