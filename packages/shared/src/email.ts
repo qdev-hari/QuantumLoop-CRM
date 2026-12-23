@@ -202,6 +202,7 @@ export const EMAIL_EVENTS: EmailEvent[] = [
   caseEvent("case_followup_due", "Follow-up today", "On the day."),
   caseEvent("case_followup_late", "Follow-up overdue", "The day after, also to the case's manager."),
   caseEvent("case_result", "Visit result", "To the case's manager."),
+  caseEvent("case_payment", "Payment to verify", "To the people who may verify a reported payment."),
   caseEvent("case_stage", "Case moved on", "When a case changes stage."),
   event(
     "Attendance",

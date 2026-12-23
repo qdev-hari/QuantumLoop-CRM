@@ -95,6 +95,7 @@ export const REPORTS = [
       { value: "unverified", label: "Reported, not verified" },
       { value: "verified", label: "Verified" },
       { value: "rejected", label: "Could not verify" },
+      { value: "withdrawn", label: "Withdrawn as a mistake" },
     ],
   },
   {

@@ -1,8 +1,8 @@
 // Cases from a spreadsheet. Every row goes through the same code as the Add case form, so a row can never
 // do more than the person could do by hand. Checking runs it all and undoes it; importing keeps the good
 // rows and gives the rest back with what is wrong, ready to be corrected and sent again.
-import { caseNumber, type FieldDef, hasOptions, type RecordConfig } from "@crm/shared/records";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { caseNumber, closedStages, type FieldDef, hasOptions, type RecordConfig } from "@crm/shared/records";
+import { and, asc, eq, isNull, notInArray, sql } from "drizzle-orm";
 import { db } from "../../db/client";
 import { borrowers, branches, cases, lenders, users } from "../../db/schema";
 import { logActivity } from "../../lib/audit";
@@ -145,6 +145,8 @@ export async function importCases(me: CurrentUser, sheet: Array<Record<string, s
   }
 
   const seen = new Map<string, number>();
+  const seenPerson = new Map<string, number>();
+  const closed = closedStages(config);
   const failed: Array<{ line: number; problem: string; values: string[] }> = [];
   const given = new Map<number, number>();
   let good = 0;
@@ -159,6 +161,30 @@ export async function importCases(me: CurrentUser, sheet: Array<Record<string, s
       const key = `${input.lenderId}:${reference}`;
       if (reference && seen.has(key))
         throw badRequest(`The same lender and reference are on row ${seen.get(key)}.`);
+      // Without the bank's reference, the same borrower and lender is the same loan.
+      const phone = String(input.phone ?? "")
+        .replace(/\D/g, "")
+        .slice(-10);
+      const person = `${input.lenderId}:${norm(input.borrowerName ?? "")}:${phone}`;
+      if (!reference && phone && seenPerson.has(person))
+        throw badRequest(`The same lender and borrower are on row ${seenPerson.get(person)}.`);
+      if (!reference && input.borrowerId) {
+        const [open] = await db
+          .select({ id: cases.id })
+          .from(cases)
+          .where(
+            and(
+              eq(cases.borrowerId, input.borrowerId),
+              eq(cases.lenderId, input.lenderId!),
+              closed.length ? notInArray(cases.stage, closed) : undefined,
+            ),
+          )
+          .limit(1);
+        if (open)
+          throw badRequest(
+            `This borrower already has an open case with this lender: ${caseNumber(open.id)}. If it is another loan, add its bank reference.`,
+          );
+      }
       if (commit) {
         const { id } = await createCase(me, input, { quiet: true });
         first ??= id;
@@ -170,6 +196,7 @@ export async function importCases(me: CurrentUser, sheet: Array<Record<string, s
           if (!(err instanceof Undo)) throw err;
         });
       if (reference) seen.set(key, line);
+      else if (phone) seenPerson.set(person, line);
       if (input.assigneeId) given.set(input.assigneeId, (given.get(input.assigneeId) ?? 0) + 1);
       good += 1;
     } catch (err) {

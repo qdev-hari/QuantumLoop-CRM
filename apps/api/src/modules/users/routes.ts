@@ -10,6 +10,11 @@ import { db } from "../../db/client";
 import {
   branches,
   callLogs,
+  caseEvents,
+  caseFollowups,
+  casePayments,
+  cases,
+  caseVisits,
   companies,
   leads,
   projects,
@@ -366,6 +371,11 @@ export const usersRoutes = router()
     const actor = c.get("user");
     if (id === actor.id) throw badRequest("You can't delete your own account while logged in.");
     const user = found((await db.select().from(users).where(eq(users.id, id)))[0], "User not found.");
+    // Recovery records keep the names of the people in them: removing the person would blank them.
+    if (await hasRecoveryRecords(id))
+      throw conflict(
+        `${user.name} has cases, visits or payments in their name, so they can't be removed. Deactivate them instead: they can no longer sign in, and their records keep their name.`,
+      );
     await db.transaction(async (tx) => {
       await tx.update(leads).set({ ownerId: null }).where(eq(leads.ownerId, id));
       await tx
@@ -379,6 +389,17 @@ export const usersRoutes = router()
     });
     return c.json({ ok: true, message: "User removed. Their leads are kept, now unassigned." });
   });
+
+/** Named anywhere in recovery work: a case, a visit, a payment, a follow-up or a case's history. */
+async function hasRecoveryRecords(id: number) {
+  const [row] = await db.execute<{ named: boolean }>(dsql`SELECT
+    EXISTS (SELECT 1 FROM ${cases} WHERE assignee_id = ${id} OR manager_id = ${id} OR created_by = ${id})
+    OR EXISTS (SELECT 1 FROM ${caseVisits} WHERE assignee_id = ${id} OR created_by = ${id} OR corrected_by = ${id})
+    OR EXISTS (SELECT 1 FROM ${casePayments} WHERE created_by = ${id} OR decided_by = ${id})
+    OR EXISTS (SELECT 1 FROM ${caseFollowups} WHERE owner_id = ${id} OR created_by = ${id} OR done_by = ${id})
+    OR EXISTS (SELECT 1 FROM ${caseEvents} WHERE user_id = ${id}) AS named`);
+  return Boolean(row?.named);
+}
 
 async function branchNames() {
   return new Map((await db.select().from(branches)).map((b) => [b.id, b.name]));

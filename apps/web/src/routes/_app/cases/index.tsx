@@ -16,6 +16,7 @@ export const Route = createFileRoute("/_app/cases/")({
     branch: id,
     assignee: text,
     priority: text,
+    money: z.enum(["verify", "promises"]).optional().catch(undefined),
     page: id,
     where: z.record(z.string(), z.coerce.string()).optional().catch(undefined),
   }),

@@ -43,6 +43,7 @@ const PAY_STATUS: Record<string, [label: string, tone: Tone]> = {
   unverified: ["Not verified", "warning"],
   verified: ["Verified", "success"],
   rejected: ["Could not verify", "danger"],
+  withdrawn: ["Withdrawn", "neutral"],
 };
 /** Where a promise or a reported payment stands. */
 export const payStatus = (status: string): [label: string, tone: Tone] =>

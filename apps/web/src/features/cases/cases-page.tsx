@@ -355,6 +355,17 @@ function CasesTab() {
             ]}
           />
         )}
+        <Select
+          aria-label="Filter by money"
+          className="w-[calc(50%-0.25rem)] sm:w-44"
+          value={search.money ?? ""}
+          onChange={(e) => set({ money: (e.target.value || undefined) as CaseFilters["money"] })}
+          placeholder="Money: all"
+          options={[
+            { value: "verify", label: "Payment to verify" },
+            { value: "promises", label: "Promise due" },
+          ]}
+        />
         {priority && (
           <Select
             aria-label={`Filter by ${priority.label}`}
@@ -480,6 +491,8 @@ function CaseItem({ c, today }: { c: CaseRow; today: string }) {
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <StageBadge type="case" stage={c.stage} />
         {c.priority && <Badge>{c.priority}</Badge>}
+        {c.toVerify && <Badge tone="warning">Payment to verify</Badge>}
+        {c.promiseDue && <Badge tone="blue">Promise due</Badge>}
       </div>
       <p className="text-[13.5px] tabular">{formatMoney(c.amountDue)}</p>
       <div className="min-w-0 text-[12.5px] text-soft">

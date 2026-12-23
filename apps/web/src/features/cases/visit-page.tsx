@@ -256,7 +256,11 @@ type Money = VisitDetail["payments"][number];
 /** What they say they paid, whether or not the office has checked it yet. */
 const reportedPaid = (list: Money[], only?: string) =>
   list
-    .filter((p) => p.kind === "reported" && (only ? p.status === only : p.status !== "rejected"))
+    .filter(
+      (p) =>
+        p.kind === "reported" &&
+        (only ? p.status === only : p.status !== "rejected" && p.status !== "withdrawn"),
+    )
     .reduce((n, p) => n + p.amount, 0);
 
 /** All there is to know at the door, so nobody has to leave a visit to look it up. */

@@ -480,10 +480,11 @@ export function cleanBuiltIn(
       out[f.key] = values[f.key] ?? blank;
       continue;
     }
-    if (f.type === "money" || f.type === "number") {
-      const r = cleanValue(f, values[f.key]);
+    if (f.type === "money" || f.type === "number" || f.type === "phone") {
+      // A phone saved before it was checked may stay as it is.
+      const r = cleanValue(f, values[f.key], existing?.[f.key]);
       if ("problem" in r) throw badRequest(r.problem, { [f.key]: r.problem });
-      out[f.key] = r.value;
+      out[f.key] = f.type === "phone" ? (r.value ?? blank) : r.value;
       continue;
     }
     if (hasOptions(f.type) && !isBlank(values[f.key])) {

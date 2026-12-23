@@ -83,12 +83,17 @@ export const WIDGETS: WidgetDef[] = [
   cases("visits_missed", "Missed visits", "Planned for an earlier day and never started", visits),
   cases("case_followups_due", "Case follow-ups due", "Due on the day", followUps),
   cases("case_followups_late", "Case follow-ups overdue", "Due on an earlier day and still open", followUps),
-  cases("promises_due", "Promises due", "Promised payments whose day has come", caseList),
+  cases("promises_due", "Promises due", "Promised payments whose day has come", {
+    search: { tab: "cases", money: "promises" },
+  }),
   cases("payments_to_verify", "Payments to verify", "Reported by borrowers, not checked yet", {
     permission: "cases.close",
-    ...caseList,
+    search: { tab: "cases", money: "verify" },
   }),
-  cases("payments_month", "Verified this month", "Reported payments confirmed with the bank", caseList),
+  cases("payments_month", "Verified this month", "Reported payments confirmed with the bank", {
+    to: "/reports",
+    search: { report: "payments", status: "verified" },
+  }),
   panel(R, "case_visits_list", "Visits for the day", "Who goes where, and how it went", {
     module: "cases",
     filtered: true,

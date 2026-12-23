@@ -20,8 +20,16 @@ describe("lead visibility (SPEC 5.1)", () => {
     const tele = await makeUser("telecaller");
     const otherTele = await makeUser("telecaller");
 
-    const teleLead = await addLead(tele, { companyName: "Tele Co", contactName: "T One", phone: "1" });
-    const mgrLead = await addLead(otherManager, { companyName: "Boss Co", contactName: "B One", phone: "2" });
+    const teleLead = await addLead(tele, {
+      companyName: "Tele Co",
+      contactName: "T One",
+      phone: "9848000001",
+    });
+    const mgrLead = await addLead(otherManager, {
+      companyName: "Boss Co",
+      contactName: "B One",
+      phone: "9848000002",
+    });
 
     const mList = await client(manager).json("GET", "/api/leads");
     expect(mList.items.map((l: { id: number }) => l.id)).toEqual([teleLead.id]); // not the other manager's
@@ -110,7 +118,11 @@ describe("counts per person and per record", () => {
     const busy = await makeUser("telecaller", "Busy");
     // Three leads and calls, so their ids run past the ids of the people.
     for (let i = 0; i < 3; i++) {
-      const { id } = await addLead(busy, { companyName: `C${i}`, contactName: `P${i}`, phone: `${i}` });
+      const { id } = await addLead(busy, {
+        companyName: `C${i}`,
+        contactName: `P${i}`,
+        phone: `98480000${String(i).padStart(2, "0")}`,
+      });
       await client(busy).json("POST", `/api/leads/${id}/calls`, { outcome: "Answered", note: "" });
     }
     const { manager: m } = await client(manager).json("GET", "/api/dashboard/sales");
