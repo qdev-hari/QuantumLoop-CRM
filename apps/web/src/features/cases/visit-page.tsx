@@ -11,7 +11,7 @@ import {
 } from "@crm/shared/records";
 import { addDays, todayIst } from "@crm/shared/time";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { Link, useParams } from "@tanstack/react-router";
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import {
   Ban,
   Check,
@@ -411,6 +411,7 @@ function FetchLocation({ gps }: { gps: Gps }) {
 }
 
 function StartPanel({ detail: { visit: v } }: { detail: VisitDetail }) {
+  const navigate = useNavigate();
   const gps = useLocationFix();
   const [concerns, setConcerns] = useState<string[]>([]);
   const [reason, setReason] = useState("");
@@ -430,7 +431,16 @@ function StartPanel({ detail: { visit: v } }: { detail: VisitDetail }) {
       document.getElementById("visit-borrower")?.scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (err) {
       const asks = err instanceof ApiError ? (err.extra.concerns as string[] | undefined) : undefined;
+      // The visit they have to finish first, one tap away.
+      const other = err instanceof ApiError ? (err.extra.visitId as number | undefined) : undefined;
       if (asks) setConcerns(asks);
+      else if (other)
+        toast.error(errorMessage(err), {
+          action: {
+            label: "Open",
+            onClick: () => navigate({ to: "/cases/visits/$id", params: { id: String(other) } }),
+          },
+        });
       else toast.error(errorMessage(err));
     } finally {
       setBusy(false);

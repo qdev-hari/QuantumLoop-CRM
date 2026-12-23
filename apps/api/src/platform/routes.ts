@@ -149,10 +149,15 @@ async function tenantById(id: number) {
 }
 
 const moduleList = z
-  .array(z.enum(MODULE_KEYS as [ModuleKey, ...ModuleKey[]]))
+  .array(z.enum(MODULE_KEYS as [ModuleKey, ...ModuleKey[]]), { error: "Choose at least one module." })
   .min(1, "Choose at least one module.")
   .transform(cleanModules);
-const maxUsers = z.coerce.number().int().min(1, "Allow at least one user.").max(100_000).nullable();
+const maxUsers = z.coerce
+  .number({ error: "Enter how many people may use it, or leave it empty for no limit." })
+  .int()
+  .min(1, "Allow at least one user.")
+  .max(100_000)
+  .nullable();
 const emailDomain = str(100).transform((s, ctx) => {
   const domain = s.toLowerCase().replace(/^@/, "");
   if (domain && !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain))

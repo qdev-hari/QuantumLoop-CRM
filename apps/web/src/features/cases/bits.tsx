@@ -64,10 +64,16 @@ export const reportedPaid = (list: Array<{ kind: string; status: string; amount:
 export const payStatus = (status: string): [label: string, tone: Tone] =>
   PAY_STATUS[status] ?? [status, "neutral"];
 
+/** "Today", "Mon, 29 Dec", or with its year when that is not this one. */
 export const shortDay = (day: string) =>
   day === todayIst()
     ? "Today"
-    : formatDay(day, { weekday: "short", day: "numeric", month: "short", year: undefined });
+    : formatDay(day, {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+        year: day.slice(0, 4) === todayIst().slice(0, 4) ? undefined : "numeric",
+      });
 export const whenText = (v: { day: string; timeFrom: string | null; timeTo: string | null }) =>
   `${shortDay(v.day)}${v.timeFrom ? `, ${v.timeFrom}${v.timeTo ? `–${v.timeTo}` : ""}` : ""}`;
 

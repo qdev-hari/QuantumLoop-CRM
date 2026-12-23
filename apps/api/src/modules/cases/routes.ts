@@ -106,6 +106,7 @@ const time = z
   .transform((s) => s || null);
 
 const extent = z.enum(["full", "partial"]).nullish();
+const OFF_MAP = "That place is not on the map.";
 
 const caseBody = z
   .object({
@@ -1009,7 +1010,12 @@ export const casesRoutes = router()
     v(
       "json",
       z.object({
-        pin: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).nullable(),
+        pin: z
+          .object({
+            lat: z.number().min(-90, OFF_MAP).max(90, OFF_MAP),
+            lng: z.number().min(-180, OFF_MAP).max(180, OFF_MAP),
+          })
+          .nullable(),
       }),
     ),
     async (c) => {

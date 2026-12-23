@@ -80,7 +80,9 @@ export const WIDGETS: WidgetDef[] = [
   cases("visits_today", "Visits today", "Planned for the day, or under way", visits),
   cases("visits_done", "Visits completed", "On the day", visits),
   cases("visits_failed", "Visits unsuccessful", "On the day", visits),
-  cases("visits_missed", "Missed visits", "Planned for an earlier day and never started", visits),
+  cases("visits_missed", "Missed visits", "Planned for an earlier day and never started", {
+    search: { tab: "visits", view: "overdue" },
+  }),
   cases("case_followups_due", "Case follow-ups due", "Due on the day", followUps),
   cases("case_followups_late", "Case follow-ups overdue", "Due on an earlier day and still open", followUps),
   cases("promises_due", "Promises due", "Promised payments whose day has come", {

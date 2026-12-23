@@ -27,7 +27,7 @@ import { caseConfig } from "../customize/service";
 import { notify } from "../notifications/service";
 import { rolesOf } from "../roles/service";
 import { hidePrivate, hrSet, MANAGED_HR_KEYS, managedHrBody, ownHrBody, validDate } from "./hr";
-import { assertFreeLogins, canManagePerson, digitsOf, MIN_PASSWORD, manageable } from "./manage";
+import { assertFreeLogins, canManagePerson, digitsOf, MIN_PASSWORD, manageable, tooEasy } from "./manage";
 import { assertSeat } from "./seats";
 
 export const AVATAR_MAX_BYTES = 2 * 1024 * 1024;
@@ -291,6 +291,7 @@ export const profileRoutes = router()
         throw wrong("current", "That is not your current password.");
       if (next.length < MIN_PASSWORD) throw wrong("next", `Use at least ${MIN_PASSWORD} characters.`);
       if (next === current) throw wrong("next", "Choose a different password.");
+      if (tooEasy(next)) throw wrong("next", "That password is too easy to guess. Mix letters and numbers.");
       const obvious = [user.employeeCode, user.email, user.phone && digitsOf(user.phone)]
         .filter((x): x is string => Boolean(x))
         .map((x) => x.toLowerCase());

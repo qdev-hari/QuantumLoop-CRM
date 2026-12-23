@@ -162,3 +162,13 @@ export function temporaryPassword() {
 }
 export const TEMPORARY_DAYS = 7;
 export const MIN_PASSWORD = 8;
+
+const COMMON = new Set(["password", "password1", "qwertyui", "qwerty12", "abcd1234", "iloveyou", "welcome1"]);
+const RUNS = ["0123456789", "abcdefghijklmnopqrstuvwxyz", "qwertyuiopasdfghjklzxcvbnm"];
+/** One character over and over, a plain run up or down, or one of the commonest passwords. */
+export function tooEasy(password: string) {
+  const p = password.trim().toLowerCase();
+  if (new Set(p).size === 1 || COMMON.has(p)) return true;
+  const back = [...p].reverse().join("");
+  return RUNS.some((run) => run.includes(p) || run.includes(back));
+}

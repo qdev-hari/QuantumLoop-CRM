@@ -36,6 +36,8 @@ export type Figure = {
   /** "bad": worth acting on when it is not zero. */
   tone?: "bad" | "good";
   hint?: string;
+  /** More to add to the card's link, worked out with the number. */
+  search?: Record<string, string>;
 };
 type Figures = Record<string, Figure>;
 type Context = { me: CurrentUser; day: string; f: Filters };
@@ -64,7 +66,11 @@ async function caseFigures({ me, f }: Context): Promise<Figures> {
   return {
     cases_open: { value: r!.open },
     cases_unassigned: { value: r!.unassigned, tone: "bad" },
-    cases_priority: { value: r!.priority, hint: top ? `${top.label} priority, still open` : undefined },
+    cases_priority: {
+      value: r!.priority,
+      hint: top ? `${top.label} priority, still open` : undefined,
+      search: top ? { priority: top.key } : undefined,
+    },
     cases_amount: { value: r!.amount, format: "money" },
   };
 }

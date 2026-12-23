@@ -54,6 +54,10 @@ seeing everyone's attendance never widens their view of leads.
   branches are unaffected.
 - Log changes with `logActivity(..., changesIn(old, set))` so the log keeps before and after, and a reason
   where one is asked for. The database refuses to change or delete log rows.
+- **Who can be given cases** is `worksCases(roles)` (`shared/access.ts`, on the viewer as
+  `worksCases`): a role that includes cases and reaches only its own records, or may manage cases, or is
+  the Manager level. Roles that see everyone but manage nothing (the auditor, Accounts) cannot. It decides
+  who is offered as an assignee and who owes the daily note.
 - `modules/users/access.test.ts` has two regions, three branches and every template role. Add to it.
 - In a subquery inside a select list, write `outer(users.id)` from `lib/sqlx.ts`, never `users.id`. Drizzle
   shortens the latter to `"id"` when the query reads one table, which inside the subquery quietly means
@@ -111,7 +115,17 @@ cases as it does for leads.
   last visit. It goes from someone's past visits together with the phone number, unless the case is theirs.
 - **A borrower's photo** (`setBorrowerPhoto`) belongs to the borrower, so all their cases show it. Anyone
   working on one may change it, and it is served only through a case they can see.
-- **No money passes through.** Promises and reported payments are notes; someone else verifies them.
+- **No money passes through.** Promises and reported payments are notes; someone else verifies them, and
+  someone else confirms a promise as kept. A mistake is **withdrawn** (status `withdrawn`, with a reason),
+  and a decision can be undone with a reason. **Every total leaves withdrawn rows out**, as it does rejected
+  ones: `caseMoney()`, the daily report, the dashboard and the payments report. A new sum over
+  `case_payments` must do the same.
+- **A person with recovery records is deactivated, never removed**: `DELETE /api/users/:id` refuses with
+  409. A deactivated assignee counts as "Not assigned" (`notAssigned()` in `cases/policy.ts`), and they stay
+  in the daily report totals of the days they worked.
+- **A new case's manager** is the assignee's supervisor when that person may manage cases, otherwise
+  whoever added it. Unassigning leaves planned visits and open follow-ups with nobody until the next
+  assignee, and nobody may unassign a case they would then lose sight of.
 - A visit's result carries a `clientId`, so sending it twice counts once. The form is kept in the browser
   until the server has it.
 - `case_events` is append-only, like the activity log. Corrections log what was there before.
