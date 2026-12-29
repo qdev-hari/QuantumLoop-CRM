@@ -181,6 +181,33 @@ Read `docs/EMAIL.md`. In short: send through `notify()`, and list the notificati
 (`packages/shared/src/email.ts`) to make it an email too. Never send one directly, and never put a borrower's
 details in its values (`modules/email/queue.ts`).
 
+## Meetings (Google Meet)
+
+`modules/meetings`, mounted at `/api/meetings`. A meeting is made by one person with their own Google
+account and has a list of colleagues (`meeting_people`, the maker included). Only the people in a
+meeting can read it; only its maker can change or cancel it.
+
+- **The link** comes from the Google Meet REST API (`createMeetSpace` in `calendar/google.ts`) and
+  never changes. It needs one more Google permission than the calendar does,
+  `meetings.space.created`, kept in `calendar_connections.scopes`.
+- **Asking for it.** `GET /api/calendar/connect?meet=1&popup=1` opens Google's screen in a small
+  window (`lib/google.ts` on the web), which ends on `/google-done` and tells the window that opened
+  it over a `BroadcastChannel`. A working connection is never revoked or replaced on this path:
+  revoking any token ends the person's whole grant. The profile's plain Connect still asks for the
+  calendar only.
+- **No permission yet:** `POST /api/meetings` answers 409 with `google: "connect" | "meet"`, and the
+  dialog takes the person through Google's window and sends the same request again.
+- **Telling people** is `notify()` with a `meeting_id`: `meeting_invite`, `meeting_started`,
+  `meeting_soon` (the job `meeting-reminders`, every minute, once per person through
+  `reminded_at`) and `meeting_changed`. All four are emails a manager can switch off. "Join" in an
+  email is the Meet link; in the app it is `/api/meetings/:id/join`, which sends the browser on.
+- **Google Calendar** is the existing sync with a fourth kind, `meeting`: each person in a meeting
+  gets it in their own CRM calendar, and it leaves when the meeting is cancelled.
+- **On Google's side**, once: enable the Google Meet REST API in the Cloud project and add the
+  `meetings.space.created` scope to the consent screen. It is a sensitive scope, so Google asks for
+  the app to be verified; until then people see an "unverified app" warning.
+- **In tests** Google is `http.fetch` replaced by a fake (`meetings.test.ts`). No test calls Google.
+
 ## Dashboards and reports
 
 - **Widgets** are listed in `packages/shared/src/dashboard.ts` with the module, permission and level each

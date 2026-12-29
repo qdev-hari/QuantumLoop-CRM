@@ -1,5 +1,6 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { Bell, MessageSquare } from "lucide-react";
+import { Bell, MessageSquare, Video } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { useMe } from "@/lib/auth";
@@ -19,6 +20,7 @@ export function LiveToasts() {
   const myId = useRef(me.id);
   myId.current = me.id;
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const path = useRef(pathname);
   path.current = pathname;
@@ -30,6 +32,9 @@ export function LiveToasts() {
       ready.current = true;
     }, 1500);
     const off = onLive((msg) => {
+      // A meeting made, moved or cancelled by someone else: the Reminders page shows it at once.
+      if (msg.type === "notification" && msg.note.kind?.startsWith("meeting_"))
+        qc.invalidateQueries({ queryKey: ["meetings"] });
       if (!ready.current) return;
       if (msg.type === "chat.message") {
         if (msg.message.senderId === myId.current) return; // my own message, echoed to my other tabs
@@ -58,6 +63,8 @@ export function LiveToasts() {
           else if (n.task) navigate({ to: "/tasks/$id", params: { id: String(n.task) } });
           else if (n.case) navigate({ to: "/cases/$id", params: { id: String(n.case) } });
           else if (n.renewal) navigate({ to: "/renewals/$id", params: { id: String(n.renewal) } });
+          else if (n.meeting) navigate({ to: "/reminders", search: { meeting: n.meeting } });
+          else if (n.kind?.startsWith("meeting_")) navigate({ to: "/reminders" });
           else if (["attendance_wfh", "attendance_request", "attendance_missing"].includes(n.kind ?? ""))
             navigate({ to: "/attendance/team", search: { tab: "approvals" } });
           else if (n.kind?.startsWith("attendance")) navigate({ to: "/attendance" });
@@ -74,6 +81,7 @@ export function LiveToasts() {
             n.task ||
             n.case ||
             n.renewal ||
+            n.kind?.startsWith("meeting_") ||
             n.kind?.startsWith("attendance") ||
             n.kind?.startsWith("teamwork") ||
             n.kind?.startsWith("recovery") ||
@@ -83,11 +91,21 @@ export function LiveToasts() {
         const tag = `note-${n.id}`;
         playChime(tag);
         if (!attending() && showDesktop(n.title, { body: n.body ?? undefined, tag }, open)) return;
+        // About to start, or started by someone: one press joins. The server sends the browser on
+        // to the Google Meet link, which the notice itself does not carry.
+        const join =
+          n.meeting && (n.kind === "meeting_soon" || n.kind === "meeting_started")
+            ? () => void window.open(`/api/meetings/${n.meeting}/join`, "_blank", "noopener")
+            : null;
         toast(n.title, {
           description: n.body ?? undefined,
-          icon: <Bell className="size-4" />,
-          duration: 7000,
-          action: canOpen ? { label: "Open", onClick: open } : undefined,
+          icon: join ? <Video className="size-4" /> : <Bell className="size-4" />,
+          duration: join ? 20_000 : 7000,
+          action: join
+            ? { label: "Join", onClick: join }
+            : canOpen
+              ? { label: "Open", onClick: open }
+              : undefined,
         });
         offerDesktop();
       }

@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AdminLoginRouteImport } from './routes/admin-login'
 import { Route as ChoosePasswordRouteImport } from './routes/choose-password'
+import { Route as GoogleDoneRouteImport } from './routes/google-done'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
@@ -83,6 +84,11 @@ const AdminLoginRoute = AdminLoginRouteImport.update({
 const ChoosePasswordRoute = ChoosePasswordRouteImport.update({
   id: '/choose-password',
   path: '/choose-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GoogleDoneRoute = GoogleDoneRouteImport.update({
+  id: '/google-done',
+  path: '/google-done',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -380,6 +386,7 @@ export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/admin-login': typeof AdminLoginRoute
   '/choose-password': typeof ChoosePasswordRoute
+  '/google-done': typeof GoogleDoneRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/chat': typeof AppChatRouteRouteWithChildren
@@ -441,6 +448,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/admin-login': typeof AdminLoginRoute
   '/choose-password': typeof ChoosePasswordRoute
+  '/google-done': typeof GoogleDoneRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/activity-logs': typeof AppActivityLogsRoute
@@ -503,6 +511,7 @@ export interface FileRoutesById {
   '/_app': typeof AppRouteWithChildren
   '/admin-login': typeof AdminLoginRoute
   '/choose-password': typeof ChoosePasswordRoute
+  '/google-done': typeof GoogleDoneRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/_app/chat': typeof AppChatRouteRouteWithChildren
@@ -568,6 +577,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin-login'
     | '/choose-password'
+    | '/google-done'
     | '/login'
     | '/setup'
     | '/chat'
@@ -629,6 +639,7 @@ export interface FileRouteTypes {
   to:
     | '/admin-login'
     | '/choose-password'
+    | '/google-done'
     | '/login'
     | '/setup'
     | '/activity-logs'
@@ -690,6 +701,7 @@ export interface FileRouteTypes {
     | '/_app'
     | '/admin-login'
     | '/choose-password'
+    | '/google-done'
     | '/login'
     | '/setup'
     | '/_app/chat'
@@ -754,6 +766,7 @@ export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   AdminLoginRoute: typeof AdminLoginRoute
   ChoosePasswordRoute: typeof ChoosePasswordRoute
+  GoogleDoneRoute: typeof GoogleDoneRoute
   LoginRoute: typeof LoginRoute
   SetupRoute: typeof SetupRoute
 }
@@ -779,6 +792,13 @@ declare module '@tanstack/react-router' {
       path: '/choose-password'
       fullPath: '/choose-password'
       preLoaderRoute: typeof ChoosePasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/google-done': {
+      id: '/google-done'
+      path: '/google-done'
+      fullPath: '/google-done'
+      preLoaderRoute: typeof GoogleDoneRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -1334,6 +1354,7 @@ const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   AdminLoginRoute: AdminLoginRoute,
   ChoosePasswordRoute: ChoosePasswordRoute,
+  GoogleDoneRoute: GoogleDoneRoute,
   LoginRoute: LoginRoute,
   SetupRoute: SetupRoute,
 }

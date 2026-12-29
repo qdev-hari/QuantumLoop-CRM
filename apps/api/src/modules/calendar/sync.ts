@@ -1,7 +1,8 @@
 // Keeps each connected person's "QuantumLoop CRM" Google calendar in step with the CRM.
 //
 // Every minute the job works out the events a person should have (dated tasks assigned to them or
-// created by them with nobody assigned, their reminders, and follow-ups on leads they own), compares
+// created by them with nobody assigned, their reminders, follow-ups on leads they own, and the
+// meetings they are in), compares
 // each with the hash of what was last sent, and sends only the differences. Nothing in the task, reminder or lead code has to remember
 // to call it, and a missed run (Google down, server restart) is caught up by the next one.
 import { closedStages, findField, optionLabel, stageLabel } from "@crm/shared/records";
@@ -14,6 +15,8 @@ import {
   calendarEvents,
   companies,
   leads,
+  meetingPeople,
+  meetings,
   personalReminders,
   projects,
   users,
@@ -25,7 +28,16 @@ import type { AppEnv } from "../../lib/context";
 import { perTenant } from "../../tenancy/context";
 import { leadConfig, taskConfig } from "../customize/service";
 import { toWall } from "../reminders/recurrence";
-import { contentHash, eventId, type Kind, leadEvent, reminderEvent, type TaskRow, taskEvent } from "./events";
+import {
+  contentHash,
+  eventId,
+  type Kind,
+  leadEvent,
+  meetingEvent,
+  reminderEvent,
+  type TaskRow,
+  taskEvent,
+} from "./events";
 import { accessToken, calendarApi, forgetAccessToken, GoogleError, type GoogleEvent } from "./google";
 import { unseal } from "./secrets";
 
@@ -140,6 +152,36 @@ async function wantedEvents(
       wanted.set(keyOf("lead", l.id), { kind: "lead", itemId: l.id, event });
     }
   }
+
+  if (!ids || ids.meeting.length) {
+    const meetingScope: SQL[] = [
+      sql`EXISTS (SELECT 1 FROM ${meetingPeople} p WHERE p.meeting_id = ${meetings.id} AND p.user_id = ${userId})`,
+      isNull(meetings.cancelledAt),
+    ];
+    if (sinceAt) meetingScope.push(gte(meetings.startsAt, sinceAt));
+    if (ids) meetingScope.push(inArray(meetings.id, ids.meeting));
+    const rows = await db
+      .select({
+        id: meetings.id,
+        title: meetings.title,
+        notes: meetings.notes,
+        startsAt: meetings.startsAt,
+        durationMinutes: meetings.durationMinutes,
+        meetUrl: meetings.meetUrl,
+        createdBy: meetings.createdBy,
+        by: users.name,
+      })
+      .from(meetings)
+      .leftJoin(users, eq(users.id, meetings.createdBy))
+      .where(and(...meetingScope));
+    for (const m of rows) {
+      const event = meetingEvent(
+        { ...m, startsAt: toWall(m.startsAt), by: m.createdBy === userId ? null : m.by },
+        userId,
+      );
+      wanted.set(keyOf("meeting", m.id), { kind: "meeting", itemId: m.id, event });
+    }
+  }
   return wanted;
 }
 
@@ -232,7 +274,12 @@ async function runSync(userId: number, now: Date): Promise<SyncResult | null> {
     if (missing.length) {
       const idsOf = (kind: Kind) => missing.filter((s) => s.kind === kind).map((s) => s.itemId);
       const stillThere = await wantedEvents(userId, {
-        ids: { task: idsOf("task"), reminder: idsOf("reminder"), lead: idsOf("lead") },
+        ids: {
+          task: idsOf("task"),
+          reminder: idsOf("reminder"),
+          lead: idsOf("lead"),
+          meeting: idsOf("meeting"),
+        },
       });
       for (const s of missing) {
         if (stillThere.has(keyOf(s.kind as Kind, s.itemId)) || s.detached) {
@@ -343,8 +390,8 @@ export async function syncAll() {
   }
 }
 
-/** Changes under these API paths can change someone's events (task, project name, reminder, lead). */
-const WATCHED = /^\/api\/(tasks|projects|reminders|leads)(\/|$)/;
+/** Changes under these API paths can change someone's events (task, project name, reminder, lead, meeting). */
+const WATCHED = /^\/api\/(tasks|projects|reminders|leads|meetings)(\/|$)/;
 
 export const autoSync = {
   /** Off in tests unless a test turns it on; the minute job still runs everywhere. */

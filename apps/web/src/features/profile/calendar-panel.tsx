@@ -1,14 +1,14 @@
 import { timeAgo } from "@crm/shared/time";
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { CalendarCheck, RefreshCw } from "lucide-react";
-import { useEffect } from "react";
+import { CalendarCheck, RefreshCw, Video } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { confirmAction } from "@/components/ui/confirm";
 import { Badge, Panel, PanelHeader } from "@/components/ui/display";
 import { Checkbox } from "@/components/ui/field";
 import { api, call } from "@/lib/api";
-import { useOptimistic } from "@/lib/query";
+import { allowMeetings, allowMeetingsFullPage } from "@/lib/google";
+import { queryClient, useOptimistic } from "@/lib/query";
 
 export const calendarQuery = queryOptions({
   queryKey: ["calendar"],
@@ -24,27 +24,22 @@ const STATUS: Record<string, { label: string; tone: "success" | "warning" | "dan
   removed: { label: "Calendar deleted in Google", tone: "danger" },
 };
 
-/** Google's redirect lands on the profile with ?calendar=connected or ?calendarError=…: say so once. */
-function useConnectOutcome() {
-  useEffect(() => {
-    const url = new URL(window.location.href);
-    const error = url.searchParams.get("calendarError");
-    if (url.searchParams.get("calendar") === "connected")
-      toast.success("Google Calendar connected. Your events will appear in a minute or two.");
-    else if (error) toast.error(error);
-    else return;
-    url.searchParams.delete("calendar");
-    url.searchParams.delete("calendarError");
-    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
-  }, []);
-}
-
 const connect = () => {
   window.location.href = "/api/calendar/connect";
 };
 
+/** Google's permission window for creating Meet meetings; a whole-page visit if the browser blocks it. */
+function allowMeet() {
+  const ask = allowMeetings();
+  if (!ask) return allowMeetingsFullPage();
+  void ask.result.then((r) => {
+    queryClient.invalidateQueries({ queryKey: calendarQuery.queryKey });
+    if (r.ok) toast.success("You can now start Google Meet meetings from the CRM.");
+    else if (r.error) toast.error(r.error);
+  });
+}
+
 export function CalendarPanel() {
-  useConnectOutcome();
   const { data } = useQuery(calendarQuery);
   const sync = useOptimistic({
     mutationFn: () => call(api.calendar.sync.$post()),
@@ -134,6 +129,21 @@ export function CalendarPanel() {
             </p>
             {conn.lastError && conn.status !== "active" && (
               <p className="mt-1 text-[12.5px] text-danger">{conn.lastError}</p>
+            )}
+            {!needsReconnect && (
+              <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-soft">
+                <Video className="size-3.5 shrink-0" aria-hidden />
+                {data.canMeet ? (
+                  "Google Meet meetings can be started from the CRM."
+                ) : (
+                  <>
+                    Google Meet meetings are not allowed yet.
+                    <Button variant="link" size="sm" onClick={allowMeet}>
+                      Allow meetings
+                    </Button>
+                  </>
+                )}
+              </p>
             )}
           </div>
         ) : (

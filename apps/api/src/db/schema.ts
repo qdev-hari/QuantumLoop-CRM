@@ -868,6 +868,44 @@ export const personalReminders = pgTable(
   (t) => [index("personal_reminders_user_time").on(t.userId, t.remindAt)],
 );
 
+// A Google Meet meeting started or scheduled from the CRM. The link is made once with the maker's
+// Google account and never changes. Everyone in it, the maker included, has a meeting_people row;
+// reminded_at is when their "starts in 5 minutes" notice went out, so it goes out once.
+export const meetings = pgTable(
+  "meetings",
+  {
+    id: id(),
+    title: text("title").notNull(),
+    notes: text("notes"),
+    startsAt: ts("starts_at").notNull(),
+    durationMinutes: integer("duration_minutes").notNull().default(30),
+    meetUrl: text("meet_url").notNull(),
+    meetCode: text("meet_code"),
+    /** Google's name for the meeting space ("spaces/…"). */
+    spaceName: text("space_name"),
+    /** Started on the spot rather than planned for a time. */
+    instant: boolean("instant").notNull().default(false),
+    createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+    cancelledAt: ts("cancelled_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("meetings_starts").on(t.startsAt)],
+);
+
+export const meetingPeople = pgTable(
+  "meeting_people",
+  {
+    meetingId: integer("meeting_id")
+      .notNull()
+      .references(() => meetings.id, { onDelete: "cascade" }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    remindedAt: ts("reminded_at"),
+  },
+  (t) => [primaryKey({ columns: [t.meetingId, t.userId] }), index("meeting_people_user").on(t.userId)],
+);
+
 // A group conversation. Members are in chat_group_members; messages are chat_messages rows with
 // group_id set (and no recipient).
 export const chatGroups = pgTable("chat_groups", {
@@ -1034,6 +1072,7 @@ export const notifications = pgTable(
     leadId: integer("lead_id").references(() => leads.id, { onDelete: "cascade" }),
     renewalId: integer("renewal_id").references(() => renewalServices.id, { onDelete: "cascade" }),
     caseId: integer("case_id").references((): AnyPgColumn => cases.id, { onDelete: "cascade" }),
+    meetingId: integer("meeting_id").references(() => meetings.id, { onDelete: "cascade" }),
     actorId: integer("actor_id").references(() => users.id, { onDelete: "set null" }),
     title: text("title").notNull(),
     body: text("body"),
@@ -1178,6 +1217,9 @@ export const calendarConnections = pgTable("calendar_connections", {
   googleEmail: text("google_email"),
   refreshToken: text("refresh_token").notNull(),
   calendarId: text("calendar_id"),
+  // What the person allowed on Google's screen. Empty on connections made before this was kept:
+  // those have the calendar permission and nothing else.
+  scopes: text("scopes").array().notNull().default(sql`'{}'::text[]`),
   // active | reconnect (Google refused the token) | error (last sync failed, will retry)
   status: text("status").notNull().default("active"),
   lastError: text("last_error"),
@@ -1185,7 +1227,7 @@ export const calendarConnections = pgTable("calendar_connections", {
   connectedAt: ts("connected_at").notNull().defaultNow(),
 });
 
-// The Google event made for a task, reminder or lead follow-up. content_hash is the hash of the
+// The Google event made for a task, reminder, lead follow-up or meeting. content_hash is the hash of the
 // event last sent, so an unchanged item costs no Google call. detached: the person deleted the
 // event in Google, so it is not sent again.
 export const calendarEvents = pgTable(
@@ -1204,7 +1246,7 @@ export const calendarEvents = pgTable(
   },
   (t) => [
     unique("calendar_events_item").on(t.userId, t.kind, t.itemId),
-    check("calendar_events_kind_check", sql`${t.kind} IN ('task', 'reminder', 'lead')`),
+    check("calendar_events_kind_check", sql`${t.kind} IN ('task', 'reminder', 'lead', 'meeting')`),
   ],
 );
 

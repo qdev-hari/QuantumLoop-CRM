@@ -1,4 +1,4 @@
-// What a task, reminder or lead follow-up looks like as a Google Calendar event. Pure functions:
+// What a task, reminder, lead follow-up or meeting looks like as a Google Calendar event. Pure functions:
 // times are IST wall clock ("YYYY-MM-DD", "HH:MM") and go to Google with the Asia/Kolkata zone.
 
 import { createHash } from "node:crypto";
@@ -7,7 +7,7 @@ import { currentTenant } from "../../tenancy/context";
 import { tenantOrigin } from "../../tenancy/registry";
 import { type GoogleEvent, TIME_ZONE } from "./google";
 
-export type Kind = "task" | "reminder" | "lead";
+export type Kind = "task" | "reminder" | "lead" | "meeting";
 
 /** Google event ids allow a-v and 0-9; a fixed id per item makes a retried insert harmless. */
 export function eventId(kind: Kind, itemId: number, userId: number) {
@@ -216,5 +216,44 @@ export function leadEvent(l: LeadRow, userId: number): GoogleEvent {
     end: { date: addDays(l.followUpDate, 1) },
     transparency: "transparent",
     reminders: { useDefault: true },
+  };
+}
+
+export type MeetingRow = {
+  id: number;
+  title: string;
+  notes: string | null;
+  startsAt: string; // IST wall clock "YYYY-MM-DDTHH:MM"
+  durationMinutes: number;
+  meetUrl: string;
+  /** Who set it up, when it is not the calendar's owner. */
+  by: string | null;
+};
+
+/** A Google Meet meeting: busy time, the link as the place, and a pop-up five minutes before. */
+export function meetingEvent(m: MeetingRow, userId: number): GoogleEvent {
+  const date = m.startsAt.slice(0, 10);
+  const time = m.startsAt.slice(11, 16);
+  const end = addMinutes(date, time, Math.max(5, m.durationMinutes));
+  const url = link(`/reminders?day=${date}&meeting=${m.id}`);
+  return {
+    ...base(
+      "meeting",
+      m.id,
+      userId,
+      m.title,
+      details([
+        `Join with Google Meet: ${m.meetUrl}`,
+        m.by && `Set up by ${m.by}`,
+        m.notes?.trim() && `\n${m.notes.trim()}`,
+        `\nOpen in CRM: ${url}`,
+      ]),
+      url,
+    ),
+    location: m.meetUrl,
+    start: at(date, time),
+    end: at(end.date, end.time),
+    transparency: "opaque",
+    reminders: { useDefault: false, overrides: [{ method: "popup", minutes: 5 }] },
   };
 }

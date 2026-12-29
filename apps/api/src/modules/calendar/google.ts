@@ -11,6 +11,9 @@ const API = "https://www.googleapis.com/calendar/v3";
 
 /** Lets the app create calendars and manage events on those calendars only; nothing else is visible. */
 export const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.app.created";
+/** Lets the app create Google Meet meetings and manage the ones it created; no other meeting is visible. */
+export const MEET_SCOPE = "https://www.googleapis.com/auth/meetings.space.created";
+const MEET_API = "https://meet.googleapis.com/v2";
 export const CALENDAR_NAME = "QuantumLoop CRM";
 export const TIME_ZONE = "Asia/Kolkata";
 
@@ -26,7 +29,12 @@ export function calendarRedirectUri() {
 
 const b64url = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
 
-export async function startConnect(loginHint?: string | null) {
+/**
+ * The address of Google's permission screen. With `meet` it also asks to create Meet meetings; for
+ * someone already connected that is Google's incremental authorisation, so the screen shows only
+ * what is new and the grant that comes back covers the calendar as well.
+ */
+export async function startConnect(loginHint?: string | null, { meet = false } = {}) {
   const state = stateFor(b64url(crypto.getRandomValues(new Uint8Array(24))), currentTenant().slug);
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = b64url(
@@ -37,11 +45,11 @@ export async function startConnect(loginHint?: string | null) {
     client_id: env.GOOGLE_CLIENT_ID,
     redirect_uri: calendarRedirectUri(),
     response_type: "code",
-    scope: `openid email ${CALENDAR_SCOPE}`,
+    scope: `openid email ${CALENDAR_SCOPE}${meet ? ` ${MEET_SCOPE}` : ""}`,
     access_type: "offline",
     // consent: Google only returns a refresh token when the person is shown the consent screen.
     prompt: "consent",
-    include_granted_scopes: "false",
+    include_granted_scopes: meet ? "true" : "false",
     state,
     code_challenge: challenge,
     code_challenge_method: "S256",
@@ -55,6 +63,8 @@ export class GoogleError extends Error {
     public status: number,
     message: string,
     public reason = "",
+    /** Google's finer reason when it gives one, such as ACCESS_TOKEN_SCOPE_INSUFFICIENT or SERVICE_DISABLED. */
+    public info = "",
   ) {
     super(message);
   }
@@ -63,17 +73,26 @@ export class GoogleError extends Error {
 async function failure(res: Response, what: string) {
   let reason = "";
   let detail = "";
+  let info = "";
   try {
-    const body = (await res.json()) as { error?: string | { message?: string; status?: string } };
+    const body = (await res.json()) as {
+      error?: string | { message?: string; status?: string; details?: Array<{ reason?: string }> };
+    };
     if (typeof body.error === "string") reason = body.error;
     else if (body.error) {
       reason = body.error.status ?? "";
       detail = body.error.message ?? "";
+      info = body.error.details?.find((d) => d.reason)?.reason ?? "";
     }
   } catch {
     // not JSON
   }
-  return new GoogleError(res.status, `${what} failed (${res.status}${detail ? `: ${detail}` : ""})`, reason);
+  return new GoogleError(
+    res.status,
+    `${what} failed (${res.status}${detail ? `: ${detail}` : ""})`,
+    reason,
+    info,
+  );
 }
 
 export type Grant = { refreshToken: string; email: string | null; scopes: string[] };
@@ -141,6 +160,25 @@ export async function revoke(refreshToken: string) {
   } catch {
     // Revoking is a courtesy; the token is deleted here either way.
   }
+}
+
+export type MeetSpace = { name: string; url: string; code: string | null };
+
+/**
+ * Creates a Google Meet meeting space for the person whose access token this is. The link stays
+ * usable for as long as it is used now and then. Throws GoogleError; a 403 whose reason is
+ * ACCESS_TOKEN_SCOPE_INSUFFICIENT or PERMISSION_DENIED means the Meet permission is missing.
+ */
+export async function createMeetSpace(token: string): Promise<MeetSpace> {
+  const res = await http.fetch(`${MEET_API}/spaces`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: "{}",
+  });
+  if (!res.ok) throw await failure(res, "Creating the meeting");
+  const body = (await res.json()) as { name?: string; meetingUri?: string; meetingCode?: string };
+  if (!body.meetingUri) throw new GoogleError(502, "Google did not return a meeting link.");
+  return { name: body.name ?? "", url: body.meetingUri, code: body.meetingCode ?? null };
 }
 
 export type GoogleEvent = Record<string, unknown>;
