@@ -10,6 +10,7 @@ import {
   emailSettings,
   emailTemplates,
   leads,
+  meetings,
   type notifications,
   projects,
   renewalServices,
@@ -19,6 +20,7 @@ import {
 import { afterCommit } from "../../lib/tx";
 import { currentTenant } from "../../tenancy/context";
 import { tenantOrigin } from "../../tenancy/registry";
+import { toWall } from "../reminders/recurrence";
 import { deliverSoon } from "./deliver";
 
 type Note = typeof notifications.$inferSelect;
@@ -52,6 +54,7 @@ function pathFor(n: Note) {
   if (n.kind === "teamwork_reminder") return "/team-work?tab=day";
   if (n.kind === "recovery_digest") return "/cases/daily?tab=team";
   if (n.kind === "recovery_reminder") return "/cases/daily";
+  if (n.kind.startsWith("meeting_")) return "/reminders";
   return "/";
 }
 export const linkTo = (path: string) => `${tenantOrigin(currentTenant())}${path}`;
@@ -96,6 +99,24 @@ async function valuesFor(tx: Tx, n: Note): Promise<EmailValues> {
   if (n.kind.startsWith("case_")) {
     values.details = "";
     values.item = n.caseId ? caseNumber(n.caseId) : "";
+  }
+  if (n.meetingId) {
+    const [meeting] = await tx
+      .select({ title: meetings.title, startsAt: meetings.startsAt, meetUrl: meetings.meetUrl })
+      .from(meetings)
+      .where(eq(meetings.id, n.meetingId));
+    if (meeting) {
+      const wall = toWall(meeting.startsAt);
+      const day = wall.slice(0, 10);
+      values.item = meeting.title;
+      values.when = `${longDate(day)}, ${wall.slice(11, 16)} IST`;
+      values.meet_link = meeting.meetUrl;
+      // About to start: the button joins. Otherwise it opens the meeting in the CRM.
+      values.link =
+        n.kind === "meeting_soon" || n.kind === "meeting_started"
+          ? meeting.meetUrl
+          : linkTo(`/reminders?day=${day}&meeting=${n.meetingId}`);
+    }
   }
   return values;
 }

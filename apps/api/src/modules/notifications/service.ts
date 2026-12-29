@@ -129,9 +129,11 @@ export async function liveState(userId: number, chatAfter: number, noteAfter: nu
       ? await db
           .select({
             id: notifications.id,
+            kind: notifications.kind,
             task: notifications.taskId,
             lead: notifications.leadId,
             case: notifications.caseId,
+            meeting: notifications.meetingId,
             title: notifications.title,
             body: notifications.body,
           })
@@ -161,6 +163,7 @@ export async function notify(
     leadId?: number | null;
     renewalId?: number | null;
     caseId?: number | null;
+    meetingId?: number | null;
     actorId?: number | null;
     dueOn?: string | null;
   },
@@ -183,6 +186,7 @@ export async function notify(
           lead: row.leadId,
           renewal: row.renewalId,
           case: row.caseId,
+          meeting: row.meetingId,
           title: row.title,
           body: row.body,
         },
@@ -328,6 +332,7 @@ export async function recentNotifications(userId: number) {
       leadId: notifications.leadId,
       renewalId: notifications.renewalId,
       caseId: notifications.caseId,
+      meetingId: notifications.meetingId,
       createdAt: notifications.createdAt,
       readAt: notifications.readAt,
     })

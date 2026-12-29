@@ -16,6 +16,8 @@ export const PLACES = {
   project: { label: "Project", sample: "Website launch" },
   priority: { label: "Priority", sample: "High" },
   due_date: { label: "Due date", sample: "19 Dec 2026" },
+  when: { label: "Date and time", sample: "19 Dec 2026, 15:00 IST" },
+  meet_link: { label: "Google Meet link", sample: "https://meet.google.com/abc-defg-hij" },
   count: { label: "How many", sample: "3" },
   tasks: {
     label: "List of tasks",
@@ -111,6 +113,75 @@ const caseEvent = (kind: string, label: string, about: string, on = false) =>
     outro: "",
     button: "Open the case",
   });
+
+const MEETING: PlaceKey[] = ["actor_name", "item", "when", "meet_link"];
+/** Google Meet meetings. "Join" emails open the Meet link itself; the others open the meeting in the CRM. */
+const MEETINGS: EmailEvent[] = [
+  event(
+    "Meetings",
+    undefined,
+    "meeting_invite",
+    "Invited to a meeting",
+    "To each person invited to a scheduled meeting.",
+    true,
+    MEETING,
+    {
+      subject: "Meeting: {{item}}",
+      intro: `${HELLO}\n\n{{actor_name}} invited you to a meeting:`,
+      highlight: "{{item}}",
+      outro: "When: **{{when}}**\nJoin link: {{meet_link}}",
+      button: "Open the meeting",
+    },
+  ),
+  event(
+    "Meetings",
+    undefined,
+    "meeting_started",
+    "Meeting started now",
+    "To each person invited, when someone starts a meeting on the spot.",
+    true,
+    MEETING,
+    {
+      subject: "Join now: {{item}}",
+      intro: `${HELLO}\n\n{{actor_name}} started a meeting and is waiting for you:`,
+      highlight: "{{item}}",
+      outro: "",
+      button: "Join the meeting",
+    },
+  ),
+  event(
+    "Meetings",
+    undefined,
+    "meeting_soon",
+    "Meeting in 5 minutes",
+    "Five minutes before a meeting starts, to everyone in it.",
+    true,
+    ["item", "when", "meet_link"],
+    {
+      subject: "{{title}}: {{item}}",
+      intro: `${HELLO}\n\nYour meeting is about to start:`,
+      highlight: "{{item}}",
+      outro: "Starts: **{{when}}**",
+      button: "Join the meeting",
+    },
+  ),
+  event(
+    "Meetings",
+    undefined,
+    "meeting_changed",
+    "Meeting moved or cancelled",
+    "To the people invited, when its time changes, it is cancelled, or they are taken off it.",
+    true,
+    ["actor_name", "item", "when", "details"],
+    {
+      subject: "{{title}}",
+      intro: `${HELLO}\n\n{{title}}:`,
+      highlight: "{{item}}",
+      outro: "{{details}}",
+      button: "Open my meetings",
+    },
+  ),
+];
 
 /** Every email the CRM can send. A new one only needs its notification's kind listed here. */
 export const EMAIL_EVENTS: EmailEvent[] = [
@@ -304,6 +375,7 @@ export const EMAIL_EVENTS: EmailEvent[] = [
     ["details"],
     { button: "Open the daily report" },
   ),
+  ...MEETINGS,
   event("Account", undefined, "billing", "Plan and payment reminders", "To managers.", false, ["details"], {
     button: "Open the plan",
   }),
@@ -331,6 +403,7 @@ export function sampleValues(e: EmailEvent, company: string, firstName = "Asha")
   if (e.group === "Cases") out.item = "C-000012";
   if (e.group === "Leads") out.item = "Sunrise Bakery";
   if (e.group === "Renewals") out.item = "sunrisebakery.com";
+  if (e.group === "Meetings") out.item = "Weekly review";
   return out;
 }
 

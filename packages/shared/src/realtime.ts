@@ -32,6 +32,8 @@ export type LiveNoteItem = {
   lead: number | null;
   renewal?: number | null;
   case?: number | null;
+  /** A meeting the person is in: "Join" opens its Google Meet link. */
+  meeting?: number | null;
   title: string;
   body: string | null;
 };

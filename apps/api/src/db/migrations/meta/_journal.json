@@ -169,6 +169,13 @@
       "when": 1797937703038,
       "tag": "0023_payment_withdrawn",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798530808760,
+      "tag": "0024_meetings",
+      "breakpoints": true
     }
   ]
 }
