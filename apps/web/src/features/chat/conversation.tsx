@@ -13,6 +13,7 @@ import {
   Paperclip,
   RotateCw,
   SendHorizontal,
+  Video,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -20,6 +21,8 @@ import { toast } from "sonner";
 import { AnimatePresence, motion, quick, spring, useReducedMotion } from "@/components/motion";
 import { Button } from "@/components/ui/button";
 import { Avatar, Panel } from "@/components/ui/display";
+import { Tip } from "@/components/ui/menu";
+import { MeetingDialog } from "@/features/meetings/meeting-dialog";
 import { ApiError, errorMessage } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { presenceLabel, usePerson } from "@/lib/people";
@@ -53,6 +56,32 @@ import {
 } from "./queries";
 
 type Pages = InfiniteData<MessagesPage, number | undefined>;
+
+/** Up to five names, then how many more. */
+const namesOf = (names: string[]) =>
+  names.length > 5 ? [...names.slice(0, 5), `${names.length - 5} more`] : names;
+
+const WEB_ADDRESS = /(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])/g;
+/** A message's text with the web addresses in it as links, such as a meeting's Join link. */
+function Linked({ text, mine }: { text: string; mine: boolean }) {
+  const parts = text.split(WEB_ADDRESS);
+  if (parts.length === 1) return text;
+  return parts.map((part, i) =>
+    i % 2 ? (
+      <a
+        key={i}
+        href={part}
+        target="_blank"
+        rel="noreferrer noopener"
+        className={cn("break-all font-semibold underline underline-offset-2", !mine && "text-link")}
+      >
+        {part}
+      </a>
+    ) : (
+      part
+    ),
+  );
+}
 
 type Outgoing = {
   clientId: string;
@@ -103,6 +132,7 @@ export function Conversation({ target, view }: { target: ChatTarget; view?: Chat
   const peer = newestPage.peer;
   const [outbox, setOutbox] = useState<Outgoing[]>([]);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [meetingOpen, setMeetingOpen] = useState(false);
 
   // ---- who is here ----
   // The group's name and members stay current: the server invalidates this when either changes.
@@ -513,6 +543,33 @@ export function Conversation({ target, view }: { target: ChatTarget; view?: Chat
             )
           )}
         </button>
+        <Tip label="Start a meeting">
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Start a meeting"
+            onClick={() => setMeetingOpen(true)}
+          >
+            <Video />
+          </Button>
+        </Tip>
+        <MeetingDialog
+          target={
+            meetingOpen
+              ? {
+                  kind: "new",
+                  title: group ? group.name : peer ? `Meeting with ${peer.name}` : "",
+                  chat: { kind: isGroup ? "group" : "user", id: targetId },
+                  withNames: group
+                    ? namesOf(group.members.filter((m) => m.id !== me.id).map((m) => m.name))
+                    : peer
+                      ? [peer.name]
+                      : [],
+                }
+              : null
+          }
+          onClose={() => setMeetingOpen(false)}
+        />
         <Button
           variant="ghost"
           size="icon"
@@ -718,7 +775,7 @@ function Bubble({
           ))}
           {item.body && (
             <span className="min-w-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-              {item.body}
+              <Linked text={item.body} mine={item.mine} />
             </span>
           )}
         </div>

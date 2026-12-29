@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { AppShell } from "@/components/layout/app-shell";
+import { GoogleOutcome } from "@/components/layout/google-outcome";
 import { LiveToasts } from "@/components/layout/live-toasts";
 import { navFor } from "@/components/layout/nav";
 import { applyAppearance, deviceStandard, saving } from "@/lib/appearance";
@@ -48,6 +49,7 @@ function Authenticated() {
     <AppShell>
       <Outlet />
       <LiveToasts />
+      <GoogleOutcome />
     </AppShell>
   );
 }

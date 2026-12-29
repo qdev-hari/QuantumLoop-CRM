@@ -248,7 +248,7 @@ describe("allowing meetings", () => {
     expect(asked.searchParams.get("scope")).toBe(`openid email ${CALENDAR_SCOPE} ${MEET_SCOPE}`);
     expect(asked.searchParams.get("include_granted_scopes")).toBe("true");
     expect(asked.searchParams.get("login_hint")).toBe("person@example.test");
-    expect(landed).toBe("/google-done?calendar=connected");
+    expect(landed).toBe("/google-done?calendar=meetings");
 
     const conn = await connection(boss);
     expect(conn!.calendarId).toBe("cal-kept");
@@ -281,7 +281,7 @@ describe("allowing meetings", () => {
 
   test("someone never connected gets the calendar and meetings in one go", async () => {
     const { landed } = await allow(asha);
-    expect(landed).toBe("/google-done?calendar=connected");
+    expect(landed).toBe("/google-done?calendar=meetings");
     expect((await connection(asha))!.scopes).toEqual([CALENDAR_SCOPE, MEET_SCOPE]);
     expect((await client(asha).json("GET", "/api/calendar")).canMeet).toBe(true);
   });
@@ -295,9 +295,9 @@ describe("allowing meetings", () => {
 
   test("a blocked pop-up goes back to the page it came from, and only to a path on this site", async () => {
     const { landed } = await allow(boss, `meet=1&next=${encodeURIComponent("/reminders?day=2026-12-30")}`);
-    expect(landed).toBe("/reminders?day=2026-12-30&calendar=connected");
+    expect(landed).toBe("/reminders?day=2026-12-30&calendar=meetings");
     const { landed: elsewhere } = await allow(boss, `meet=1&next=${encodeURIComponent("//evil.example")}`);
-    expect(elsewhere).toBe(`/profile/${boss.id}?calendar=connected`);
+    expect(elsewhere).toBe(`/profile/${boss.id}?calendar=meetings`);
   });
 
   test("the profile's plain connect still asks for the calendar only", async () => {

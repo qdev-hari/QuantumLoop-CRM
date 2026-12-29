@@ -44,8 +44,11 @@ type Visit = {
 };
 
 /** Where the person lands afterwards. A pop-up ends on a page that tells the window that opened it. */
-function back(userId: number, outcome: Outcome, visit?: Pick<Visit, "popup" | "next"> | null) {
-  const q = "error" in outcome ? `calendarError=${encodeURIComponent(outcome.error)}` : "calendar=connected";
+function back(userId: number, outcome: Outcome, visit?: Pick<Visit, "meet" | "popup" | "next"> | null) {
+  const q =
+    "error" in outcome
+      ? `calendarError=${encodeURIComponent(outcome.error)}`
+      : `calendar=${visit?.meet ? "meetings" : "connected"}`;
   if (visit?.popup) return `/google-done?${q}`;
   const next = safeNext(visit?.next);
   return next ? `${next}${next.includes("?") ? "&" : "?"}${q}` : `/profile/${userId}?${q}`;

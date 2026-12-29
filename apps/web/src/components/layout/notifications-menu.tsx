@@ -87,6 +87,8 @@ export function NotificationsMenu({ children, count }: { children: React.ReactNo
                 else if (n.taskId) navigate({ to: "/tasks/$id", params: { id: String(n.taskId) } });
                 else if (n.caseId) navigate({ to: "/cases/$id", params: { id: String(n.caseId) } });
                 else if (n.renewalId) navigate({ to: "/renewals/$id", params: { id: String(n.renewalId) } });
+                else if (n.meetingId) navigate({ to: "/reminders", search: { meeting: n.meetingId } });
+                else if (n.kind.startsWith("meeting_")) navigate({ to: "/reminders" });
                 else if (
                   ["attendance_wfh", "attendance_request", "attendance_missing"].includes(n.kind ?? "")
                 )
